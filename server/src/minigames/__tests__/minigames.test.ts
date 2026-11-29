@@ -510,7 +510,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);
-    let t = run(game, players, 0, CASTLE.prepSeconds + 3);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 12);
     const [a, b] = players as [typeof players[0], typeof players[0]];
     const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
     // Facing away (+z) but aiming at the monster behind (−z).
@@ -625,7 +625,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.hookUntil).toBe(until);
     expect(HOOK.cooldown).toBeGreaterThan(1);
     // A bat flying high: a level shot misses, an upward shot hits.
-    let t = run(game, players, 2.2, CASTLE.prepSeconds + 3);
+    let t = run(game, players, 2.2, CASTLE.prepSeconds + 12);
     const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
     p.state.weapon = 'GUN';
     p.sim.reset(m.x, m.z + 8, Math.PI);
@@ -677,7 +677,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
-    let t = run(game, players, 0, CASTLE.prepSeconds + 4);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 20);
     const p = players[0]!;
     const alive = () => match.castle!.monsters.filter((m) => m.state !== 'DIE');
     // Line two monsters up in front of the player (+z), 1.5 m and 3.5 m away.
@@ -720,7 +720,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
-    let t = run(game, players, 0, CASTLE.prepSeconds + 3);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 12);
     const p = players[0]!;
     const e = enginePoint(0);
     p.sim.reset(e.x, e.z, Math.PI);
