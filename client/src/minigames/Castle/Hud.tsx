@@ -4,6 +4,7 @@ import {
   type MonsterKind, type PerkId, type WeaponId,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
+import { CastleMinimap, CastleShop } from './ShopAndMap.tsx';
 import type { MatchNetAdapter } from '../../network/types.ts';
 import { useAnimationFrame } from '../../ui/match/useAnimationFrame.ts';
 
@@ -148,6 +149,8 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   return (
     <>
       <div ref={vignette} className="laststand-vignette" />
+      <CastleMinimap net={net} />
+      <CastleShop net={net} />
       <div ref={engine} className="hud-chip castle-engine" style={{ display: 'none' }}>{vi.castleEngine}</div>
       <div ref={banner} className="castle-banner" />
       <div ref={combo} className="castle-combo" />

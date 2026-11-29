@@ -56,6 +56,10 @@ export interface ServerMinigame {
   elementTarget?(botId: string): { x: number; z: number } | null;
   /** In-round choice (Thủ Thành weapon card after a wave). */
   handlePick?(id: string, choice: string): void;
+  /** In-round shop purchase (Thủ Thành). */
+  handleBuy?(id: string, item: string): void;
+  /** Switch to a weapon in the bag (Thủ Thành). */
+  handleSwap?(id: string, slot: number): void;
   /** Element can be changed mid-round right now (Thủ Thành: between waves). */
   allowElementPick?(): boolean;
   /** Overrides the catalog time limit (read after initialize). */

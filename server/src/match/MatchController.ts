@@ -148,6 +148,21 @@ export class MatchController {
     this.game.handleAttack(id, this.d.state.gameTime, aimYaw, aimPitch);
   }
 
+  /** Cửa hàng (Thủ Thành). */
+  buy(id: string, item: string): void {
+    if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleBuy) return;
+    const p = this.participant(id);
+    if (!p || p.state.roundState !== 'ACTIVE') return;
+    this.game.handleBuy(id, item);
+  }
+
+  swapWeapon(id: string, slot: number): void {
+    if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleSwap) return;
+    const p = this.participant(id);
+    if (!p || p.state.roundState !== 'ACTIVE') return;
+    this.game.handleSwap(id, slot);
+  }
+
   /** Móc câu (Thủ Thành). */
   hook(id: string, yaw: number, pitch: number): void {
     if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleHook) return;

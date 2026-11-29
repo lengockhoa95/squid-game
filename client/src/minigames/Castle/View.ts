@@ -80,6 +80,10 @@ class CastleView implements MinigameView {
   private readonly lights: StageLights;
   private readonly monsters = new Map<number, MonsterEntity>();
   private readonly pickups = new Map<number, PickupEntity>();
+  /** Gold coins on the ground (spinning, they slide toward whoever pulls them in). */
+  private readonly coins = new Map<number, THREE.Mesh>();
+  private readonly coinGeo: THREE.BufferGeometry;
+  private readonly coinMat: THREE.Material;
   private readonly fallbackMat: THREE.Material;
   private readonly hpBgMat: THREE.SpriteMaterial;
   private readonly hpFgMat: THREE.SpriteMaterial;
@@ -163,6 +167,8 @@ class CastleView implements MinigameView {
     this.ringGeo = res.track(new THREE.RingGeometry(0.5, 0.65, 24).rotateX(-Math.PI / 2));
     this.ringMats = RARITIES.map((r) => m.basic(new THREE.Color(r.color).getHex(), 0.85));
     this.beamGeo = res.track(new THREE.CylinderGeometry(0.25, 0.4, 6, 10, 1, true).translate(0, 3, 0));
+    this.coinGeo = res.track(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 14).rotateX(Math.PI / 2));
+    this.coinMat = res.track(new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x6a4a00 }));
     this.barBgMat = res.track(new THREE.SpriteMaterial({ color: 0x1a1a24, depthTest: false }));
     this.barFgMat = res.track(new THREE.SpriteMaterial({ color: 0x5be07a, depthTest: false }));
     this.barLowMat = res.track(new THREE.SpriteMaterial({ color: 0xff4f6d, depthTest: false }));
@@ -305,6 +311,31 @@ class CastleView implements MinigameView {
         e.hpBg.visible = e.hpFg.visible = mon.state !== 'DIE';
       });
       for (const id of [...this.monsters.keys()]) if (!seen.has(id)) this.removeMonster(id);
+      // Gold coins.
+      const seenC = new Set<number>();
+      castle.coins.forEach((c) => {
+        seenC.add(c.id);
+        let mesh = this.coins.get(c.id);
+        if (!mesh) {
+          mesh = new THREE.Mesh(this.coinGeo, this.coinMat);
+          mesh.position.set(c.x, 0.5, c.z);
+          mesh.scale.setScalar(c.value >= 10 ? 1.8 : c.value >= 3 ? 1.3 : 1);
+          this.root.add(mesh);
+          this.coins.set(c.id, mesh);
+        }
+        const k = Math.min(1, dt * 14);
+        mesh.position.x += (c.x - mesh.position.x) * k;
+        mesh.position.z += (c.z - mesh.position.z) * k;
+        mesh.position.y = 0.5 + Math.sin(this.time * 4 + c.id) * 0.12;
+        mesh.rotation.y = this.time * 5 + c.id;
+      });
+      for (const [id, mesh] of this.coins) {
+        if (seenC.has(id)) continue;
+        // Collected / expired: a little golden sparkle.
+        this.fx.sprite({ tex: 'star_01', color: 0xffd23f, pos: mesh.position, life: 0.3, size: 0.8, size1: 0.1 });
+        mesh.removeFromParent();
+        this.coins.delete(id);
+      }
       // Weapon pickups.
       const seenP = new Set<number>();
       castle.pickups.forEach((pk) => {

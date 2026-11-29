@@ -1,12 +1,12 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, COMBO, ENGINE, REPAIR, enginePoint, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ENGINE, GOLD, REPAIR, enginePoint, isShopItem, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
-import { CastleState, Monster, WeaponPickup } from '@sp/shared/schema';
+import { CastleState, Coin, Monster, WeaponPickup } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext, RoundOutcome, ServerMinigame } from '../framework/types.ts';
 import { CastleHazards, type MoatPrey } from './Hazards.ts';
 
@@ -140,6 +140,7 @@ export class Castle implements ServerMinigame {
   private leaderAt = 0;
   private readonly engineReady = [0, 0, 0, 0];
   private readonly shells: Array<{ x: number; z: number; at: number; by: GamePlayer }> = [];
+  private readonly coinExpire = new Map<number, number>();
   private leaderWave = { side: 0, hpMul: 1 };
   private readonly tornadoes: Tornado[] = [];
   private readonly arrows: Arrow[] = [];
@@ -187,6 +188,8 @@ export class Castle implements ServerMinigame {
       this.resetPlayer(p);
       p.state.score = 0;
       this.points.set(p.id, 0);
+      p.state.gold = CASTLE.startGold;
+      this.stockShop(p);
     }
   }
 
@@ -229,6 +232,10 @@ export class Castle implements ServerMinigame {
     };
     const eyeY = s.y + 1.0;
     const special = WEAPONS[weapon].special;
+    if (special === 'SPRAY' || special === 'FLAME' || special === 'FROST' || special === 'BEAM') {
+      this.gunSpecial(p, special, w, roll, yaw, pitch, t);
+      return;
+    }
     if (special === 'SPREAD' || special === 'ORB' || special === 'SMASH') {
       this.specialAttack(p, special, w, roll, yaw, pitch, t);
       return;
@@ -355,6 +362,179 @@ export class Castle implements ServerMinigame {
         b.m.x += (ddx / d) * 2;
         b.m.z += (ddz / d) * 2;
       }
+    }
+  }
+
+  /** Súng Máy / Súng Phun Lửa / Súng Băng / Súng Laser. */
+  private gunSpecial(p: GamePlayer, special: 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM', w: { damage: number; range: number; arc: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
+    const s = p.sim.state;
+    const eyeY = s.y + 1;
+    if (special === 'FLAME') {
+      // A cone of fire: everything inside burns.
+      this.ctx.flash?.('FLAME', p.id, s.x, s.z, s.x + Math.sin(yaw) * w.range, s.z + Math.cos(yaw) * w.range, eyeY, eyeY);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const d = Math.hypot(dx, dz);
+        if (d > w.range + this.radius(b) || Math.abs(this.centerY(b) - eyeY) > 2.5) continue;
+        const ang = Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (d || 1))));
+        if (d > this.radius(b) && ang > w.arc) continue;
+        const r = roll();
+        this.damage(b, r.dmg, p, t, { crit: r.crit, magic: true });
+        b.burnUntil = t + 3;
+        b.burnDps = Math.max(b.burnDps, WEAPON_FX.flameBurn);
+        b.burnBy = p;
+      }
+      return;
+    }
+    // A ray (jittered for the minigun); the laser goes through everything.
+    const a = special === 'SPRAY' ? yaw + (this.ctx.rng() - 0.5) * 2 * w.arc : yaw;
+    const pt = special === 'SPRAY' ? pitch + (this.ctx.rng() - 0.5) * w.arc : pitch;
+    const cp = Math.cos(pt);
+    const dx = Math.sin(a) * cp;
+    const dy = Math.sin(pt);
+    const dz = Math.cos(a) * cp;
+    const hits: Array<{ b: MonsterBrain; along: number }> = [];
+    for (const b of this.alive()) {
+      const ox = b.m.x - s.x;
+      const oy = this.centerY(b) - eyeY;
+      const oz = b.m.z - s.z;
+      const along = ox * dx + oy * dy + oz * dz;
+      if (along < 0 || along > w.range) continue;
+      if (Math.hypot(ox - dx * along, oy - dy * along, oz - dz * along) > this.radius(b) + 0.45) continue;
+      hits.push({ b, along });
+    }
+    hits.sort((x, y) => x.along - y.along);
+    const struck = special === 'BEAM' ? hits : hits.slice(0, 1);
+    const reach = special === 'BEAM' || struck.length === 0 ? w.range : struck[0]!.along;
+    this.ctx.flash?.('SHOT', p.id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, eyeY, eyeY + dy * reach);
+    for (const h of struck) {
+      const r = roll();
+      this.damage(h.b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: special === 'BEAM' });
+      if (special === 'FROST' && h.b.m.state !== 'DIE') {
+        // Súng Băng: always chills; three hits freeze.
+        h.b.frostMul = Math.min(h.b.frostMul, 0.5);
+        h.b.frostUntil = t + 3;
+        h.b.frostStacks++;
+        if (h.b.frostStacks >= 3) {
+          h.b.frostStacks = 0;
+          h.b.stunUntil = Math.max(h.b.stunUntil, t + ELEMENTAL.freezeSeconds * (isBoss(h.b.m.kind) ? 0.3 : 1));
+        }
+      }
+    }
+  }
+
+  /** Put a weapon in the bag (same weapon: keep the better one; full bag: replace the one in hand) and hold it. */
+  private giveWeapon(p: GamePlayer, weapon: WeaponId, tier: number): void {
+    const bag = parseShop(p.state.bag).filter((x): x is { weapon: WeaponId; tier: number } => x !== null);
+    const same = bag.findIndex((b) => b.weapon === weapon);
+    if (same >= 0) bag[same] = { weapon, tier: Math.max(tier, bag[same]!.tier) };
+    else if (bag.length < BAG_SIZE) bag.push({ weapon, tier });
+    else {
+      const held = bag.findIndex((b) => b.weapon === p.state.weapon);
+      bag[held >= 0 ? held : 0] = { weapon, tier };
+    }
+    p.state.bag = bag.map((b) => `${b.weapon}:${b.tier}`).join(',');
+    p.state.weapon = weapon;
+    p.state.weaponTier = bag.find((b) => b.weapon === weapon)!.tier;
+  }
+
+  /** Switch to the weapon in bag slot `slot` (0–3). */
+  handleSwap(id: string, slot: number): void {
+    const p = this.player(id);
+    if (!p || p.state.downed) return;
+    const w = parseShop(p.state.bag)[slot];
+    if (!w) return;
+    p.state.weapon = w.weapon;
+    p.state.weaponTier = w.tier;
+  }
+
+  /** Cửa hàng (between waves): buy a weapon offer, a potion, a gate repair, an upgrade, or sell. */
+  handleBuy(id: string, item: string): void {
+    const p = this.player(id);
+    if (!p || this.mode !== 'BREAK' || !isShopItem(item) || p.state.downed) return;
+    const st = p.state;
+    const pay = (n: number): boolean => {
+      if (st.gold < n) return false;
+      st.gold -= n;
+      return true;
+    };
+    if (item === 'POTION') {
+      if (st.hp < PLAYER_HP.max && pay(GOLD.potion)) st.hp = Math.min(PLAYER_HP.max, st.hp + GOLD.potionHeal);
+    } else if (item === 'REPAIR') {
+      const gates = this.state.gates;
+      let worst = 0;
+      for (let i = 1; i < 4; i++) if ((gates[i] ?? 0) < (gates[worst] ?? 0)) worst = i;
+      if ((gates[worst] ?? 0) < this.state.gateMax && pay(GOLD.repair)) gates[worst] = Math.min(this.state.gateMax, (gates[worst] ?? 0) + this.state.gateMax * GOLD.repairFrac);
+    } else if (item === 'UPGRADE') {
+      if (isWeaponId(st.weapon) && st.weapon !== 'FIST' && st.weaponTier < MAX_TIER && pay(GOLD.upgrade)) this.giveWeapon(p, st.weapon, st.weaponTier + 1);
+    } else if (item === 'SELL') {
+      if (isWeaponId(st.weapon) && st.weapon !== 'FIST') {
+        st.gold += Math.floor(weaponPrice(st.weapon, st.weaponTier) * GOLD.sellFrac);
+        const sold = st.weapon;
+        const bag = parseShop(st.bag).filter((b) => b && b.weapon !== sold);
+        st.bag = bag.map((b) => `${b!.weapon}:${b!.tier}`).join(',');
+        st.weapon = bag[0]?.weapon ?? '';
+        st.weaponTier = bag[0]?.tier ?? 0;
+      }
+    } else {
+      const slot = Number(item.slice(1));
+      const offers = parseShop(st.shop);
+      const offer = offers[slot];
+      if (!offer || !pay(weaponPrice(offer.weapon, offer.tier))) return;
+      this.giveWeapon(p, offer.weapon, offer.tier);
+      st.shop = offers.map((o, i) => (o && i !== slot ? `${o.weapon}:${o.tier}` : '-')).join(',');
+    }
+  }
+
+  /** Four random weapons for this break (better ones later on). */
+  private stockShop(p: GamePlayer): void {
+    const offers: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const w = DROP_WEAPONS[Math.floor(this.ctx.rng() * DROP_WEAPONS.length)]!;
+      offers.push(`${w}:${Math.min(MAX_TIER, rollRarity(this.state.wave + 2, this.ctx.rng()))}`);
+    }
+    p.state.shop = offers.join(',');
+  }
+
+  private dropGold(x: number, z: number, value: number, t: number): void {
+    if (value <= 0) return;
+    const c = new Coin();
+    c.id = this.nextId++;
+    c.x = x + (this.ctx.rng() - 0.5);
+    c.z = z + (this.ctx.rng() - 0.5);
+    c.value = Math.min(255, value);
+    this.state.coins.push(c);
+    this.coinExpire.set(c.id, t + GOLD.seconds);
+  }
+
+  /** Coins fly to whoever is close (magnet) and are picked up on touch — yours to keep. */
+  private updateCoins(dt: number, t: number, players: readonly GamePlayer[]): void {
+    const list = this.state.coins;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i]!;
+      if (t >= (this.coinExpire.get(c.id) ?? t + 1)) {
+        list.splice(i, 1);
+        continue;
+      }
+      let best: GamePlayer | null = null;
+      let bestD: number = GOLD.magnet;
+      for (const p of players) {
+        const d = Math.hypot(p.sim.state.x - c.x, p.sim.state.z - c.z);
+        if (d < bestD && p.sim.state.y < 3.5) {
+          bestD = d;
+          best = p;
+        }
+      }
+      if (!best) continue;
+      if (bestD < GOLD.pickup) {
+        best.state.gold = Math.min(65000, best.state.gold + c.value);
+        list.splice(i, 1);
+        continue;
+      }
+      const k = Math.min(1, (12 * dt) / bestD);
+      c.x += (best.sim.state.x - c.x) * k;
+      c.z += (best.sim.state.z - c.z) * k;
     }
   }
 
@@ -576,6 +756,7 @@ export class Castle implements ServerMinigame {
     this.statusTick(dt, t);
     this.repairGates(dt, t, standing);
     this.updateShells(t);
+    this.updateCoins(dt, t, standing);
     this.updateArrows(dt, t, standing);
     this.readElementField(t);
     for (const b of this.brains) {
@@ -716,13 +897,16 @@ export class Castle implements ServerMinigame {
         const j = Math.floor(this.ctx.rng() * (i + 1));
         [list[i], list[j]] = [list[j]!, list[i]!];
       }
+      // Fixed time budget whatever the size: ~8 s trickle, ~12 s flood, a breather, ~6 s last push.
       const n = list.length;
+      const trickle = Math.max(1, Math.round(n * 0.3));
+      const flood = Math.max(1, Math.round(n * 0.5));
+      const last = Math.max(1, n - trickle - flood);
       let at = t + 1;
       list.forEach((m, i) => {
-        const f = i / Math.max(1, n);
-        if (f < 0.3) at += 1.1; // trickle
-        else if (f < 0.8) at += 0.28; // flood
-        else at += i === Math.ceil(n * 0.8) ? 3.5 : 0.5; // breather, then the last push
+        if (i < trickle) at += 8 / trickle;
+        else if (i < trickle + flood) at += 12 / flood;
+        else at += i === trickle + flood ? 3.5 : 6 / last;
         this.pending.push({ at: isBoss(m.kind) ? t + 2 : at, ...m });
       });
       this.leaderAt = boss ? 0 : at + 1;
@@ -757,6 +941,8 @@ export class Castle implements ServerMinigame {
     for (const p of this.ctx.players) {
       if (p.state.roundState !== 'ACTIVE') continue;
       p.state.perkOffer = this.dealPerks(p).join(',');
+      p.state.gold += GOLD.waveBonus;
+      this.stockShop(p);
       if (p.state.downed) this.standUp(p, PLAYER_HP.reviveHp, t);
       p.state.hp = Math.min(PLAYER_HP.max, p.state.hp + PLAYER_HP.waveHeal);
     }
@@ -794,6 +980,9 @@ export class Castle implements ServerMinigame {
     p.state.downed = false;
     p.state.revive = 0;
     p.state.hookUntil = 0;
+    p.state.gold = 0;
+    p.state.shop = '';
+    p.state.bag = '';
   }
 
   private spawnPending(t: number): void {
@@ -1369,6 +1558,7 @@ export class Castle implements ServerMinigame {
     if (isBoss(m.kind)) {
       this.addPoints(by.id, DRAGON.killBonus);
       this.bossKills++;
+      for (const pl of this.ctx.players) if (pl.state.roundState === 'ACTIVE') pl.state.gold += GOLD.boss;
       const n = this.ctx.players.length;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
@@ -1378,8 +1568,9 @@ export class Castle implements ServerMinigame {
       return;
     }
     this.addPoints(by.id, MONSTERS[m.kind as MonsterKind].points * (b.elite ? ELITE.pointsMul : 1));
-    if (b.elite) this.drop(m.x, m.z, Math.max(1, rollRarity(this.state.wave + 4, this.ctx.rng())), t);
-    else if (this.ctx.rng() < CASTLE.dropChance) this.drop(m.x, m.z, rollRarity(this.state.wave, this.ctx.rng()), t);
+    // Gold for every kill; only wave leaders (and bosses) still drop weapons.
+    this.dropGold(m.x, m.z, (GOLD.value[m.kind] ?? 1) * (b.elite ? GOLD.eliteMul : 1) + (b.leader ? GOLD.leader : 0), t);
+    if (b.leader) this.drop(m.x, m.z, Math.max(1, rollRarity(this.state.wave + 4, this.ctx.rng())), t);
   }
 
   /** Hút Máu / Băng Giá / Lửa Thiêu / Sấm Truyền on a weapon hit. */
@@ -1514,12 +1705,12 @@ export class Castle implements ServerMinigame {
         const s = p.sim.state;
         if (Math.hypot(s.x - pk.x, s.z - pk.z) >= CASTLE.pickupRadius || s.y > 1) return false;
         if (t < (this.swapReady.get(p.id) ?? 0)) return false;
-        const bare = !isWeaponId(p.state.weapon) || p.state.weapon === 'FIST';
-        return bare || pk.tier > p.state.weaponTier || (pk.tier === p.state.weaponTier && pk.weapon !== p.state.weapon);
+        // New weapons go into the bag; an owned one is only taken if this copy is better.
+        const owned = parseShop(p.state.bag).find((b) => b?.weapon === pk.weapon);
+        return !owned || pk.tier > owned.tier;
       });
       if (!taker) continue;
-      taker.state.weapon = pk.weapon;
-      taker.state.weaponTier = pk.tier;
+      this.giveWeapon(taker, pk.weapon as WeaponId, pk.tier);
       this.swapReady.set(taker.id, t + 1.5);
       list.splice(i, 1);
     }

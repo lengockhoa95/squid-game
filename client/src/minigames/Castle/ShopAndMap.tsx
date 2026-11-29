@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  GOLD, MAP, MOAT, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parseShop, sidePoint, vi, weaponPrice,
+  type WeaponId,
+} from '@sp/shared';
+import type { MatchNetAdapter } from '../../network/types.ts';
+import { useAnimationFrame } from '../../ui/match/useAnimationFrame.ts';
+
+interface BagView {
+  gold: number;
+  bag: string;
+  shop: string;
+  weapon: string;
+  tier: number;
+  open: boolean;
+  offer: boolean;
+}
+
+/** Gold, the weapon bag (1–4) and — between waves — the shop. */
+export function CastleShop({ net }: { net: MatchNetAdapter }) {
+  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false });
+  const sig = useRef('');
+  useAnimationFrame(() => {
+    const state = net.getState();
+    const me = state?.players.get(net.localId);
+    const castle = state?.castle;
+    if (!me || !castle) return;
+    const open = castle.breakUntil > 0;
+    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}`;
+    if (next === sig.current) return;
+    sig.current = next;
+    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '' });
+  });
+  const bag = parseShop(v.bag);
+  // 1–4 switch weapons (while a weapon card is on offer, 1–3 pick the card instead).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+      if (i < 0 || v.offer || !bag[i]) return;
+      net.castleSwap(i);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [v.offer, v.bag, net]);
+  const shop = parseShop(v.shop);
+  const held = v.weapon in WEAPONS ? (v.weapon as WeaponId) : null;
+  return (
+    <>
+      <div className="castle-gold">◉ {v.gold}</div>
+      {bag.length > 0 && (
+        <div className="castle-bag">
+          {bag.map((b, i) =>
+            b ? (
+              <button key={i} type="button" className={`bag-slot ${b.weapon === v.weapon ? 'is-held' : ''}`} style={{ '--rarity': RARITIES[b.tier]!.color } as CSSProperties} onClick={() => net.castleSwap(i)}>
+                <span className="bag-key">{i + 1}</span>
+                {WEAPONS[b.weapon].name}
+              </button>
+            ) : null,
+          )}
+        </div>
+      )}
+      {v.open && (
+        <div className="castle-shop">
+          <h3>{vi.castleShop} · ◉ {v.gold}</h3>
+          <div className="shop-items">
+            {shop.map((o, i) =>
+              o ? (
+                <button key={i} type="button" className="shop-item" style={{ '--rarity': RARITIES[o.tier]!.color } as CSSProperties} disabled={v.gold < weaponPrice(o.weapon, o.tier)} onClick={() => net.castleBuy(`W${i}`)}>
+                  <strong>{WEAPONS[o.weapon].name}</strong>
+                  <small>{RARITIES[o.tier]!.name}</small>
+                  <span>◉ {weaponPrice(o.weapon, o.tier)}</span>
+                </button>
+              ) : (
+                <div key={i} className="shop-item is-sold">{vi.castleSold}</div>
+              ),
+            )}
+          </div>
+          <div className="shop-extras">
+            <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>
+            <button type="button" disabled={v.gold < GOLD.repair} onClick={() => net.castleBuy('REPAIR')}>{vi.castleRepair} ◉ {GOLD.repair}</button>
+            <button type="button" disabled={v.gold < GOLD.upgrade || !held || held === 'FIST' || v.tier >= 3} onClick={() => net.castleBuy('UPGRADE')}>{vi.castleUpgrade} ◉ {GOLD.upgrade}</button>
+            <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
+              {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const MAP_PX = 170;
+
+/** Minimap (north up): moat, walls, gates (by health), monsters, coins and players. */
+export function CastleMinimap({ net }: { net: MatchNetAdapter }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useAnimationFrame(() => {
+    const c = canvas.current;
+    const state = net.getState();
+    const castle = state?.castle;
+    if (!c || !castle || !state) return;
+    const g = c.getContext('2d');
+    if (!g) return;
+    const k = MAP_PX / (MAP.half * 2);
+    const px = (x: number) => (x + MAP.half) * k;
+    g.clearRect(0, 0, MAP_PX, MAP_PX);
+    g.fillStyle = 'rgba(40, 70, 36, 0.85)';
+    g.fillRect(0, 0, MAP_PX, MAP_PX);
+    // Moat ring.
+    g.strokeStyle = 'rgba(70, 150, 220, 0.9)';
+    g.lineWidth = (MOAT.rOut - MOAT.rIn) * k;
+    const mr = ((MOAT.rIn + MOAT.rOut) / 2) * k;
+    g.strokeRect(MAP_PX / 2 - mr, MAP_PX / 2 - mr, mr * 2, mr * 2);
+    // Walls and keep.
+    g.strokeStyle = '#d8b88a';
+    g.lineWidth = 3;
+    const wr = ((MAP.wallIn + MAP.wallOut) / 2) * k;
+    g.strokeRect(MAP_PX / 2 - wr, MAP_PX / 2 - wr, wr * 2, wr * 2);
+    g.fillStyle = '#c9a27e';
+    g.fillRect(MAP_PX / 2 - 5 * k, MAP_PX / 2 - 5 * k, 10 * k, 10 * k);
+    // Gates: green → red with health, black when broken.
+    castle.gates.forEach((hp, i) => {
+      const p = sidePoint(i, (MAP.wallIn + MAP.wallOut) / 2, 0);
+      const r = castle.gateMax > 0 ? hp / castle.gateMax : 0;
+      g.fillStyle = r <= 0 ? '#ff2a2a' : `hsl(${Math.round(r * 110)}, 90%, 55%)`;
+      g.fillRect(px(p.x) - 4, px(p.z) - 4, 8, 8);
+    });
+    castle.coins.forEach((co) => {
+      g.fillStyle = '#ffd23f';
+      g.fillRect(px(co.x) - 1, px(co.z) - 1, 2, 2);
+    });
+    castle.monsters.forEach((m) => {
+      if (m.state === 'DIE') return;
+      const boss = isBoss(m.kind);
+      g.fillStyle = boss ? '#ff7a1a' : m.elite ? '#d27dff' : '#ff3b3b';
+      g.beginPath();
+      g.arc(px(m.x), px(m.z), boss ? 5 : m.elite ? 3 : 2, 0, Math.PI * 2);
+      g.fill();
+    });
+    state.players.forEach((p) => {
+      if (!p.alive || p.roundState !== 'ACTIVE') return;
+      const me = p.id === net.localId;
+      g.fillStyle = me ? '#ffffff' : `#${(SLOT_LOOKS[p.slot]?.color ?? 0x7bffb0).toString(16).padStart(6, '0')}`;
+      g.beginPath();
+      g.arc(px(p.x), px(p.z), me ? 4 : 3, 0, Math.PI * 2);
+      g.fill();
+      if (me) {
+        g.strokeStyle = '#000';
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+    });
+    g.fillStyle = '#fff';
+    g.font = '700 10px system-ui';
+    g.fillText('B', MAP_PX / 2 - 3, 10);
+  });
+  return <canvas ref={canvas} className="castle-minimap" width={MAP_PX} height={MAP_PX} />;
+}

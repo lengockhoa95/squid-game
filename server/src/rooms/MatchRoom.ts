@@ -35,6 +35,8 @@ const RATE_LIMITS = {
   [MSG.CASTLE_WAVES]: { perSecond: 5, burst: 8 },
   [MSG.CASTLE_PERK]: { perSecond: 4, burst: 6 },
   [MSG.HOOK]: { perSecond: 4, burst: 4 },
+  [MSG.CASTLE_BUY]: { perSecond: 6, burst: 8 },
+  [MSG.CASTLE_SWAP]: { perSecond: 8, burst: 8 },
   [MSG.PICK_CHARACTER]: { perSecond: 6, burst: 6 },
   [MSG.ATTACK]: { perSecond: 12, burst: 6 },
   [MSG.ELEMENT_TOGGLE]: { perSecond: 10, burst: 16 },
@@ -165,6 +167,16 @@ export class MatchRoom extends Room {
       const m = msg as { yaw?: unknown; pitch?: unknown } | null;
       const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
       this.controller.attack(client.sessionId, num(m?.yaw), num(m?.pitch));
+    });
+    this.onMessage(MSG.CASTLE_SWAP, (client, msg: unknown) => {
+      if (!this.allow(client, MSG.CASTLE_SWAP)) return;
+      const slot = (msg as { slot?: unknown } | null)?.slot;
+      if (typeof slot === 'number' && Number.isInteger(slot) && slot >= 0 && slot < 4) this.controller.swapWeapon(client.sessionId, slot);
+    });
+    this.onMessage(MSG.CASTLE_BUY, (client, msg: unknown) => {
+      if (!this.allow(client, MSG.CASTLE_BUY)) return;
+      const item = (msg as { item?: unknown } | null)?.item;
+      if (typeof item === 'string' && item.length <= 8) this.controller.buy(client.sessionId, item);
     });
     this.onMessage(MSG.HOOK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.HOOK)) return;

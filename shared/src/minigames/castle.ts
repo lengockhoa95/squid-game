@@ -10,7 +10,9 @@ export const CASTLE = {
   gateHp: 150,
   keepHp: 400,
   /** Seconds before the first wave. */
-  prepSeconds: 5,
+  prepSeconds: 10,
+  /** Gold everyone starts with (buy a first weapon before wave 1). */
+  startGold: 25,
   dropChance: 0.3,
   pickupRadius: 1.2,
   pickupSeconds: 20,
@@ -20,14 +22,16 @@ export const CASTLE = {
   gateRepair: 0.25,
 } as const;
 
-export type WeaponId = 'FIST' | 'SWORD' | 'SPEAR' | 'BOW' | 'GUN' | 'HAMMER' | 'DAGGERS' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF';
+export type WeaponId =
+  | 'FIST' | 'SWORD' | 'SPEAR' | 'BOW' | 'GUN' | 'HAMMER' | 'DAGGERS' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
+  | 'AXE' | 'MINIGUN' | 'FLAMER' | 'FROSTER' | 'LASER';
 
 /**
  * Special behaviour: SMASH = ground slam (area, knock-up, breaks shields), ARMOR = sniper round
  * (ignores shields/armour, pierces two), SPREAD = shotgun pellets in a cone, ORB = hand-cannon
  * shell that explodes where it lands. Models: Kenney Survival / Mini Dungeon / Blaster kits (CC0).
  */
-export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB';
+export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM';
 
 export interface WeaponInfo {
   id: WeaponId;
@@ -55,12 +59,59 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   CROSSBOW: { id: 'CROSSBOW', name: 'Súng Tỉa', model: '../weapons/blaster/blaster-e', damage: 8, range: 30, arc: 0, ranged: true, cooldown: 1.25, special: 'ARMOR' },
   SHOTGUN: { id: 'SHOTGUN', name: 'Súng Săn', model: '../weapons/blaster/blaster-l', damage: 1.5, range: 10, arc: 0.32, ranged: true, cooldown: 0.8, special: 'SPREAD' },
   STAFF: { id: 'STAFF', name: 'Pháo Tay', model: '../weapons/blaster/blaster-o', damage: 4, range: 20, arc: 0, ranged: true, cooldown: 0.75, special: 'ORB' },
+  AXE: { id: 'AXE', name: 'Rìu Chiến', model: '../weapons/survival/tool-axe-upgraded', damage: 4.5, range: 3, arc: 2.3, ranged: false, cooldown: 0.7 },
+  MINIGUN: { id: 'MINIGUN', name: 'Súng Máy', model: '../weapons/blaster/blaster-a', damage: 0.8, range: 22, arc: 0.06, ranged: true, cooldown: 0.08, special: 'SPRAY' },
+  FLAMER: { id: 'FLAMER', name: 'Súng Phun Lửa', model: '../weapons/blaster/blaster-r', damage: 0.6, range: 7, arc: 0.45, ranged: true, cooldown: 0.12, special: 'FLAME' },
+  FROSTER: { id: 'FROSTER', name: 'Súng Băng', model: '../weapons/blaster/blaster-g', damage: 2, range: 20, arc: 0, ranged: true, cooldown: 0.35, special: 'FROST' },
+  LASER: { id: 'LASER', name: 'Súng Laser', model: '../weapons/blaster/blaster-f', damage: 3, range: 30, arc: 0, ranged: true, cooldown: 0.55, special: 'BEAM' },
 };
 
-/** Weapon specials tuning. */
-export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadius: 2.6, boltPierce: 2 } as const;
+/** Shop prices (gold) by weapon; × rarity factor. */
+export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
+  FIST: 0, SWORD: 15, DAGGERS: 15, SPEAR: 20, BOW: 22, GUN: 25, AXE: 25, HAMMER: 30, SHOTGUN: 30,
+  MINIGUN: 35, FLAMER: 35, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45,
+};
+export const TIER_PRICE = [1, 1.8, 3, 5] as const;
+export function weaponPrice(id: WeaponId, tier: number): number {
+  return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(3, tier))] ?? 1));
+}
 
-export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'SPEAR', 'BOW', 'GUN', 'HAMMER', 'DAGGERS', 'CROSSBOW', 'SHOTGUN', 'STAFF'];
+/** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
+export const GOLD = {
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0 } as Record<string, number>,
+  eliteMul: 3,
+  leader: 15,
+  boss: 20,
+  waveBonus: 10,
+  magnet: 3.5,
+  pickup: 0.9,
+  seconds: 25,
+  potion: 8,
+  potionHeal: 50,
+  repair: 12,
+  repairFrac: 0.3,
+  upgrade: 25,
+  sellFrac: 0.5,
+} as const;
+export const BAG_SIZE = 4;
+
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL';
+export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL'];
+export function isShopItem(v: unknown): v is ShopItem {
+  return typeof v === 'string' && (SHOP_ITEMS as readonly string[]).includes(v);
+}
+/** "SWORD:1,GUN:0,-,LASER:2" → offers ('-' = sold). */
+export function parseShop(s: string): Array<{ weapon: WeaponId; tier: number } | null> {
+  return s.split(',').filter((x) => x !== '').map((x) => {
+    const [w, t] = x.split(':');
+    return isWeaponId(w) ? { weapon: w, tier: Number(t) || 0 } : null;
+  });
+}
+
+/** Weapon specials tuning. */
+export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadius: 2.6, boltPierce: 2, flameBurn: 1.5 } as const;
+
+export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'SPEAR', 'BOW', 'GUN', 'HAMMER', 'DAGGERS', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FLAMER', 'FROSTER', 'LASER'];
 
 export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
@@ -150,7 +201,7 @@ export function isBossWave(wave: number): boolean {
 
 /** Round time limit for a castle with this many waves (generous: waves end when cleared). */
 export function castleTimeLimit(waves: number): number {
-  return waves * 55 + 30;
+  return waves * 70 + 60;
 }
 
 export interface WaveSpawn {
@@ -272,6 +323,7 @@ export function formatPerks(p: Partial<Record<PerkId, number>>): string {
 /** Each weapon's own ultimate when it is Truyền thuyết. */
 export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
   FIST: 'POWER', SWORD: 'POWER', SPEAR: 'CRIT', BOW: 'REACH', GUN: 'HASTE', HAMMER: 'POWER', DAGGERS: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
+  AXE: 'POWER', MINIGUN: 'HASTE', FLAMER: 'POWER', FROSTER: 'CRIT', LASER: 'REACH',
 };
 
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */

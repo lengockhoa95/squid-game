@@ -467,7 +467,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(ultimatesFor({}, 'BOW', 3)).toEqual(['REACH']); // Truyền thuyết weapons have their own
   });
 
-  it('walking over a better weapon equips it, a worse one is left on the ground', async () => {
+  it('weapon bag: pickups go into the bag, 1–4 switches, worse copies are left on the ground', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { WeaponPickup } = await import('@sp/shared/schema');
     const { ctx, players, match } = makeContext(1);
@@ -491,8 +491,17 @@ describe('Castle (Thủ Thành)', () => {
     put(901, 'SWORD', 0, 4);
     p.sim.reset(4, 0, 0);
     t = run(game, players, t + 2, 0.1);
+    // New weapons go into the bag and into your hand; 1–4 switches between them.
+    expect(p.state.weapon).toBe('SWORD');
+    expect(p.state.bag).toBe('GUN:2,SWORD:0');
+    game.handleSwap(p.id, 0);
     expect(p.state.weapon).toBe('GUN');
-    expect(match.castle!.pickups.length).toBe(1);
+    expect(p.state.weaponTier).toBe(2);
+    // A worse copy of something you own stays on the ground.
+    put(902, 'GUN', 1, 8);
+    p.sim.reset(8, 0, 0);
+    run(game, players, t + 4, 0.1);
+    expect(match.castle!.pickups.some((pk) => pk.id === 902)).toBe(true);
   });
 
   it('attacks follow the aim (even behind you); lightning, wind and darkness hit monsters, not players', async () => {
@@ -738,5 +747,29 @@ describe('Castle (Thủ Thành)', () => {
     const before = m.hp;
     game.handleAttack(p.id, t + 0.5, 0, pitch);
     expect(m.hp).toBe(before);
+  });
+
+  it('shop: gold buys the offered weapon (into the bag), potions heal, selling refunds half', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { weaponPrice } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.gold = 500;
+    p.state.shop = 'LASER:1,AXE:0,-,SWORD:2';
+    game.handleBuy(p.id, 'W0'); // during the opening break
+    expect(p.state.weapon).toBe('LASER');
+    expect(p.state.gold).toBe(500 - weaponPrice('LASER', 1));
+    expect(p.state.shop.startsWith('-,')).toBe(true);
+    game.handleBuy(p.id, 'W0'); // sold out
+    expect(p.state.bag).toBe('LASER:1');
+    p.state.hp = 30;
+    game.handleBuy(p.id, 'POTION');
+    expect(p.state.hp).toBe(80);
+    const gold = p.state.gold;
+    game.handleBuy(p.id, 'SELL');
+    expect(p.state.weapon).toBe('');
+    expect(p.state.gold).toBe(gold + Math.floor(weaponPrice('LASER', 1) / 2));
   });
 });

@@ -1,4 +1,4 @@
-import { MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
+import { MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, parseShop, weaponPrice, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
 import type { NPCBot, BotIO, NpcStrategy } from '../../npc/NPCBot.ts';
 import type { Castle } from './Logic.ts';
 
@@ -35,6 +35,24 @@ export class CastleStrategy implements NpcStrategy {
       const perks = parsePerks(bot.state.perks);
       const pick = offer.includes('FORGE') && bot.chance(0.6) ? 'FORGE' : [...offer].sort((a, b) => (perks[b] ?? 0) - (perks[a] ?? 0))[0]!;
       this.game.handlePick(bot.id, bot.difficulty === 'EASY' ? offer[Math.floor(Math.random() * offer.length)]! : pick);
+    }
+
+    // Shopping between waves: the best weapon they can afford, a potion when hurt.
+    if (bot.state.shop !== '' && bot.chance(dt * 0.6)) {
+      const offers = parseShop(bot.state.shop);
+      const mine = isWeaponId(bot.state.weapon) ? weaponPrice(bot.state.weapon, bot.state.weaponTier) : 0;
+      let best = -1;
+      let bestPrice = mine;
+      offers.forEach((o, i) => {
+        if (!o) return;
+        const price = weaponPrice(o.weapon, o.tier);
+        if (price > bestPrice && price <= bot.state.gold) {
+          best = i;
+          bestPrice = price;
+        }
+      });
+      if (best >= 0) this.game.handleBuy(bot.id, `W${best}`);
+      else if (bot.state.hp < 60) this.game.handleBuy(bot.id, 'POTION');
     }
 
     // Downed: nothing to do but wait.

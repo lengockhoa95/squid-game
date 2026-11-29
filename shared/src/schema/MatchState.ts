@@ -54,6 +54,11 @@ export const PlayerState = schema(
     hookUntil: t.float32(),
     /** Thủ Thành: kill combo and when it was last extended (game time). */
     combo: t.uint16(),
+    /** Thủ Thành: gold, and this break's shop offer ("SWORD:1,GUN:0,-,LASER:2"). */
+    gold: t.uint16(),
+    shop: t.string(),
+    /** Weapons owned (up to BAG_SIZE, "SWORD:1,GUN:0"); 1–4 switches between them. */
+    bag: t.string(),
     comboAt: t.float32(),
     hookX: t.float32(),
     hookY: t.float32(),
@@ -159,6 +164,8 @@ export const Monster = schema(
 export type Monster = InstanceType<typeof Monster>;
 export const WeaponPickup = schema({ id: t.uint16(), weapon: t.string(), tier: t.uint8(), x: t.float32(), z: t.float32() }, 'WeaponPickup');
 export type WeaponPickup = InstanceType<typeof WeaponPickup>;
+export const Coin = schema({ id: t.uint16(), x: t.float32(), z: t.float32(), value: t.uint8() }, 'Coin');
+export type Coin = InstanceType<typeof Coin>;
 export const CastleState = schema(
   {
     /** Four gates (N, E, S, W) and the keep; the castle falls when the keep does. */
@@ -182,6 +189,7 @@ export const CastleState = schema(
     sharks: t.array(SharkFin),
     monsters: t.array(Monster),
     pickups: t.array(WeaponPickup),
+    coins: t.array(Coin),
   },
   'CastleState',
 );

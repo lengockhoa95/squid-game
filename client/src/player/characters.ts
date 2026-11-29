@@ -22,6 +22,8 @@ export const WEAPON_MODELS = [
   // Other Kenney kits (CC0), each in its own folder with its own colormap.
   '../weapons/survival/tool-hammer-upgraded', '../weapons/dungeon/weapon-sword',
   '../weapons/blaster/blaster-e', '../weapons/blaster/blaster-l', '../weapons/blaster/blaster-o',
+  '../weapons/survival/tool-axe-upgraded', '../weapons/blaster/blaster-a', '../weapons/blaster/blaster-f',
+  '../weapons/blaster/blaster-g', '../weapons/blaster/blaster-r',
 ] as const;
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/kenney/`;
@@ -106,6 +108,11 @@ const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; 
   '../weapons/blaster/blaster-e': { rotX: 0, scale: 0.75, gripY: 0, rotY: Math.PI },
   '../weapons/blaster/blaster-l': { rotX: 0, scale: 0.95, gripY: 0, rotY: Math.PI },
   '../weapons/blaster/blaster-o': { rotX: 0, scale: 1, gripY: 0, rotY: Math.PI },
+  '../weapons/survival/tool-axe-upgraded': { rotX: 0.35, scale: 2.6, gripY: 0.01 },
+  '../weapons/blaster/blaster-a': { rotX: 0, scale: 0.9, gripY: 0, rotY: Math.PI },
+  '../weapons/blaster/blaster-f': { rotX: 0, scale: 0.75, gripY: 0, rotY: Math.PI },
+  '../weapons/blaster/blaster-g': { rotX: 0, scale: 0.95, gripY: 0, rotY: Math.PI },
+  '../weapons/blaster/blaster-r': { rotX: 0, scale: 0.9, gripY: 0, rotY: Math.PI },
 };
 
 class KenneyBody implements CharacterBody {

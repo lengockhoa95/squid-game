@@ -150,6 +150,8 @@ class NetworkManager {
       pickCard: (card: CardId) => this.room?.send(MSG.PICK_CARD, { card }),
       sendAttack: (yaw: number, pitch: number) => this.room?.send(MSG.ATTACK, { yaw, pitch }),
       sendHook: (yaw: number, pitch: number) => this.room?.send(MSG.HOOK, { yaw, pitch }),
+      castleBuy: (item: string) => this.room?.send(MSG.CASTLE_BUY, { item }),
+      castleSwap: (slot: number) => this.room?.send(MSG.CASTLE_SWAP, { slot }),
       pickPerk: (perk: string) => this.room?.send(MSG.CASTLE_PERK, { perk }),
       gameTimeNow: () => {
         const phase = this.room?.state.phase;

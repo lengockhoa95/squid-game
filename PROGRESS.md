@@ -235,6 +235,16 @@ Thiết kế: [docs/superpowers/specs/2026-11-27-collision-cards-design.md](docs
 - [x] Máy bắn đá trên tường (mỗi mặt 1 máy): đứng sát máy, chuột trái bắn tảng đá bay vòng cung, nổ lớn chỗ rơi (choáng + hất văng), nạp 2.4s.
 - [x] Cảm giác đánh trúng: quái nháy trắng, khựng hình khi chính mình đánh trúng (chí mạng khựng lâu hơn), quái chết văng ra lộn vòng.
 
+## Phase 19 — Vàng, cửa hàng, túi vũ khí, bản đồ nhỏ ✅
+
+- [x] Quái chết rơi vàng (vàng riêng từng người, tự hút khi lại gần); hết đợt +10 vàng; boss +20 mỗi người; đầu trận có 25 vàng.
+- [x] Chỉ boss và thủ lĩnh còn rơi vũ khí; còn lại mua ở cửa hàng.
+- [x] Cửa hàng mở lúc nghỉ (cả lúc chuẩn bị đầu trận): 4 vũ khí ngẫu nhiên theo bậc, bình máu, sửa cổng, nâng bậc, bán (lấy lại 1/2).
+- [x] Túi vũ khí 4 ô, phím 1–4 để đổi (bấm vào ô cũng được).
+- [x] 5 vũ khí mới (model Kenney): Rìu Chiến, Súng Máy, Súng Phun Lửa, Súng Băng, Súng Laser. Tổng 15 vũ khí.
+- [x] Bản đồ nhỏ góc phải trên: hào, tường, cổng (màu theo máu), quái (boss / tinh anh), vàng, đồng đội.
+- [x] Nhịp ra quái gói trong khung thời gian cố định; giới hạn thời gian trận nới ra.
+
 ## Hạn chế đã biết
 
 - **FPS trên máy thật chưa đo** — xem [docs/perf/phase1-measurements.md](docs/perf/phase1-measurements.md).

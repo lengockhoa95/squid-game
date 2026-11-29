@@ -58,6 +58,9 @@ export interface MatchNetAdapter {
   sendAttack(aimYaw: number, aimPitch: number): void;
   /** Thủ Thành: fire the grappling hook toward (yaw, pitch). */
   sendHook(aimYaw: number, aimPitch: number): void;
+  /** Thủ Thành shop / weapon bag. */
+  castleBuy(item: string): void;
+  castleSwap(slot: number): void;
   /** Thủ Thành: pick a weapon card between waves. */
   pickPerk(perk: string): void;
   /** Estimated server game time (seconds) now, extrapolated from the last patch. */

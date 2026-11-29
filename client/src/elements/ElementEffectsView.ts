@@ -217,6 +217,7 @@ export class ElementEffectsView {
       case 'SMASH':
       case 'REPAIR':
       case 'BOULDER':
+      case 'FLAME':
       case 'MSHOT':
       case 'EXPLODE':
       case 'GATE_BREAK':
@@ -362,8 +363,8 @@ export class ElementEffectsView {
       case 'SHOT': {
         const weapon = state.players.get(e.owner)?.weapon ?? '';
         const bow = weapon === 'BOW';
-        const sniper = weapon === 'CROSSBOW';
-        const shotgun = weapon === 'SHOTGUN';
+        const sniper = weapon === 'CROSSBOW' || weapon === 'LASER';
+        const shotgun = weapon === 'SHOTGUN' || weapon === 'MINIGUN';
         const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
         // 3D shots carry absolute start/end heights (y1, y2); older flashes use the floor height.
         const has3d = e.y1 !== 0 || e.y2 !== 0;
@@ -375,7 +376,7 @@ export class ElementEffectsView {
         }
         const hit = from.distanceTo(to) > 0.5;
         // Slower and wider than real bullets so every shot is easy to follow.
-        const color = sniper ? 0x6ff7ff : shotgun ? 0xff9a3f : bow ? 0xe8fff0 : 0xffe040;
+        const color = weapon === 'LASER' ? 0xff5ad6 : weapon === 'FROSTER' ? 0x9ff0ff : sniper ? 0x6ff7ff : shotgun ? 0xff9a3f : bow ? 0xe8fff0 : 0xffe040;
         fx.streak('trace_01', color, from, to, sniper ? 90 : bow ? 30 : 45, sniper ? 9 : shotgun ? 2 : bow ? 3.5 : 4.5, sniper ? 0.9 : shotgun ? 0.7 : bow ? 1.1 : 1.3, () => {
           if (hit) fx.sparks(to, color, sniper ? 10 : 7, 3.5);
         }, sniper ? 1.4 : shotgun ? 0.6 : bow ? 1 : 1.2);
@@ -455,6 +456,20 @@ export class ElementEffectsView {
         rock.castShadow = true;
         fx.lob(rock, from, to, dist / ENGINE.speed, Math.min(9, dist * 0.25));
         if (e.owner === this.localId) shake(0.25);
+        break;
+      }
+      case 'FLAME': {
+        // Súng Phun Lửa: a short stream of flames in a cone.
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        for (let k = 0; k < 5; k++) {
+          const a = yaw + (Math.random() - 0.5) * 0.8;
+          const sp = 9 + Math.random() * 4;
+          fx.sprite({
+            tex: Math.random() < 0.5 ? 'flame_01' : 'fire_01', color: Math.random() < 0.5 ? 0xff7a2f : 0xffc23f,
+            pos: { x: e.x + Math.sin(yaw) * 0.8, y: e.y1 - 0.2, z: e.z + Math.cos(yaw) * 0.8 },
+            vel: { x: Math.sin(a) * sp, y: Math.random(), z: Math.cos(a) * sp }, life: 0.45 + Math.random() * 0.2, size: 0.5, size1: 2, spin: 3,
+          });
+        }
         break;
       }
       case 'REPAIR':
