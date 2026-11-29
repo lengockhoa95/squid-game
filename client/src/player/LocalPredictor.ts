@@ -13,6 +13,7 @@ export interface ServerKinematics {
   yaw: number;
   grounded: boolean;
   airJumps?: number;
+  flyY?: number;
 }
 
 /**
@@ -48,7 +49,7 @@ export class LocalPredictor {
     this.seq[idx] = s;
     this.dx[idx] = intent.dirX;
     this.dz[idx] = intent.dirZ;
-    this.jump[idx] = intent.jump ? 1 : 0;
+    this.jump[idx] = intent.jump ? 1 : intent.down ? 2 : 0;
     this.time[idx] = t;
     return s;
   }
@@ -72,11 +73,13 @@ export class LocalPredictor {
     state.yaw = server.yaw;
     state.grounded = server.grounded;
     state.airJumps = server.airJumps ?? 0;
+    state.flyY = server.flyY ? server.flyY : undefined;
     for (let k = 0; k < this.count; k++) {
       const idx = (this.head + k) % CAPACITY;
       this.replayIntent.dirX = this.dx[idx]!;
       this.replayIntent.dirZ = this.dz[idx]!;
       this.replayIntent.jump = this.jump[idx] === 1;
+      this.replayIntent.down = this.jump[idx] === 2;
       step(state, this.replayIntent, SIM_DT, this.time[idx]!);
     }
   }

@@ -594,7 +594,8 @@ export class Castle implements ServerMinigame {
       let bestD: number = GOLD.magnet;
       for (const p of players) {
         const d = Math.hypot(p.sim.state.x - c.x, p.sim.state.z - c.z);
-        if (d < bestD && p.sim.state.y < 3.5) {
+        // Flying low on the dragon picks coins up too.
+        if (d < bestD && p.sim.state.y < (p.state.mount === 'DRAGON' ? 6 : 3.5)) {
           bestD = d;
           best = p;
         }

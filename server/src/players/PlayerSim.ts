@@ -57,6 +57,7 @@ export class PlayerSim {
       this.intent.dirX = this.qDx[idx]!;
       this.intent.dirZ = this.qDz[idx]!;
       this.intent.jump = this.qJump[idx] === 1;
+      this.intent.down = this.qJump[idx] === 2;
       step(this.state, this.intent, SIM_DT, t);
       this.lastProcessedSeq = this.qSeq[idx]!;
       this.head = (this.head + 1) % QUEUE_CAP;

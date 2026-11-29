@@ -75,6 +75,8 @@ export const PlayerState = schema(
     character: t.string(),
     /** Mid-air jumps used (mirrors CharacterState.airJumps for reconciliation). */
     airJumps: t.uint8(),
+    /** Riding the dragon: target flight height (0 = not flying), for reconciliation. */
+    flyY: t.float32(),
   },
   'PlayerState',
 );

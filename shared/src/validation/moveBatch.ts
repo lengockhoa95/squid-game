@@ -14,7 +14,7 @@ export function parseMoveBatch(raw: unknown): MoveBatch | null {
     let dz = i[k + 1];
     const jump = i[k + 2];
     if (typeof dx !== 'number' || typeof dz !== 'number' || !Number.isFinite(dx) || !Number.isFinite(dz)) return null;
-    if (jump !== 0 && jump !== 1) return null;
+    if (jump !== 0 && jump !== 1 && jump !== 2) return null; // 2 = "down" (flying mounts)
     const len = Math.hypot(dx, dz);
     if (len > 1) {
       dx /= len;

@@ -12,6 +12,8 @@ export interface CharacterState {
   grounded: boolean;
   /** Mid-air jumps used since leaving the ground (everyone has 1; "Chân Thỏ" level 3 adds one). */
   airJumps?: number;
+  /** Riding the dragon: the height it is flying toward. */
+  flyY?: number;
 }
 
 export interface MoveIntent {
@@ -19,6 +21,8 @@ export interface MoveIntent {
   dirX: number;
   dirZ: number;
   jump: boolean;
+  /** Flying mounts: go down a level (sent as jump value 2). */
+  down?: boolean;
 }
 
 /** Axis-aligned box with its top at `top`. Without `bottom` it stands on the ground (solid all the way down). */

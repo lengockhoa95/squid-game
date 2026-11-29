@@ -48,7 +48,8 @@ describe('parseMoveBatch', () => {
     expect(parseMoveBatch({ s: 1, i: [0, 0] })).toBeNull();
     expect(parseMoveBatch({ s: 1, i: [] })).toBeNull();
     expect(parseMoveBatch({ s: 1, i: [Number.NaN, 0, 0] })).toBeNull();
-    expect(parseMoveBatch({ s: 1, i: [0, 0, 2] })).toBeNull();
+    expect(parseMoveBatch({ s: 1, i: [0, 0, 3] })).toBeNull(); // 0 none, 1 jump, 2 down (flying mounts)
+    expect(parseMoveBatch({ s: 1, i: [0, 0, 2] })).not.toBeNull();
     expect(parseMoveBatch({ s: 1, i: new Array(30).fill(0) })).toBeNull();
     expect(parseMoveBatch({ s: 1, i: 'x' })).toBeNull();
   });

@@ -14,4 +14,5 @@ export function syncPlayerFromSim(p: PlayerState, sim: PlayerSim): void {
   p.grounded = s.grounded;
   p.lastSeq = sim.lastProcessedSeq;
   p.airJumps = s.airJumps ?? 0;
+  p.flyY = s.flyY ?? 0;
 }

@@ -318,7 +318,13 @@ class KenneyBody implements CharacterBody {
     if (clip === this.current) return;
     const next = this.actions.get(clip);
     if (!next) return;
-    for (const [name, a] of this.actions) if (name !== clip && a.isRunning()) a.fadeOut(CROSSFADE);
+    for (const [name, a] of this.actions) {
+      if (name === clip) continue;
+      // One-shot clips (die, jump…) finish clamped on their last frame — not "running", but still
+      // weighted in: stop them, or the character stays lying down after being revived.
+      if (a.isRunning()) a.fadeOut(CROSSFADE);
+      else if (a.getEffectiveWeight() > 0) a.stop();
+    }
     next.reset().setEffectiveWeight(1).fadeIn(CROSSFADE).play();
     this.current = clip;
   }

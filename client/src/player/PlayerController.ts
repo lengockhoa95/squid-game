@@ -91,6 +91,13 @@ export class PlayerController {
     this.jumpQueued = true;
   }
 
+  /** Flying mount: go down a level on the next step. */
+  requestDown(): void {
+    this.downQueued = true;
+  }
+
+  private downQueued = false;
+
   /** @param t game time used by moving hazards */
   fixedUpdate(keyDirX: number, keyDirZ: number, t = 0): void {
     const s = this.state;
@@ -110,6 +117,8 @@ export class PlayerController {
     }
     this.intent.jump = this.jumpQueued;
     this.jumpQueued = false;
+    this.intent.down = this.downQueued;
+    this.downQueued = false;
 
     this.step(s, this.intent, FIXED_DT, t);
 

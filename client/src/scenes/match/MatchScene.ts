@@ -215,6 +215,10 @@ class MatchScene implements GameScene {
 
   onKeyPress(code: string): void {
     if (this.net.getPhase() !== 'ROUND_PLAYING' || !this.view || !this.frame) return;
+    if (code === 'KeyC' && this.combatAim()) {
+      this.local?.requestDown(); // flying mount: go down a level
+      return;
+    }
     if (code === 'KeyG' && this.combatAim()) {
       this.net.castleMount(); // get on / off the mount
       return;
@@ -471,7 +475,7 @@ class MatchScene implements GameScene {
   private queueInput(seq: number, local: PlayerController): void {
     const intent = local.lastIntent;
     if (this.batch.i.length === 0) this.batch.s = seq;
-    this.batch.i.push(intent.dirX, intent.dirZ, intent.jump ? 1 : 0);
+    this.batch.i.push(intent.dirX, intent.dirZ, intent.jump ? 1 : intent.down ? 2 : 0);
     if (this.batch.i.length >= INPUT_BATCH * 3) {
       this.net.sendMove(this.batch); // serialized synchronously, safe to reuse afterwards
       this.batch.i.length = 0;

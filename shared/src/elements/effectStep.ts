@@ -31,8 +31,11 @@ export interface ElementStatus {
   mount?: string;
 }
 
-/** Flying mounts' cruising height (the dragon). */
+/** Flying mounts' starting height (the dragon); Space / C move it by FLY_STEP within the limits. */
 export const FLY_HEIGHT = 11;
+export const FLY_STEP = 3;
+export const FLY_MIN = 1.5;
+export const FLY_MAX = 16;
 
 /** Grappling hook pull speed (m/s). */
 export const HOOK_SPEED = 24;
@@ -92,6 +95,15 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
     tmp.dirX = intent.dirX * mul;
     tmp.dirZ = intent.dirZ * mul;
     tmp.jump = jump;
+    if (status.mount === 'DRAGON') {
+      // Flying: jump / down change the flight level instead of jumping.
+      const level = s.flyY ?? FLY_HEIGHT;
+      if (jump) s.flyY = Math.min(FLY_MAX, level + FLY_STEP);
+      else if (intent.down && mul > 0) s.flyY = Math.max(FLY_MIN, level - FLY_STEP);
+      tmp.jump = false;
+    } else if (s.flyY !== undefined) {
+      s.flyY = undefined; // got off the dragon
+    }
     const steps = t < status.hasteUntil && mul > 0 ? 2 : 1;
     for (let k = 0; k < steps; k++) {
       const wasGrounded = s.grounded;
@@ -110,8 +122,10 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
         s.z += s.vz * dt * (speedMul - 1);
       }
       if (status.mount === 'DRAGON') {
-        // On the dragon: glide toward the cruising height, no falling.
-        s.y += (FLY_HEIGHT - s.y) * Math.min(1, dt * 2.5);
+        // On the dragon: Space climbs, C dives (a level each press); glide there, never fall.
+        const target = Math.max(FLY_MIN, Math.min(FLY_MAX, s.flyY ?? FLY_HEIGHT));
+        s.flyY = target;
+        s.y += (target - s.y) * Math.min(1, dt * 2.5);
         s.vy = 0;
         s.grounded = false;
         s.airJumps = 0;

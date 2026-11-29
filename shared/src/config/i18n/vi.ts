@@ -165,7 +165,7 @@ export const vi = {
   castleDragon: 'Rồng',
   castleGate: 'Cổng thành',
   castleWeapon: 'Vũ khí',
-  castleHint: 'Chuột trái: đánh theo tâm ngắm (ngửa chuột để bắn lên trời) · Chuột phải / F: nguyên tố · R: móc câu · G: cưỡi thú · đứng cạnh cổng hư để sửa · chạy qua vũ khí để nhặt',
+  castleHint: 'Chuột trái: đánh theo tâm ngắm (ngửa chuột để bắn lên trời) · Chuột phải / F: nguyên tố · R: móc câu · G: cưỡi thú (rồng: Space bay lên, C hạ xuống) · đứng cạnh cổng hư để sửa · chạy qua vũ khí để nhặt',
   touchAttack: 'Đánh',
   castleHp: 'Máu',
   castleKeep: 'Tháp chính',

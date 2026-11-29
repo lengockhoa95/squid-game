@@ -787,6 +787,14 @@ describe('Castle (Thủ Thành)', () => {
     const step = effectStep(game.step!, createElementField(), p.state, p.id);
     for (let i = 0; i < 180; i++) step(p.sim.state, { dirX: 0, dirZ: 0, jump: false }, 1 / 60, i / 60);
     expect(p.sim.state.y).toBeGreaterThan(FLY_HEIGHT - 0.5);
+    // Space climbs a level, C (down) dives two.
+    step(p.sim.state, { dirX: 0, dirZ: 0, jump: true }, 1 / 60, 3);
+    for (let i = 0; i < 180; i++) step(p.sim.state, { dirX: 0, dirZ: 0, jump: false }, 1 / 60, 3 + i / 60);
+    expect(p.sim.state.y).toBeGreaterThan(FLY_HEIGHT + 2.5);
+    step(p.sim.state, { dirX: 0, dirZ: 0, jump: false, down: true }, 1 / 60, 6);
+    step(p.sim.state, { dirX: 0, dirZ: 0, jump: false, down: true }, 1 / 60, 6.1);
+    for (let i = 0; i < 180; i++) step(p.sim.state, { dirX: 0, dirZ: 0, jump: false }, 1 / 60, 7 + i / 60);
+    expect(p.sim.state.y).toBeLessThan(FLY_HEIGHT - 2.5);
     (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt(p, 30, 0, 0, 1, 0, 0);
     expect(p.state.hp).toBe(100);
     expect(p.state.mountHp).toBe(MOUNTS.DRAGON.hp - 30);
