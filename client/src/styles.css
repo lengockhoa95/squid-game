@@ -941,3 +941,38 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-mount { position: absolute; left: 50%; bottom: 340px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(255, 210, 63, 0.9); color: #1a1000; font-weight: 800; font-size: 13px; pointer-events: none; }
 .castle-mount.is-off { background: rgba(20, 16, 6, 0.75); color: #ffd23f; }
 .shop-extras .shop-mount { border-color: #7bffb0; background: rgba(123, 255, 176, 0.12); }
+/* Thủ Thành break layout: cards top-centre, elements bottom-left, shop bottom-right (no overlap). */
+.perk-pick { top: 150px; transform: translateX(-50%); }
+.castle-element-pick { left: 12px; right: auto; bottom: 150px; transform: none; width: min(380px, calc(50% - 24px)); max-height: 46vh; overflow-y: auto; }
+.castle-element-pick .element-options { flex-wrap: wrap; }
+.castle-shop { left: auto; right: 12px; bottom: 150px; transform: none; width: min(420px, calc(50% - 24px)); max-height: 46vh; overflow-y: auto; }
+.castle-shop .shop-items { grid-template-columns: repeat(2, 1fr); }
+.castle-bag { bottom: 150px; }
+.castle-mount { bottom: 196px; }
+@media (max-width: 900px) {
+  .perk-pick { top: 120px; }
+  .castle-element-pick, .castle-shop { bottom: 200px; max-height: 34vh; width: calc(50% - 18px); }
+  .castle-bag { bottom: 160px; }
+}
+/* Break layout v2 (top-anchored columns): elements left, cards centre, shop right. */
+.game-screen:has(.castle-shop) .hud-players,
+.game-screen:has(.castle-shop) .castle-gold { display: none; }
+.game-screen:has(.castle-shop) .castle-banner { top: 172px; font-size: clamp(16px, 2.2vw, 24px); padding: 6px 18px; }
+.perk-pick { top: 228px; width: min(560px, calc(100% - 720px)); min-width: 420px; }
+.perk-pick h3 { font-size: 16px; margin-bottom: 6px; }
+.perk-cards { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.perk-card { padding: 10px; gap: 4px; }
+.perk-card strong { font-size: 15px; }
+.castle-element-pick { top: 228px; bottom: auto; left: 12px; width: min(320px, 26vw); max-height: calc(100vh - 420px); }
+.castle-shop { top: 240px; bottom: auto; right: 12px; width: min(340px, 27vw); max-height: calc(100vh - 400px); }
+@media (max-width: 1100px) {
+  .perk-pick { width: calc(100% - 24px); min-width: 0; top: 200px; }
+  .castle-element-pick { top: auto; bottom: 150px; width: calc(50% - 18px); max-height: 30vh; }
+  .castle-shop { top: auto; bottom: 150px; width: calc(50% - 18px); max-height: 30vh; }
+}
+.castle-element-pick .element-picker { position: static; transform: none; width: auto; flex-direction: column; align-items: stretch; }
+.castle-element-pick .element-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.castle-element-pick .element-option { min-width: 0; }
+.castle-element-pick .element-option small { display: none; }
+.castle-element-pick .element-option { flex-direction: row; justify-content: flex-start; padding: 6px 8px; gap: 8px; }
+.castle-element-pick .element-glyph { min-width: 28px; width: 28px; height: 28px; font-size: 12px; }
