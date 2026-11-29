@@ -976,3 +976,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-element-pick .element-option small { display: none; }
 .castle-element-pick .element-option { flex-direction: row; justify-content: flex-start; padding: 6px 8px; gap: 8px; }
 .castle-element-pick .element-glyph { min-width: 28px; width: 28px; height: 28px; font-size: 12px; }
+/* Bottom HUD v2: bag on the right (vertical), perk chips bottom-left above the controls box. */
+.castle-bag { left: auto; right: 12px; bottom: 112px; transform: none; flex-direction: column; align-items: flex-end; gap: 4px; }
+.castle-mount { left: auto; right: 12px; transform: none; bottom: 282px; }
+.castle-perk-chips { position: absolute; left: 12px; bottom: 176px; max-width: 320px; justify-content: flex-start; pointer-events: none; }
+.castle-defense { justify-content: center; }
+.game-screen:has(.castle-minimap) .hud-players { top: 276px; }
+.game-screen:has(.castle-minimap) .controls-hint { display: none; }
+.castle-perk-chips { bottom: 24px; }

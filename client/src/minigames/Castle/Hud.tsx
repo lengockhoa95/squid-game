@@ -144,7 +144,6 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
 
   const perks = parsePerks(slow.perks);
   const ults = ultimatesFor(perks, slow.weapon, slow.tier);
-  const rarity = RARITIES[slow.tier] ?? RARITIES[0]!;
   const w = WEAPONS[slow.weapon];
   return (
     <>
@@ -197,38 +196,26 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
           </div>
         </div>
       )}
+      {slow.perks !== '' && (
+        <div className="perk-chips castle-perk-chips">
+          {(Object.keys(perks) as PerkId[]).map((id) => (
+            <span key={id} className={`perk-chip ${(perks[id] ?? 0) >= PERK_MAX ? 'is-max' : ''}`} style={{ '--perk': PERKS[id].color } as CSSProperties}>
+              {PERKS[id].name} {perks[id]}/{PERK_MAX}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="game-hud castle-hud">
         <div className="castle-hp">
           <span>{vi.castleHp} <span ref={hpText} /></span>
           <div className="meter"><div ref={hp} className="meter-fill hp-fill" /></div>
         </div>
         <div className="castle-defense">
-          <div className="gate-compass" aria-label={vi.castleGate}>
-            {SIDES.map((side, i) => (
-              <div key={side} ref={(el) => { gates.current[i] = el; }} className={`gate-pip gate-${side}`} title={`${vi.castleGate} ${SIDE_NAMES[side]}`}>
-                <span>{SIDE_NAMES[side][0]}</span>
-              </div>
-            ))}
-            <div className="gate-core" />
-          </div>
           <div className="castle-keep">
             <span>{vi.castleKeep}</span>
             <div className="meter"><div ref={keep} className="meter-fill keep-fill" /></div>
           </div>
         </div>
-        <div className="castle-weapon" style={{ '--rarity': rarity.color } as CSSProperties}>
-          <span className="weapon-name">{vi.castleWeapon}: {w.name}</span>
-          {slow.weapon !== 'FIST' && <span className="weapon-rarity">{rarity.name}</span>}
-        </div>
-        {slow.perks !== '' && (
-          <div className="perk-chips">
-            {(Object.keys(perks) as PerkId[]).map((id) => (
-              <span key={id} className={`perk-chip ${(perks[id] ?? 0) >= PERK_MAX ? 'is-max' : ''}`} style={{ '--perk': PERKS[id].color } as CSSProperties}>
-                {PERKS[id].name} {perks[id]}/{PERK_MAX}
-              </span>
-            ))}
-          </div>
-        )}
         <div className={`castle-rage ${ults.length === 0 ? 'is-locked' : ''}`} title={ults.length === 0 ? vi.castleUltLocked : undefined}>
           <span>{vi.castleRage}{ults.length > 0 ? `: ${ults.map((u) => PERKS[u].ult?.name).join(' + ')}` : ''}</span>
           <div className="meter"><div ref={rage} className="meter-fill rage-fill" /></div>
