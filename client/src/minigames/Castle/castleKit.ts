@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CASTLE_TOWER_TOP, CORNER, KEEP, KEEP_TOP, MAP, WALL_TOP, castleLowWalls, sidePoint } from '@sp/shared';
+import { CASTLE_TOWER_TOP, CORNER, KEEP, KEEP_TOP, MAP, WALL_TOP, castleLowWalls, enginePoint, sidePoint } from '@sp/shared';
 
 /**
  * Kenney "Castle Kit" (CC0) pieces for the Thủ Thành map. Each piece is a 1×1 tile (walls 1.31
@@ -100,6 +100,9 @@ export function buildCastle(): { root: THREE.Group; gates: Array<THREE.Object3D 
       const b = sidePoint(side, MAP.wallOut + 0.05, l);
       add(piece('flag-banner-long', b.x, 0.3, b.z, [1, 1.1, 1], yaw + Math.PI / 2));
     }
+    // Máy bắn đá on the walkway, aimed outward.
+    const e = enginePoint(side);
+    add(piece('siege-catapult', e.x, WALL_TOP, e.z, 0.9, yaw + (side === 0 || side === 3 ? Math.PI : 0) + Math.PI / 2));
     // Monster lair: a dark arch far out with a bit of wall.
     const lair = sidePoint(side, MAP.lairR + 2, 0);
     add(piece('tower-square-arch', lair.x, 0, lair.z, [5, 4, 3], yaw));

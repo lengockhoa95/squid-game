@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, COMBO, REPAIR, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, COMBO, ENGINE, REPAIR, enginePoint, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -138,6 +138,8 @@ export class Castle implements ServerMinigame {
   private elapsed = 0;
   private readonly storm = new Map<string, number>();
   private leaderAt = 0;
+  private readonly engineReady = [0, 0, 0, 0];
+  private readonly shells: Array<{ x: number; z: number; at: number; by: GamePlayer }> = [];
   private leaderWave = { side: 0, hpMul: 1 };
   private readonly tornadoes: Tornado[] = [];
   private readonly arrows: Arrow[] = [];
@@ -211,6 +213,13 @@ export class Castle implements ServerMinigame {
     const s = p.sim.state;
     const yaw = aimYaw !== undefined && Number.isFinite(aimYaw) ? aimYaw : s.yaw;
     const pitch = Math.max(-1.2, Math.min(1.4, aimPitch !== undefined && Number.isFinite(aimPitch) ? aimPitch : 0));
+    // Manning a wall catapult: the click fires a boulder instead.
+    const engine = this.engineAt(p);
+    if (engine >= 0) {
+      this.attackReady.set(id, t + 0.3);
+      this.fireEngine(engine, p, yaw, pitch, t);
+      return;
+    }
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const fire = (t < p.state.hasteUntil ? PVE.fireMul : 1) * (this.state.lastStand ? LAST_STAND.damageMul : 1);
@@ -294,6 +303,57 @@ export class Castle implements ServerMinigame {
       if (!isBoss(b.m.kind) && d > 0.01) {
         b.m.x += (dx / d) * 0.8;
         b.m.z += (dz / d) * 0.8;
+      }
+    }
+  }
+
+  /** The catapult this player is standing at (on the walkway), or −1. */
+  engineAt(p: GamePlayer): number {
+    const s = p.sim.state;
+    if (s.y < 2) return -1;
+    for (let side = 0; side < 4; side++) {
+      const e = enginePoint(side);
+      if (Math.hypot(s.x - e.x, s.z - e.z) < ENGINE.reach) return side;
+    }
+    return -1;
+  }
+
+  /** Máy bắn đá: a boulder flies along the aim and smashes down where it lands. */
+  private fireEngine(side: number, p: GamePlayer, yaw: number, pitch: number, t: number): void {
+    if (t < (this.engineReady[side] ?? 0)) return;
+    this.engineReady[side] = t + ENGINE.cooldown;
+    const s = p.sim.state;
+    const oy = s.y + 1.5;
+    const cp = Math.cos(pitch);
+    const dx = Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = Math.cos(yaw) * cp;
+    // Lands on the ground along the aim (or at max range), lobbing a little when aimed level.
+    let along: number = ENGINE.range;
+    if (dy < -0.02) along = Math.min(along, oy / -dy);
+    const tx = s.x + dx * along;
+    const tz = s.z + dz * along;
+    const dist = Math.hypot(tx - s.x, tz - s.z);
+    this.ctx.flash?.('BOULDER', p.id, s.x, s.z, tx, tz, oy, 0);
+    this.shells.push({ x: tx, z: tz, at: t + dist / ENGINE.speed, by: p });
+  }
+
+  private updateShells(t: number): void {
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const sh = this.shells[i]!;
+      if (t < sh.at) continue;
+      this.shells.splice(i, 1);
+      this.ctx.flash?.('EXPLODE', sh.by.id, sh.x, sh.z);
+      for (const b of this.alive()) {
+        if (b.m.y > 3 || Math.hypot(b.m.x - sh.x, b.m.z - sh.z) > ENGINE.radius + this.radius(b)) continue;
+        this.damage(b, ENGINE.damage * (this.state.lastStand ? LAST_STAND.damageMul : 1), sh.by, t, { magic: true, pierceArmor: true });
+        if (isBoss(b.m.kind)) continue;
+        b.stunUntil = Math.max(b.stunUntil, t + ENGINE.stun);
+        const ddx = b.m.x - sh.x;
+        const ddz = b.m.z - sh.z;
+        const d = Math.hypot(ddx, ddz) || 1;
+        b.m.x += (ddx / d) * 2;
+        b.m.z += (ddz / d) * 2;
       }
     }
   }
@@ -515,6 +575,7 @@ export class Castle implements ServerMinigame {
     this.updateTornadoes(dt, t);
     this.statusTick(dt, t);
     this.repairGates(dt, t, standing);
+    this.updateShells(t);
     this.updateArrows(dt, t, standing);
     this.readElementField(t);
     for (const b of this.brains) {

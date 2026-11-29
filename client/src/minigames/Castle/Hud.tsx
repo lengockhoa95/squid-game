@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  BOSS_NAMES, COMBO, PERKS, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
+  BOSS_NAMES, COMBO, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
   type MonsterKind, type PerkId, type WeaponId,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
@@ -41,6 +41,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   const banner = useRef<HTMLDivElement>(null);
   const combo = useRef<HTMLDivElement>(null);
   const vignette = useRef<HTMLDivElement>(null);
+  const engine = useRef<HTMLDivElement>(null);
   const bannerText = useRef('');
   const [slow, setSlow] = useState<Slow>(EMPTY);
   const sig = useRef('');
@@ -105,6 +106,15 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       }
     }
     vignette.current?.classList.toggle('is-on', castle.lastStand);
+    // Standing at a wall catapult: clicks fire boulders.
+    if (engine.current) {
+      let at = false;
+      if (me.y > 2) for (let side = 0; side < 4; side++) {
+        const e = enginePoint(side);
+        if (Math.hypot(me.x - e.x, me.z - e.z) < ENGINE.reach) at = true;
+      }
+      engine.current.style.display = at ? '' : 'none';
+    }
     if (score.current) score.current.textContent = `${me.score} ${vi.points}`;
     const waveText = castle.wave === 0
       ? `${vi.castleWave} 1/${castle.waves}`
@@ -138,6 +148,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   return (
     <>
       <div ref={vignette} className="laststand-vignette" />
+      <div ref={engine} className="hud-chip castle-engine" style={{ display: 'none' }}>{vi.castleEngine}</div>
       <div ref={banner} className="castle-banner" />
       <div ref={combo} className="castle-combo" />
       <div className="castle-top">

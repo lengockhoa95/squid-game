@@ -704,4 +704,39 @@ describe('Castle (Thủ Thành)', () => {
     expect(match.castle!.gates[0]).toBeGreaterThan(60);
     expect(match.castle!.gates[1]).toBe(match.castle!.gateMax);
   });
+
+  it('wall catapult: standing at it, a click lobs a boulder that blasts the crowd where it lands', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, ENGINE, WALL_TOP, enginePoint, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 3);
+    const p = players[0]!;
+    const e = enginePoint(0);
+    p.sim.reset(e.x, e.z, Math.PI);
+    p.sim.state.y = WALL_TOP;
+    expect(game.engineAt(p)).toBe(0);
+    // Put a monster 20 m out on the north side and aim down at it.
+    const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
+    const at = sidePoint(0, 30, -4);
+    m.x = at.x;
+    m.z = at.z;
+    m.hp = m.maxHp = 100;
+    const dist = Math.hypot(m.x - e.x, m.z - e.z);
+    const pitch = -Math.atan2(WALL_TOP + 1.5, dist);
+    game.handleAttack(p.id, t, Math.atan2(m.x - e.x, m.z - e.z), pitch);
+    // Keep the monster still while the boulder flies.
+    for (let i = 0; i < Math.ceil((dist / ENGINE.speed + 0.2) * 60); i++) {
+      m.x = at.x;
+      m.z = at.z;
+      p.sim.state.y = WALL_TOP;
+      t = run(game, players, t, 1 / 60);
+    }
+    expect(m.hp).toBeLessThan(100);
+    // Reloading.
+    const before = m.hp;
+    game.handleAttack(p.id, t + 0.5, 0, pitch);
+    expect(m.hp).toBe(before);
+  });
 });

@@ -232,6 +232,8 @@ Thiết kế: [docs/superpowers/specs/2026-11-27-collision-cards-design.md](docs
 - [x] Sửa cổng: đứng cạnh cổng hư (không có quái gần) thì cổng tự hồi, có tia lửa; bot rảnh cũng ra sửa.
 - [x] Băng rôn không dùng emoji (máy thiếu font emoji hiện ô vuông).
 - [x] Đã chạy thử trận thật trên trình duyệt: băng rôn đầu đợt → thủ lĩnh → thủ thành thành công → đợt 2.
+- [x] Máy bắn đá trên tường (mỗi mặt 1 máy): đứng sát máy, chuột trái bắn tảng đá bay vòng cung, nổ lớn chỗ rơi (choáng + hất văng), nạp 2.4s.
+- [x] Cảm giác đánh trúng: quái nháy trắng, khựng hình khi chính mình đánh trúng (chí mạng khựng lâu hơn), quái chết văng ra lộn vòng.
 
 ## Hạn chế đã biết
 

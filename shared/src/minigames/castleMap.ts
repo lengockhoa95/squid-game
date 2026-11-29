@@ -53,6 +53,13 @@ export const PIT_TILE_COUNT = PIT_TILES_PER_SIDE * 4;
 export const PIT_SOLID = 0;
 export const PIT_CRACKING = 1;
 export const PIT_GONE = 2;
+/** Máy bắn đá on each wall walkway (lateral −4, beside the doorway): stand at it to fire boulders. */
+export const ENGINE = { l: -4, reach: 1.6, cooldown: 2.4, range: 42, speed: 28, radius: 3.8, damage: 14, stun: 0.8 } as const;
+
+export function enginePoint(side: number): { x: number; z: number } {
+  return sidePoint(side, (MAP.wallIn + MAP.wallOut) / 2, ENGINE.l);
+}
+
 /** Bệ nhảy just outside the wall (one per side): launch onto the walkway. */
 export const PAD = { r: 15, l: -7, half: 0.9, launch: 14, push: 3.2 } as const;
 

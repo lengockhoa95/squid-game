@@ -10,6 +10,9 @@ interface Floater {
 }
 
 const MAX_CACHE = 80;
+
+/** When the local player last attacked (ms): hits shortly after get hit-stop. */
+export const combatFeel = { lastAttack: 0 };
 const MAX_LIVE = 60;
 
 /**

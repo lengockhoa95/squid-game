@@ -169,6 +169,7 @@ export const vi = {
   touchAttack: 'Đánh',
   castleHp: 'Máu',
   castleKeep: 'Tháp chính',
+  castleEngine: 'Đang điều khiển máy bắn đá — chuột trái để bắn (ngắm xuống đám quái)',
   castleFrom: 'Quái tràn từ phía',
   touchHook: 'Móc',
   hookHint: 'R: móc câu lên tường / tháp',

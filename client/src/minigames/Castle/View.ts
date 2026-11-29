@@ -14,7 +14,7 @@ import { MonsterModel, loadMonsters, monstersLoaded, type MonsterAnim } from './
 import { buildCastle, loadCastleKit } from './castleKit.ts';
 import { grassTexture, roadTexture } from './ground.ts';
 import { Particles } from '../../fx/Particles.ts';
-import { DamageNumbers } from '../../fx/DamageNumbers.ts';
+import { DamageNumbers, combatFeel } from '../../fx/DamageNumbers.ts';
 import { shake } from '../../core/CameraManager.ts';
 
 const DEG = Math.PI / 180;
@@ -36,6 +36,10 @@ interface MonsterEntity {
   prevHp: number;
   scale: number;
   look: string;
+  /** Hit flash (white), hit-stop freeze, death fling. */
+  flashT: number;
+  freezeT: number;
+  fling: { vx: number; vy: number; vz: number } | null;
   punch: number;
   real: boolean;
 }
@@ -215,9 +219,19 @@ class CastleView implements MinigameView {
         if (!e) e = this.addMonster(mon.id, mon.kind as MonsterKind, mon.x, mon.y, mon.z);
         const g = e.holder;
         const k = Math.min(1, dt * 12);
-        g.position.x += (mon.x - g.position.x) * k;
-        g.position.y += (mon.y - g.position.y) * k;
-        g.position.z += (mon.z - g.position.z) * k;
+        if (e.fling) {
+          // Knocked flying on death: arc away, spin, land.
+          g.position.x += e.fling.vx * dt;
+          g.position.z += e.fling.vz * dt;
+          g.position.y = Math.max(0, g.position.y + e.fling.vy * dt);
+          e.fling.vy -= 24 * dt;
+          if (g.position.y > 0) e.model.root.rotation.x -= dt * 9;
+          else e.fling.vx = e.fling.vz = 0;
+        } else if (e.freezeT <= 0) {
+          g.position.x += (mon.x - g.position.x) * k;
+          g.position.y += (mon.y - g.position.y) * k;
+          g.position.z += (mon.z - g.position.z) * k;
+        }
         e.model.root.rotation.y = mon.yaw;
         const anim: MonsterAnim =
           mon.state === 'DIE' ? 'die'
@@ -226,14 +240,18 @@ class CastleView implements MinigameView {
                 : mon.state === 'CHARGE' ? 'charge'
                   : mon.state === 'LAND' || mon.state === 'STUN' ? 'idle' : 'move';
         e.model.play(anim);
-        // Frozen (Băng Giá): no animation at all.
-        if (mon.fx !== 'F') e.model.update(dt);
+        // Frozen (Băng Giá) or in hit-stop: no animation.
+        if (mon.fx !== 'F' && e.freezeT <= 0) e.model.update(dt);
+        e.freezeT -= dt;
         const boss = isBoss(e.kind);
         const mid = { x: g.position.x, y: g.position.y + (boss ? 2 : 0.6), z: g.position.z };
         if (mon.hitAt !== e.lastHit) {
           if (e.lastHit !== -1) {
             this.fx.sparks(mid, mon.crit ? 0xffd23f : 0xff6a4f, mon.crit ? 9 : 5, 3);
             if (mon.crit) shake(0.07);
+            e.flashT = 0.09;
+            // Your own hit: a tiny freeze sells the impact.
+            if (performance.now() - combatFeel.lastAttack < 450) e.freezeT = mon.crit ? 0.12 : 0.06;
           }
           e.lastHit = mon.hitAt;
           e.punch = mon.crit ? 0.28 : 0.18;
@@ -255,12 +273,24 @@ class CastleView implements MinigameView {
           else e.model.tint(color, mon.elite ? 0.3 : 0);
           e.model.glow(mon.enraged ? 0xff2a1a : mon.fx === 'B' ? 0xff6a1a : color, mon.enraged ? 0.6 : mon.fx === 'B' ? 0.45 : mon.elite ? 0.35 : 0);
         }
+        // Hit flash: white for a blink, then back to its normal look.
+        if (e.flashT > 0) {
+          e.flashT -= dt;
+          e.model.glow(0xffffff, 1.3);
+          if (e.flashT <= 0) e.look = '';
+        }
         // Burning: flames lick up from the monster.
         if (mon.fx === 'B' && Math.random() < dt * 14) {
           this.fx.sprite({ tex: 'flame_01', color: 0xff7a2f, pos: { x: g.position.x + (Math.random() - 0.5) * 0.6, y: g.position.y + 0.3, z: g.position.z + (Math.random() - 0.5) * 0.6 }, vel: { x: 0, y: 1.6, z: 0 }, life: 0.45, size: 0.6, size1: 0.2 });
         }
         if (mon.state === 'DIE' && !e.dead) {
           e.dead = true;
+          if (!boss) {
+            const dx = g.position.x - frame.focus.x;
+            const dz = g.position.z - frame.focus.z;
+            const d = Math.hypot(dx, dz) || 1;
+            e.fling = { vx: (dx / d) * 6, vy: 7, vz: (dz / d) * 6 };
+          }
           this.fx.smoke(mid, boss ? 4 : 1.4, boss ? 10 : 4);
         }
         e.punch = Math.max(0, e.punch - dt);
@@ -362,7 +392,7 @@ class CastleView implements MinigameView {
     hpFg.renderOrder = 10;
     holder.add(hpBg, hpFg);
     this.root.add(holder);
-    const e: MonsterEntity = { holder, model, kind, hpBg, hpFg, lastHit: -1, dead: false, punch: 0, real: monstersLoaded(), prevHp: Infinity, scale: 1, look: '' };
+    const e: MonsterEntity = { holder, model, kind, hpBg, hpFg, lastHit: -1, dead: false, punch: 0, real: monstersLoaded(), prevHp: Infinity, scale: 1, look: '', flashT: 0, freezeT: 0, fling: null };
     this.monsters.set(id, e);
     return e;
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_FX, SLOT_LOOKS, createElementField, type ElementField } from '@sp/shared';
+import { ELEMENT_FX, ENGINE, SLOT_LOOKS, createElementField, type ElementField } from '@sp/shared';
 import type { ElementEffect, MatchState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { ResourceTracker } from '../core/ResourceTracker.ts';
@@ -41,6 +41,8 @@ export class ElementEffectsView {
   onNewEffect: ((e: ElementEffect) => void) | null = null;
   private actorPos: ((id: string) => THREE.Vector3 | null) | null = null;
   private readonly ropeMat = new THREE.LineBasicMaterial({ color: 0xe8d9b8 });
+  private readonly rockGeo = new THREE.DodecahedronGeometry(0.7, 0);
+  private readonly rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7480 });
   /** Kenney particle textures for combat effects. */
   readonly fx = new Particles();
   private readonly tmpA = new THREE.Vector3();
@@ -144,6 +146,8 @@ export class ElementEffectsView {
   dispose(): void {
     this.fx.dispose();
     this.ropeMat.dispose();
+    this.rockGeo.dispose();
+    this.rockMat.dispose();
     for (const d of this.drawn.values()) {
       d.clone?.tag?.dispose();
       d.clone?.model.dispose();
@@ -212,6 +216,7 @@ export class ElementEffectsView {
       case 'ORB':
       case 'SMASH':
       case 'REPAIR':
+      case 'BOULDER':
       case 'MSHOT':
       case 'EXPLODE':
       case 'GATE_BREAK':
@@ -439,6 +444,17 @@ export class ElementEffectsView {
           fx.smoke(to, 2, 4);
           if (e.owner === this.localId) shake(0.18);
         }, 1.3);
+        break;
+      }
+      case 'BOULDER': {
+        // Máy bắn đá: a boulder lobbed toward the aim; the server's explosion lands with it.
+        const from = this.tmpA.set(e.x, e.y1, e.z).clone();
+        const to = this.tmpB.set(e.x2, 0.4, e.z2).clone();
+        const dist = Math.hypot(e.x2 - e.x, e.z2 - e.z);
+        const rock = new THREE.Mesh(this.rockGeo, this.rockMat);
+        rock.castShadow = true;
+        fx.lob(rock, from, to, dist / ENGINE.speed, Math.min(9, dist * 0.25));
+        if (e.owner === this.localId) shake(0.25);
         break;
       }
       case 'REPAIR':

@@ -83,6 +83,7 @@ const MAX_PARTICLES = 400;
 export class Particles {
   readonly root = new THREE.Group();
   private readonly list: Particle[] = [];
+  private readonly lobs: Array<{ object: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; age: number; life: number; arc: number; onArrive?: () => void }> = [];
   private readonly quad = new THREE.PlaneGeometry(1, 1);
   /** Streak: two crossed quads, unit length along +z, starting at the origin. */
   private readonly cross: THREE.BufferGeometry;
@@ -184,7 +185,30 @@ export class Particles {
     this.list.push({ object: m, material: mat, age: 0, life, vel: new THREE.Vector3(), gravity: 0, size0: outer * 0.8, size1: outer * 1.05, opacity: 1, spin: 0, decal: true, ownsGeometry: true });
   }
 
+  /** A solid object (e.g. a boulder) flying on an arc from `from` to `to` in `seconds`. */
+  lob(object: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, seconds: number, arc: number, onArrive?: () => void): void {
+    object.position.copy(from);
+    this.root.add(object);
+    this.lobs.push({ object, from: from.clone(), to: to.clone(), age: 0, life: Math.max(0.1, seconds), arc, onArrive });
+  }
+
   update(dt: number): void {
+    for (let i = this.lobs.length - 1; i >= 0; i--) {
+      const l = this.lobs[i]!;
+      l.age += dt;
+      const f = Math.min(1, l.age / l.life);
+      l.object.position.lerpVectors(l.from, l.to, f);
+      l.object.position.y += Math.sin(f * Math.PI) * l.arc;
+      l.object.rotation.x += dt * 6;
+      l.object.rotation.z += dt * 4;
+      if (Math.random() < dt * 30) {
+        this.sprite({ tex: 'smoke_01', color: 0x8a8a96, pos: l.object.position, life: 0.5, size: 0.6, size1: 1.4, additive: false, opacity: 0.5 });
+      }
+      if (f < 1) continue;
+      l.object.removeFromParent();
+      this.lobs.splice(i, 1);
+      l.onArrive?.();
+    }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]!;
       p.age += dt;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { combatFeel } from '../../fx/DamageNumbers.ts';
 import {
   CARDS, ELEMENTS, INPUT_BATCH, MINIGAMES, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
@@ -242,6 +243,7 @@ class MatchScene implements GameScene {
     const aim = this.aimFrom(ray, 1.0, true);
     if (!aim) return;
     this.faceToward(this.net.localId, aim.yaw); // turn at once, the server confirms with the slash/shot
+    combatFeel.lastAttack = performance.now();
     this.net.sendAttack(aim.yaw, aim.pitch);
   }
 
