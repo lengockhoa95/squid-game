@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, COMBO, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, COMBO, REPAIR, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -514,6 +514,7 @@ export class Castle implements ServerMinigame {
     this.hazards.updateSharks(dt, t, this.moatPrey(active, t));
     this.updateTornadoes(dt, t);
     this.statusTick(dt, t);
+    this.repairGates(dt, t, standing);
     this.updateArrows(dt, t, standing);
     this.readElementField(t);
     for (const b of this.brains) {
@@ -665,7 +666,7 @@ export class Castle implements ServerMinigame {
       });
       this.leaderAt = boss ? 0 : at + 1;
       this.leaderWave = { side: main[0]!, hpMul: list[0]?.hpMul ?? 1 };
-      this.banner(boss ? `⚔ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
+      this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
       return;
     }
     // The wave leader (an elite heavy) arrives at the end with a fanfare.
@@ -678,7 +679,7 @@ export class Castle implements ServerMinigame {
       b.elite = b.elite || 'GIANT';
       b.m.elite = b.elite;
       b.m.maxHp = b.m.hp = Math.round(b.m.maxHp * (b.elite === 'GIANT' ? 1 : 2));
-      this.banner(`👑 Thủ lĩnh ${ELITE_NAMES[b.elite as keyof typeof ELITE_NAMES] ?? ''} xuất hiện!`, t, 2.5);
+      this.banner(`★ Thủ lĩnh ${ELITE_NAMES[b.elite as keyof typeof ELITE_NAMES] ?? ''} xuất hiện!`, t, 2.5);
     }
     if (this.pending.length > 0 || this.leaderAt > 0 || this.brains.some((b) => b.m.state !== 'DIE')) return;
     if (st.wave >= this.waves) {
@@ -688,7 +689,7 @@ export class Castle implements ServerMinigame {
     this.mode = 'BREAK';
     st.breakUntil = t + CASTLE.breakSeconds;
     st.sides = '';
-    this.banner(`🏰 ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
+    this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);
     st.keep = Math.min(st.keepMax, st.keep + st.keepMax * 0.1);
     this.arrows.length = 0;
@@ -867,7 +868,7 @@ export class Castle implements ServerMinigame {
     if (st.gates[side] === 0) {
       const g = sidePoint(side, MAP.wallOut, 0);
       this.ctx.flash?.('GATE_BREAK', '', g.x, g.z);
-      this.banner(`💥 CỔNG ${SIDE_NAMES[SIDES[side]!].toUpperCase()} ĐÃ VỠ!`, this.elapsed, 2.5);
+      this.banner(`⚠ CỔNG ${SIDE_NAMES[SIDES[side]!].toUpperCase()} ĐÃ VỠ!`, this.elapsed, 2.5);
     }
   }
 
@@ -1300,8 +1301,8 @@ export class Castle implements ServerMinigame {
         this.damage(o, ELEMENTAL.blastDamage * blast, by, t, { magic: true, blast: true });
       }
     }
-    if (b.leader) this.banner(`👑 Đã hạ thủ lĩnh!`, t, 2);
-    if (isBoss(m.kind)) this.banner(`⚔ ĐÃ HẠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()}!`, t, 3);
+    if (b.leader) this.banner(`★ ĐÃ HẠ THỦ LĨNH! ★`, t, 2);
+    if (isBoss(m.kind)) this.banner(`★ ĐÃ HẠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()}!`, t, 3);
     if (m.kind === 'SLIME_KING') this.spawnMinions(b, 'SLIME', SLIME_KING.deathSplit, t);
     if (m.kind === 'BOMBER' || b.elite === 'EXPLODE') this.explode(b, t, false, by);
     if (isBoss(m.kind)) {
@@ -1378,6 +1379,22 @@ export class Castle implements ServerMinigame {
       else b.burnDps = 0;
       if (b.m.state === 'DIE') continue;
       b.m.fx = t < b.stunUntil && b.frostUntil > t ? 'F' : t < b.burnUntil ? 'B' : t < b.frostUntil ? 'S' : '';
+    }
+  }
+
+  /** Sửa cổng: defenders standing at a damaged gate with no monsters close by patch it up. */
+  private repairGates(dt: number, t: number, players: readonly GamePlayer[]): void {
+    const st = this.state;
+    for (let side = 0; side < 4; side++) {
+      const hp = st.gates[side] ?? 0;
+      if (hp >= st.gateMax) continue;
+      const g = sidePoint(side, (MAP.wallIn + MAP.wallOut) / 2, 0);
+      const fixers = players.filter((p) => Math.hypot(p.sim.state.x - g.x, p.sim.state.z - g.z) < REPAIR.radius && p.sim.state.y < 1);
+      if (fixers.length === 0) continue;
+      if (this.alive().some((b) => Math.hypot(b.m.x - g.x, b.m.z - g.z) < REPAIR.safeRadius)) continue;
+      st.gates[side] = Math.min(st.gateMax, hp + REPAIR.perSecond * fixers.length * dt);
+      for (const p of fixers) this.addPoints(p.id, REPAIR.pointsPerSecond * dt);
+      if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) this.ctx.flash?.('REPAIR', fixers[0]!.id, g.x, g.z);
     }
   }
 

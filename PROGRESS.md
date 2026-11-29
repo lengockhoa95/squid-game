@@ -229,6 +229,9 @@ Thiết kế: [docs/superpowers/specs/2026-11-27-collision-cards-design.md](docs
   - Búa Tạ (nện đất, choáng, phá khiên), Đoản Kiếm (cực nhanh), Súng Tỉa (xuyên giáp, xuyên 2 con), Súng Săn (6 viên hình nón), Pháo Tay (đạn nổ lan).
 - [x] Cảm giác đánh: rung màn hình (nổ, búa, cổng vỡ, chí mạng), băng rôn giữa màn hình, đếm combo + câu hô, tử thủ (tháp chính < 25%: +30% sát thương, viền đỏ).
 - [x] Quái hiện trạng thái: đóng băng (xanh, đứng im), bị chậm, bị đốt (bốc lửa).
+- [x] Sửa cổng: đứng cạnh cổng hư (không có quái gần) thì cổng tự hồi, có tia lửa; bot rảnh cũng ra sửa.
+- [x] Băng rôn không dùng emoji (máy thiếu font emoji hiện ô vuông).
+- [x] Đã chạy thử trận thật trên trình duyệt: băng rôn đầu đợt → thủ lĩnh → thủ thành thành công → đợt 2.
 
 ## Hạn chế đã biết
 

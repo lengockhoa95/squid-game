@@ -315,6 +315,9 @@ export const ELEMENTAL = {
   blastDamage: 2.5,
 } as const;
 
+/** Sửa cổng: stand near a damaged gate with no monsters close by to patch it up. */
+export const REPAIR = { radius: 3.2, perSecond: 8, safeRadius: 5, pointsPerSecond: 0.5 } as const;
+
 /** Combo: kills within this window keep it going; every 10 adds a points bonus. */
 export const COMBO = { window: 2.8, bonusPer10: 0.1 } as const;
 /** Last stand: when the keep falls below this, everyone fights harder. */

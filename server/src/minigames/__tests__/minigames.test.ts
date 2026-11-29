@@ -690,4 +690,18 @@ describe('Castle (Thủ Thành)', () => {
     expect(m1.hp).toBeLessThan(50);
     expect(m2.hp).toBeLessThan(50);
   });
+
+  it('standing at a damaged gate with no monsters around repairs it', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MAP, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    match.castle!.gates[0] = 50;
+    const g = sidePoint(0, MAP.wallIn - 0.8, 0);
+    players[0]!.sim.reset(g.x, g.z, 0);
+    run(game, players, 0, 2);
+    expect(match.castle!.gates[0]).toBeGreaterThan(60);
+    expect(match.castle!.gates[1]).toBe(match.castle!.gateMax);
+  });
 });

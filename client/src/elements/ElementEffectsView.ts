@@ -211,6 +211,7 @@ export class ElementEffectsView {
       case 'SHOT':
       case 'ORB':
       case 'SMASH':
+      case 'REPAIR':
       case 'MSHOT':
       case 'EXPLODE':
       case 'GATE_BREAK':
@@ -440,6 +441,11 @@ export class ElementEffectsView {
         }, 1.3);
         break;
       }
+      case 'REPAIR':
+        // Hammering the gate back together: sparks and a little dust.
+        fx.sparks({ x: e.x, y: 1.2, z: e.z }, 0xffd23f, 6, 3);
+        fx.smoke({ x: e.x, y: 0.4, z: e.z }, 0.8, 1);
+        break;
       case 'SMASH':
         // Búa Tạ: a shock ring, dust and stones.
         fx.decal('circle_01', 0xffe0a0, { x: e.x, y: e.y + 0.1, z: e.z }, 0, 0, 0.6, 6, 0.4);

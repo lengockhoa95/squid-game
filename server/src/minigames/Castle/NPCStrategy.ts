@@ -64,7 +64,8 @@ export class CastleStrategy implements NpcStrategy {
     if (targets.length === 0) {
       // Guard (inside) the gate this wave comes from.
       const main = Number(view.sides.split(',')[bot.state.slot % 2] ?? view.sides.split(',')[0] ?? bot.state.slot % 4);
-      const g = sidePoint(Number.isFinite(main) ? main : bot.state.slot % 4, MAP.wallIn - 3, (bot.state.slot - 1.5) * 1.5);
+      // Right at the doorway: standing there also repairs the gate.
+      const g = sidePoint(Number.isFinite(main) ? main : bot.state.slot % 4, MAP.wallIn - 0.8, (bot.state.slot - 1.5) * 0.8);
       this.go(bot, g.x, g.z);
       return;
     }
