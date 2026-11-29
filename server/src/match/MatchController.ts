@@ -156,6 +156,13 @@ export class MatchController {
     this.game.handleBuy(id, item);
   }
 
+  toggleMount(id: string): void {
+    if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleMount) return;
+    const p = this.participant(id);
+    if (!p || p.state.roundState !== 'ACTIVE') return;
+    this.game.handleMount(id);
+  }
+
   swapWeapon(id: string, slot: number): void {
     if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleSwap) return;
     const p = this.participant(id);

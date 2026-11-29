@@ -37,6 +37,7 @@ const RATE_LIMITS = {
   [MSG.HOOK]: { perSecond: 4, burst: 4 },
   [MSG.CASTLE_BUY]: { perSecond: 6, burst: 8 },
   [MSG.CASTLE_SWAP]: { perSecond: 8, burst: 8 },
+  [MSG.CASTLE_MOUNT]: { perSecond: 4, burst: 4 },
   [MSG.PICK_CHARACTER]: { perSecond: 6, burst: 6 },
   [MSG.ATTACK]: { perSecond: 12, burst: 6 },
   [MSG.ELEMENT_TOGGLE]: { perSecond: 10, burst: 16 },
@@ -167,6 +168,10 @@ export class MatchRoom extends Room {
       const m = msg as { yaw?: unknown; pitch?: unknown } | null;
       const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
       this.controller.attack(client.sessionId, num(m?.yaw), num(m?.pitch));
+    });
+    this.onMessage(MSG.CASTLE_MOUNT, (client) => {
+      if (!this.allow(client, MSG.CASTLE_MOUNT)) return;
+      this.controller.toggleMount(client.sessionId);
     });
     this.onMessage(MSG.CASTLE_SWAP, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_SWAP)) return;

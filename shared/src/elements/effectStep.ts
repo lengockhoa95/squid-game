@@ -27,7 +27,12 @@ export interface ElementStatus {
   hookX?: number;
   hookY?: number;
   hookZ?: number;
+  /** Riding a flying mount: hold this height (shared by server and prediction). */
+  mount?: string;
 }
+
+/** Flying mounts' cruising height (the dragon). */
+export const FLY_HEIGHT = 11;
 
 /** Grappling hook pull speed (m/s). */
 export const HOOK_SPEED = 24;
@@ -103,6 +108,13 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
       if (speedMul !== 1 && mul > 0) {
         s.x += s.vx * dt * (speedMul - 1);
         s.z += s.vz * dt * (speedMul - 1);
+      }
+      if (status.mount === 'DRAGON') {
+        // On the dragon: glide toward the cruising height, no falling.
+        s.y += (FLY_HEIGHT - s.y) * Math.min(1, dt * 2.5);
+        s.vy = 0;
+        s.grounded = false;
+        s.airJumps = 0;
       }
       resolvePillars(s, field, t);
       if (field.bodies.length > 0) pushOutOfBodies(s, field.bodies);

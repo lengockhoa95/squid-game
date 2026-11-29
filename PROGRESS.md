@@ -245,6 +245,15 @@ Thiết kế: [docs/superpowers/specs/2026-11-27-collision-cards-design.md](docs
 - [x] Bản đồ nhỏ góc phải trên: hào, tường, cổng (màu theo máu), quái (boss / tinh anh), vàng, đồng đội.
 - [x] Nhịp ra quái gói trong khung thời gian cố định; giới hạn thời gian trận nới ra.
 
+## Phase 20 — Thú cưỡi ✅
+
+- [x] Mua ở cửa hàng, phím G (nút "Cưỡi" trên cảm ứng) để lên / xuống:
+  - Sói Bạc (35): nhanh ×1.55, tự cắn quái sát bên.
+  - Ngựa Chiến (40): nhanh ×1.7, chạy lao vào quái thì húc văng.
+  - Rồng Con (90): bay ở độ cao 11m (quái dưới đất không với tới), tự phun lửa xuống quái.
+- [x] Thú có máu riêng, chịu đòn thay người; hết máu thì hất người xuống. Hồi đầy giữa các đợt.
+- [x] Model: Horse (Quaternius Farm Animals), Wolf (Quaternius Animal Pack Vol.2), rồng Quaternius — đều CC0.
+
 ## Hạn chế đã biết
 
 - **FPS trên máy thật chưa đo** — xem [docs/perf/phase1-measurements.md](docs/perf/phase1-measurements.md).

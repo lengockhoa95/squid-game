@@ -59,6 +59,10 @@ export const PlayerState = schema(
     shop: t.string(),
     /** Weapons owned (up to BAG_SIZE, "SWORD:1,GUN:0"); 1–4 switches between them. */
     bag: t.string(),
+    /** Thú cưỡi: owned ("WOLF,DRAGON"), the one ridden now ('' = on foot) and its health. */
+    mounts: t.string(),
+    mount: t.string(),
+    mountHp: t.uint8(),
     comboAt: t.float32(),
     hookX: t.float32(),
     hookY: t.float32(),

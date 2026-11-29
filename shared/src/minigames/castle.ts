@@ -95,8 +95,35 @@ export const GOLD = {
 } as const;
 export const BAG_SIZE = 4;
 
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL';
-export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL'];
+/** Thú cưỡi (bought in the shop, G to get on / off). */
+export type MountId = 'HORSE' | 'WOLF' | 'DRAGON';
+export const MOUNT_IDS: readonly MountId[] = ['WOLF', 'HORSE', 'DRAGON'];
+export interface MountInfo {
+  id: MountId;
+  name: string;
+  price: number;
+  hp: number;
+  speedMul: number;
+  /** Flies at this height (0 = on the ground). */
+  fly: number;
+  /** Rider sits this high. */
+  seat: number;
+  /** Mount attack: horse charge (run into monsters), wolf bite, dragon fire from above. */
+  damage: number;
+  every: number;
+  reach: number;
+}
+export const MOUNTS: Readonly<Record<MountId, MountInfo>> = {
+  WOLF: { id: 'WOLF', name: 'Sói Bạc', price: 35, hp: 90, speedMul: 1.55, fly: 0, seat: 0.75, damage: 2.5, every: 0.8, reach: 1.8 },
+  HORSE: { id: 'HORSE', name: 'Ngựa Chiến', price: 40, hp: 120, speedMul: 1.7, fly: 0, seat: 1.15, damage: 3, every: 1, reach: 1.4 },
+  DRAGON: { id: 'DRAGON', name: 'Rồng Con', price: 90, hp: 150, speedMul: 1.4, fly: 11, seat: 1.05, damage: 3, every: 1.4, reach: 12 },
+};
+export function isMountId(v: unknown): v is MountId {
+  return typeof v === 'string' && v in MOUNTS;
+}
+
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON';
+export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON'];
 export function isShopItem(v: unknown): v is ShopItem {
   return typeof v === 'string' && (SHOP_ITEMS as readonly string[]).includes(v);
 }

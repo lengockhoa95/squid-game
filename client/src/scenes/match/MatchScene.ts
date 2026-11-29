@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { combatFeel } from '../../fx/DamageNumbers.ts';
+import type { MatchState } from '@sp/shared/schema';
+import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import {
-  CARDS, ELEMENTS, INPUT_BATCH, MINIGAMES, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, ELEMENTS, INPUT_BATCH, MINIGAMES, MOUNTS, isMountId, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -151,6 +153,7 @@ class MatchScene implements GameScene {
       }
       a.model.group.rotation.y = f.yaw;
     }
+    this.updateMounts(dt, state);
     this.updateCameraTarget();
     if (this.view) {
       this.frame ??= { gameTime, state, focus: this.cameraTarget, localId: this.net.localId };
@@ -212,6 +215,10 @@ class MatchScene implements GameScene {
 
   onKeyPress(code: string): void {
     if (this.net.getPhase() !== 'ROUND_PLAYING' || !this.view || !this.frame) return;
+    if (code === 'KeyG' && this.combatAim()) {
+      this.net.castleMount(); // get on / off the mount
+      return;
+    }
     if (code === 'Space' && this.local) return; // jump handled by onJump
     const action = this.view.actionForKey(code, this.frame);
     if (action) this.net.sendAction(action);
@@ -293,6 +300,54 @@ class MatchScene implements GameScene {
     const hz = tz - pos.z;
     return { yaw: Math.atan2(hx, hz), pitch: Math.atan2(ty - (pos.y + chest), Math.hypot(hx, hz) || 1e-3) };
   }
+
+  /** Thú cưỡi: a mount model under each rider (rider lifted onto its back). */
+  private readonly mounts = new Map<string, { kind: string; model: MonsterModel; x: number; z: number }>();
+
+  private updateMounts(dt: number, state: MatchState): void {
+    for (const [id, a] of this.actors) {
+      const kind = state.players.get(id)?.mount ?? '';
+      let m = this.mounts.get(id);
+      if (m && m.kind !== kind) {
+        m.model.dispose();
+        this.mounts.delete(id);
+        m = undefined;
+      }
+      if (!isMountId(kind)) continue;
+      if (!m) {
+        void loadMonsters();
+        const model = new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials);
+        if (kind === 'DRAGON') {
+          // Lie the (upright) flying dragon down so there is a back to sit on.
+          model.root.scale.setScalar(0.7);
+          const body = model.root.children[0];
+          if (body) {
+            body.rotation.x = 1.15;
+            body.position.set(0, 1.1, -1.2);
+          }
+        }
+        this.root.add(model.root);
+        m = { kind, model, x: a.model.group.position.x, z: a.model.group.position.z };
+        this.mounts.set(id, m);
+      }
+      const g = a.model.group;
+      const speed = Math.hypot(g.position.x - m.x, g.position.z - m.z) / Math.max(dt, 1e-3);
+      m.x = g.position.x;
+      m.z = g.position.z;
+      m.model.root.position.copy(g.position);
+      m.model.root.rotation.y = g.rotation.y;
+      m.model.play(kind === 'DRAGON' ? 'move' : speed > 0.8 ? 'move' : 'idle');
+      m.model.update(dt * (kind === 'WOLF' && speed > 0.8 ? 1.8 : 1));
+      g.position.y += MOUNTS[kind].seat;
+    }
+    for (const [id, m] of this.mounts) {
+      if (this.actors.has(id)) continue;
+      m.model.dispose();
+      this.mounts.delete(id);
+    }
+  }
+
+  private mountFallback: THREE.Material | null = null;
 
   /** Show a character facing its attack direction for a moment (attacks can go any way). */
   private faceToward(id: string, yaw: number): void {

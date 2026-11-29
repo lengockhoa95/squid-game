@@ -772,4 +772,28 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.weapon).toBe('');
     expect(p.state.gold).toBe(gold + Math.floor(weaponPrice('LASER', 1) / 2));
   });
+
+  it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MOUNTS, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.gold = 200;
+    game.handleBuy(p.id, 'M_DRAGON');
+    expect(p.state.mount).toBe('DRAGON');
+    expect(p.state.moveMul).toBe(MOUNTS.DRAGON.speedMul);
+    const step = effectStep(game.step!, createElementField(), p.state, p.id);
+    for (let i = 0; i < 180; i++) step(p.sim.state, { dirX: 0, dirZ: 0, jump: false }, 1 / 60, i / 60);
+    expect(p.sim.state.y).toBeGreaterThan(FLY_HEIGHT - 0.5);
+    (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt(p, 30, 0, 0, 1, 0, 0);
+    expect(p.state.hp).toBe(100);
+    expect(p.state.mountHp).toBe(MOUNTS.DRAGON.hp - 30);
+    game.handleMount(p.id);
+    expect(p.state.mount).toBe('');
+    expect(p.state.moveMul).toBe(1);
+    game.handleMount(p.id);
+    expect(p.state.mount).toBe('DRAGON');
+  });
 });

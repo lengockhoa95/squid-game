@@ -146,6 +146,19 @@ export function TouchControls({ engine }: { engine: RefObject<GameEngine | null>
           {vi.touchHook}
         </button>
       )}
+      {combat && (
+        <button
+          type="button"
+          className="touch-btn touch-mount"
+          aria-label={vi.touchMount}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            engine.current?.mount();
+          }}
+        >
+          {vi.touchMount}
+        </button>
+      )}
     </div>
   );
 }

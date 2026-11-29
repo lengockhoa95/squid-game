@@ -142,6 +142,11 @@ export class GameEngine {
     this.scenes.active?.onAttack?.(this.aimRay());
   }
 
+  /** Touch "Cưỡi" button: same as the G key. */
+  mount(): void {
+    this.scenes.active?.onKeyPress?.('KeyG');
+  }
+
   /** Touch "Móc" button: grappling hook along the crosshair. */
   hook(): void {
     this.scenes.active?.onHook?.(this.aimRay());

@@ -60,6 +60,8 @@ export interface ServerMinigame {
   handleBuy?(id: string, item: string): void;
   /** Switch to a weapon in the bag (Thủ Thành). */
   handleSwap?(id: string, slot: number): void;
+  /** Get on / off a mount (Thủ Thành). */
+  handleMount?(id: string): void;
   /** Element can be changed mid-round right now (Thủ Thành: between waves). */
   allowElementPick?(): boolean;
   /** Overrides the catalog time limit (read after initialize). */

@@ -13,12 +13,15 @@ import { MINOTAUR_CHARACTER, createNamedBody, createWeaponModel } from '../../pl
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/monsters/`;
 
-type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON';
+type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON' | 'HORSE' | 'WOLF';
 const FILES: Record<FbxKind, { file: string; height: number }> = {
   SLIME: { file: 'Slime', height: 0.9 },
   SKELETON: { file: 'Skeleton', height: 1.6 },
   BAT: { file: 'Bat', height: 0.9 },
   DRAGON: { file: 'Dragon', height: 3.6 },
+  // Mounts (Quaternius Farm Animals / Animal Pack Vol.2, CC0).
+  HORSE: { file: '../mounts/Horse', height: 1.75 },
+  WOLF: { file: '../mounts/Wolf', height: 1.15 },
 };
 /** Bosses built from other models: Vua Slime = a giant golden slime with a crown. */
 const SLIME_KING_HEIGHT = 2.8;
@@ -29,6 +32,8 @@ const CLIPS: Record<FbxKind, Record<'move' | 'attack' | 'idle' | 'die' | 'breath
   SKELETON: { move: 'Running', attack: 'Attack', idle: 'Idle', die: 'Death', breath: 'Attack' },
   BAT: { move: 'Flying', attack: 'Attack', idle: 'Flying', die: 'Death', breath: 'Attack2' },
   DRAGON: { move: 'Flying', attack: 'Attack', idle: 'Flying', die: 'Death', breath: 'Attack2' },
+  HORSE: { move: 'Run', attack: 'Jump', idle: 'Idle', die: 'Death', breath: 'Idle' },
+  WOLF: { move: 'Walking', attack: 'Walking', idle: 'Idle', die: 'Idle', breath: 'Idle' },
 };
 
 interface Loaded {
@@ -73,11 +78,13 @@ export class MonsterModel {
   private bodyAnim: MonsterAnim = 'move';
   private readonly ownedMaterials: THREE.Material[] = [];
 
+  /** Which model this is (mounts speed up their run cycle). */
+  kind: FbxKind = 'SLIME';
   /** Elite / enraged tint target (lerped onto cloned materials). */
   private tinted: THREE.MeshPhongMaterial[] = [];
   private readonly baseColors: THREE.Color[] = [];
 
-  constructor(kind: MonsterKind, fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
+  constructor(kind: MonsterKind | 'HORSE' | 'WOLF', fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
     if (kind === 'MINOTAUR' && materials) {
       const body = createNamedBody(materials, MINOTAUR_CHARACTER);
       if (body) {
@@ -92,6 +99,7 @@ export class MonsterModel {
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
         : kind === 'MINOTAUR' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind;
+    this.kind = fbx;
     const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : FILES[fbx].height;
     const loaded = library.get(fbx);
     if (!loaded) {
@@ -104,6 +112,8 @@ export class MonsterModel {
     }
     const model = SkeletonUtils.clone(loaded.object);
     model.scale.setScalar((loaded.scale * height) / FILES[fbx].height);
+    // The wolf is modelled along x: turn it to face +z like everything else.
+    if (fbx === 'WOLF') model.rotation.y = -Math.PI / 2;
     this.root.add(model);
     this.ownMaterials(model);
     if (kind === 'SLIME_KING') this.crown(model, height);
@@ -113,7 +123,7 @@ export class MonsterModel {
     this.mixer = new THREE.AnimationMixer(model);
     for (const anim of ['move', 'attack', 'idle', 'die', 'breath'] as const) {
       const suffix = `_${CLIPS[fbx][anim]}`;
-      const clip = loaded.clips.find((c) => c.name.endsWith(suffix));
+      const clip = loaded.clips.find((c) => c.name.endsWith(suffix) || c.name.endsWith(`|${CLIPS[fbx][anim]}`));
       if (!clip) continue;
       const action = this.mixer.clipAction(clip);
       if (anim === 'die') {
