@@ -29,6 +29,7 @@ export function simulateMatch(
 ): SimulatedMatch & { casts: number; eliminatedCount: number; points: number[]; winnerPoints: number } {
   const rng = createRng(seed);
   const state = new MatchState();
+  state.castleWaves = 5; // the shortest castle (a full match must fit the tick budget)
   state.phase = 'LOBBY';
   state.elementsEnabled = elements;
   state.noElimination = noElimination;

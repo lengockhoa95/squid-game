@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_FX, ENGINE, SLOT_LOOKS, createElementField, type ElementField } from '@sp/shared';
+import { ELEMENT_FX, ENGINE, SLOT_LOOKS, WEAPONS, createElementField, type ElementField } from '@sp/shared';
 import type { ElementEffect, MatchState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { ResourceTracker } from '../core/ResourceTracker.ts';
@@ -7,7 +7,7 @@ import type { CharacterBody } from '../player/CharacterBody.ts';
 import { createCharacterBody } from '../player/characters.ts';
 import { NameTag } from '../player/NameTag.ts';
 import { audio } from '../audio/AudioManager.ts';
-import { Particles } from '../fx/Particles.ts';
+import { Particles, fxTexture } from '../fx/Particles.ts';
 import { shake } from '../core/CameraManager.ts';
 
 interface Drawn {
@@ -42,6 +42,12 @@ export class ElementEffectsView {
   private actorPos: ((id: string) => THREE.Vector3 | null) | null = null;
   private readonly ropeMat = new THREE.LineBasicMaterial({ color: 0xe8d9b8 });
   private readonly rockGeo = new THREE.DodecahedronGeometry(0.7, 0);
+  private readonly stoneGeo = new THREE.DodecahedronGeometry(1, 0);
+  /** Electric ground: a faint additive glow (the sparks do the rest). */
+  private readonly fieldMat = new THREE.MeshBasicMaterial({ color: 0xfff27a, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  private readonly stoneMat = new THREE.MeshLambertMaterial({ color: 0x8a7a68, flatShading: true });
+  private readonly portalGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  private readonly portalMat = new THREE.MeshBasicMaterial({ map: fxTexture('magic_01'), color: 0xb07dff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   private readonly rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7480 });
   /** Kenney particle textures for combat effects. */
   readonly fx = new Particles();
@@ -138,6 +144,10 @@ export class ElementEffectsView {
       m.stun.position.set(pos.x, pos.y + 1.75, pos.z);
       m.stun.rotation.y += dt * 8;
       m.fire.position.set(pos.x, pos.y + 0.3, pos.z);
+      // Lửa: flames and embers trail behind the runner.
+      if (hasted && Math.random() < dt * 18) {
+        this.fx.sprite({ tex: Math.random() < 0.6 ? 'flame_01' : 'spark_01', color: Math.random() < 0.5 ? 0xff7a2f : 0xffc23f, pos: { x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y + 0.15, z: pos.z + (Math.random() - 0.5) * 0.5 }, vel: { x: 0, y: 1.2, z: 0 }, life: 0.45, size: 0.6, size1: 0.15 });
+      }
       m.fire.rotation.x = Math.PI; // flame points down = trail under the feet
       m.fire.scale.setScalar(0.8 + Math.sin(gameTime * 30) * 0.2);
     });
@@ -147,6 +157,11 @@ export class ElementEffectsView {
     this.fx.dispose();
     this.ropeMat.dispose();
     this.rockGeo.dispose();
+    this.stoneGeo.dispose();
+    this.fieldMat.dispose();
+    this.stoneMat.dispose();
+    this.portalGeo.dispose();
+    this.portalMat.dispose();
     this.rockMat.dispose();
     for (const d of this.drawn.values()) {
       d.clone?.tag?.dispose();
@@ -162,20 +177,54 @@ export class ElementEffectsView {
   private create(e: ElementEffect, state: MatchState): Drawn {
     switch (e.kind) {
       case 'PILLAR': {
-        const m = new THREE.Mesh(this.geo.pillar, this.mat.pillar);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        return { object: m, kind: e.kind };
+        // A craggy stone column: three rough rocks stacked (centred like the old cylinder).
+        const g = new THREE.Group();
+        const H = ELEMENT_FX.pillarHeight;
+        for (let k = 0; k < 3; k++) {
+          const rock = new THREE.Mesh(this.stoneGeo, this.stoneMat);
+          const r = ELEMENT_FX.pillarRadius * (1.15 - k * 0.18);
+          rock.scale.set(r, H / 3 / 1.4, r);
+          rock.position.set((Math.random() - 0.5) * 0.2, -H / 2 + (k + 0.5) * (H / 3), (Math.random() - 0.5) * 0.2);
+          rock.rotation.y = Math.random() * 6;
+          rock.castShadow = rock.receiveShadow = true;
+          g.add(rock);
+        }
+        return { object: g, kind: e.kind };
       }
+      case 'POOL':
+      case 'FIELD':
+      case 'CLOUD': {
+        // Ground discs (water / electric / darkness) with rings that ripple outward.
+        const mat = e.kind === 'POOL' ? this.mat.puddle : e.kind === 'FIELD' ? this.fieldMat : this.mat.dark;
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(this.geo.disc, mat));
+        for (let k = 0; k < 2; k++) g.add(new THREE.Mesh(this.geo.ring, e.kind === 'POOL' ? this.mat.wind : mat));
+        return { object: g, kind: e.kind };
+      }
+      case 'PORTAL': {
+        const g = new THREE.Group();
+        const swirl = new THREE.Mesh(this.portalGeo, this.portalMat);
+        g.add(swirl, new THREE.Mesh(this.geo.ring, this.mat.blink));
+        return { object: g, kind: e.kind };
+      }
+      case 'VORTEX':
+      case 'FIREPATCH':
+      case 'WAVE':
+      case 'PHOENIX':
+      case 'NIGHT':
+        return { object: new THREE.Group(), kind: e.kind }; // particles (animate)
       case 'PUDDLE':
         return { object: new THREE.Mesh(this.geo.disc, this.mat.puddle), kind: e.kind };
       case 'BOLT':
-        return { object: new THREE.Mesh(this.geo.bolt, this.mat.bolt), kind: e.kind };
+        return { object: new THREE.Group(), kind: e.kind }; // a jagged bolt of beams (spawnFx)
       case 'CLONE': {
         const look = SLOT_LOOKS[e.slot] ?? SLOT_LOOKS[0]!;
         const owner = state.players.get(e.owner);
         const model = createCharacterBody(this.materials, e.slot, owner?.character ?? '');
         model.setElement('CLONE'); // same body, tattoo and name as the caster: clones are indistinguishable
+        // …and the same weapon (they fight with it).
+        if (owner && owner.weapon in WEAPONS) model.setWeapon(WEAPONS[owner.weapon as keyof typeof WEAPONS].model, owner.weaponTier);
+        this.fx.sprite({ tex: 'magic_01', color: 0x7bffb0, pos: { x: e.x, y: e.y + 0.9, z: e.z }, life: 0.5, size: 2.4, size1: 0.4, spin: 4 });
         let tag: NameTag | null = null;
         if (owner) {
           tag = new NameTag(owner.nickname, look.color);
@@ -253,11 +302,85 @@ export class ElementEffectsView {
         o.position.set(e.x, e.y + 0.03, e.z);
         break;
       }
-      case 'BOLT':
-        o.position.set(e.x, e.y + 7, e.z);
-        o.visible = Math.floor(age * 30) % 2 === 0 || age > 0.25;
-        o.scale.set(1 - f, 1, 1 - f);
+      case 'POOL':
+      case 'FIELD':
+      case 'CLOUD': {
+        const g = o as THREE.Group;
+        const r = (e.y2 || ELEMENT_FX.puddleRadius) * Math.min(1, age / 0.3);
+        g.position.set(e.x, e.y + 0.04, e.z);
+        g.children[0]!.scale.set(r, 1, r);
+        // Two rings rippling out, out of phase.
+        for (let k = 1; k <= 2; k++) {
+          const ph = (gameTime * 0.8 + k * 0.5) % 1;
+          g.children[k]!.scale.setScalar(r * (0.2 + 0.85 * ph));
+          g.children[k]!.position.y = 0.02;
+        }
+        const fx = this.fx;
+        if (e.kind === 'FIELD' && Math.random() < dt * 22) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.random() * r;
+          const p = new THREE.Vector3(e.x + Math.cos(a) * d, e.y + 0.1, e.z + Math.sin(a) * d);
+          fx.beam(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.8 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), 0xfff27a, 0.35, 0.12);
+        } else if (e.kind === 'CLOUD' && Math.random() < dt * 16) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.random() * r;
+          fx.sprite({ tex: 'smoke_01', color: 0x2a1840, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.4, z: e.z + Math.sin(a) * d }, life: 1.1, size: 1.6, size1: 3.2, vel: { x: 0, y: 0.5, z: 0 }, additive: false, opacity: 0.75, spin: 1 });
+          if (Math.random() < 0.15) {
+            // A pair of red eyes peeking out of the dark.
+            const ex = e.x + Math.cos(a) * d * 0.6;
+            const ez = e.z + Math.sin(a) * d * 0.6;
+            for (const side of [-0.18, 0.18]) fx.sprite({ tex: 'light_01', color: 0xff2a2a, pos: { x: ex + side, y: e.y + 1.2, z: ez }, life: 0.6, size: 0.35, size1: 0.2 });
+          }
+        } else if (e.kind === 'POOL' && Math.random() < dt * 8) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.random() * r;
+          fx.sprite({ tex: 'circle_01', color: 0xbfe8ff, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.15, z: e.z + Math.sin(a) * d }, life: 0.5, size: 0.15, size1: 0.6, vel: { x: 0, y: 0.6, z: 0 } });
+        }
         break;
+      }
+      case 'PORTAL': {
+        const g = o as THREE.Group;
+        const r = e.y2 || 1.5;
+        g.position.set(e.x, e.y + 0.08, e.z);
+        g.children[0]!.rotation.y = -gameTime * 3;
+        g.children[0]!.scale.setScalar(r * (1 + Math.sin(gameTime * 6) * 0.05));
+        g.children[1]!.scale.setScalar(r);
+        if (Math.random() < dt * 12) this.fx.sprite({ tex: 'spark_01', color: 0xc77dff, pos: { x: e.x + (Math.random() - 0.5) * r, y: e.y + 0.2, z: e.z + (Math.random() - 0.5) * r }, life: 0.6, size: 0.3, size1: 0.05, vel: { x: 0, y: 2, z: 0 } });
+        break;
+      }
+      case 'VORTEX': {
+        // Lốc xoáy: rings of wind stacked up, leaves and dust spiralling.
+        const r = e.y2 || 5;
+        for (let k = 0; k < 3; k++) {
+          if (Math.random() > dt * 30) continue;
+          const a = gameTime * 6 + Math.random() * Math.PI * 2;
+          const h = Math.random() * 5;
+          const rr = 0.6 + (h / 5) * r * 0.45;
+          this.fx.sprite({ tex: Math.random() < 0.5 ? 'twirl_01' : 'smoke_01', color: 0xdff8ff, pos: { x: e.x + Math.cos(a) * rr, y: e.y + h, z: e.z + Math.sin(a) * rr }, life: 0.4, size: 1.2, size1: 0.6, spin: 8, opacity: 0.7, additive: false });
+          this.fx.sprite({ tex: 'spark_01', color: 0x7bd36a, pos: { x: e.x + Math.cos(a + 1) * rr, y: e.y + h, z: e.z + Math.sin(a + 1) * rr }, life: 0.5, size: 0.25, size1: 0.1, vel: { x: -Math.sin(a) * 4, y: 1.5, z: Math.cos(a) * 4 } });
+        }
+        break;
+      }
+      case 'FIREPATCH':
+        if (Math.random() < dt * 10) this.fx.sprite({ tex: Math.random() < 0.5 ? 'flame_01' : 'fire_01', color: Math.random() < 0.5 ? 0xff7a2f : 0xffc23f, pos: { x: e.x + (Math.random() - 0.5) * 1.2, y: e.y + 0.1, z: e.z + (Math.random() - 0.5) * 1.2 }, vel: { x: 0, y: 1.4, z: 0 }, life: 0.5, size: 0.7, size1: 0.2 });
+        break;
+      case 'WAVE':
+      case 'PHOENIX': {
+        // A wall of water / a bird of flame sweeping from (x, z) to (x2, z2).
+        const p = Math.min(1, f * (e.kind === 'WAVE' ? 1.3 : 1.6));
+        const hx = e.x + (e.x2 - e.x) * p;
+        const hz = e.z + (e.z2 - e.z) * p;
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        for (let k = -3; k <= 3; k++) {
+          if (Math.random() > 0.6) continue;
+          const side = k * (e.kind === 'WAVE' ? 0.6 : 0.35);
+          const sx = hx + Math.cos(yaw) * side;
+          const sz = hz - Math.sin(yaw) * side;
+          if (e.kind === 'WAVE') this.fx.sprite({ tex: 'smoke_01', color: 0x6fc8ff, pos: { x: sx, y: e.y + 0.5 + Math.random() * 1.5, z: sz }, life: 0.5, size: 1.4, size1: 2.4, vel: { x: 0, y: 1, z: 0 }, additive: false, opacity: 0.8 });
+          else this.fx.sprite({ tex: 'flame_01', color: Math.abs(k) > 1 ? 0xff5a1a : 0xffd23f, pos: { x: sx, y: e.y + 1.2 + Math.abs(k) * 0.2, z: sz }, life: 0.45, size: 1.5, size1: 0.3, spin: 4 });
+        }
+        break;
+      }
       case 'CLONE': {
         const c = d.clone!;
         const g = c.model.group;
@@ -512,20 +635,32 @@ export class ElementEffectsView {
         fx.sparks({ x: e.x, y: 1.2, z: e.z - 0.6 }, 0xffb040, 4, 3);
         break;
       case 'BOLT':
-        fx.sprite({ tex: 'light_01', color: 0xfff27a, pos: { x: e.x, y: e.y + 0.6, z: e.z }, life: 0.3, size: 3, size1: 1 });
+        // A jagged bolt with branches (instead of a yellow pillar).
+        fx.bolt({ x: e.x, y: e.y, z: e.z }, 0x9fd8ff);
         fx.sparks({ x: e.x, y: e.y + 0.3, z: e.z }, 0xfff27a, 8, 5);
+        if (e.owner === this.localId) shake(0.06);
         break;
       case 'WIND':
         fx.decal('twirl_01', 0xdff8ff, { x: e.x, y: e.y + 0.4, z: e.z }, 0, 0, 2, ELEMENT_FX.windRadius * 2.2, 0.5, true, 0.8);
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2;
+          fx.sprite({ tex: k % 2 ? 'smoke_01' : 'spark_01', color: k % 2 ? 0xdff8ff : 0x7bd36a, pos: { x: e.x, y: e.y + 0.6, z: e.z }, vel: { x: Math.cos(a) * 9, y: 1.5, z: Math.sin(a) * 9 }, life: 0.5, size: k % 2 ? 1 : 0.3, size1: 0.2, additive: k % 2 === 0, opacity: 0.7, spin: 6 });
+        }
         break;
       case 'PILLAR':
         fx.smoke({ x: e.x, y: e.y + 0.2, z: e.z }, 1.6, 5);
         break;
       case 'DARK':
         fx.sprite({ tex: 'magic_01', color: 0x7a4aff, pos: { x: e.x, y: e.y + 1, z: e.z }, life: 0.8, size: 2, size1: 7, spin: 1, opacity: 0.8 });
+        for (let k = 0; k < 10; k++) {
+          const a = Math.random() * Math.PI * 2;
+          fx.sprite({ tex: 'smoke_01', color: 0x24143a, pos: { x: e.x + Math.cos(a) * 2, y: e.y + 0.5, z: e.z + Math.sin(a) * 2 }, life: 1.2, size: 2, size1: 3.5, vel: { x: Math.cos(a), y: 0.4, z: Math.sin(a) }, additive: false, opacity: 0.8, spin: 1 });
+        }
         break;
       case 'BLINK':
       case 'SWAP':
+        // Portal swirls at both ends.
+        for (const [px, pz] of [[e.x, e.z], [e.x2, e.z2]] as const) fx.decal('magic_01', e.kind === 'BLINK' ? 0x9b7bff : 0xd27dff, { x: px, y: e.y + 0.1, z: pz }, Math.random() * 6, 0, 0.4, 2.6, 0.5);
         fx.sprite({ tex: 'magic_01', color: e.kind === 'BLINK' ? 0x9b7bff : 0xd27dff, pos: { x: e.x, y: e.y + 0.8, z: e.z }, life: 0.5, size: 1.5, size1: 0.2, spin: 4 });
         fx.sprite({ tex: 'magic_01', color: e.kind === 'BLINK' ? 0x9b7bff : 0xd27dff, pos: { x: e.x2, y: e.y + 0.8, z: e.z2 }, life: 0.5, size: 0.2, size1: 1.8, spin: -4 });
         break;

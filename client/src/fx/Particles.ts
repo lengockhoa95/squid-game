@@ -61,6 +61,8 @@ interface Particle {
   decal?: boolean;
   /** Geometry made for this particle (disposed with it). */
   ownsGeometry?: boolean;
+  /** Static beam: keep its scale, only fade (and flicker). */
+  fixed?: boolean;
 }
 
 export interface SpriteOptions {
@@ -192,6 +194,45 @@ export class Particles {
     this.lobs.push({ object, from: from.clone(), to: to.clone(), age: 0, life: Math.max(0.1, seconds), arc, onArrive });
   }
 
+  /** A static glowing segment from `a` to `b` (lightning pieces). */
+  beam(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number): void {
+    if (this.list.length >= MAX_PARTICLES) return;
+    const mat = material(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), 'trace_01', true);
+    const m = new THREE.Mesh(this.cross, mat);
+    m.position.copy(a);
+    m.lookAt(b);
+    m.scale.set(width, width, Math.max(0.05, a.distanceTo(b)));
+    this.root.add(m);
+    this.list.push({ object: m, material: mat, age: 0, life, vel: new THREE.Vector3(), gravity: 0, size0: width, size1: width, opacity: 1, spin: 0, fixed: true });
+  }
+
+  /** A jagged lightning bolt from the sky down to `ground`, with a branch or two. */
+  bolt(ground: THREE.Vector3Like, color: THREE.ColorRepresentation, height = 14): void {
+    const segs = 9;
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= segs; k++) {
+      const f = k / segs;
+      const jitter = k === 0 || k === segs ? 0 : (1 - Math.abs(f - 0.5)) * 1.4;
+      pts.push(new THREE.Vector3(ground.x + (Math.random() - 0.5) * jitter, ground.y + height * (1 - f), ground.z + (Math.random() - 0.5) * jitter));
+    }
+    for (let k = 0; k < segs; k++) {
+      this.beam(pts[k]!, pts[k + 1]!, 0xffffff, 0.35, 0.22);
+      this.beam(pts[k]!, pts[k + 1]!, color, 1.1, 0.3);
+    }
+    // Branches.
+    for (let n = 0; n < 2; n++) {
+      const from = pts[2 + Math.floor(Math.random() * 5)]!;
+      let cur = from.clone();
+      for (let k = 0; k < 3; k++) {
+        const next = cur.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.2, -1.2 - Math.random(), (Math.random() - 0.5) * 2.2));
+        this.beam(cur, next, color, 0.6, 0.22);
+        cur = next;
+      }
+    }
+    this.sprite({ tex: 'light_01', color, pos: { x: ground.x, y: ground.y + 0.5, z: ground.z }, life: 0.35, size: 5, size1: 1.5 });
+    this.decal('scorch_01', 0x2a2410, { x: ground.x, y: ground.y + 0.04, z: ground.z }, Math.random() * 6, 0, 1.8, 2.2, 2, false, 0.6);
+  }
+
   update(dt: number): void {
     for (let i = this.lobs.length - 1; i >= 0; i--) {
       const l = this.lobs[i]!;
@@ -232,7 +273,8 @@ export class Particles {
         p.vel.y -= p.gravity * dt;
         p.object.position.addScaledVector(p.vel, dt);
         const size = p.size0 + (p.size1 - p.size0) * f;
-        if (p.decal) p.object.scale.setScalar(size);
+        if (p.fixed) p.object.visible = Math.random() > 0.25 || f > 0.5; // flicker
+        else if (p.decal) p.object.scale.setScalar(size);
         else p.object.scale.set(size, size, 1);
         if (p.spin && p.material instanceof THREE.SpriteMaterial) p.material.rotation += p.spin * dt;
         p.material.opacity = p.opacity * (1 - f * f);

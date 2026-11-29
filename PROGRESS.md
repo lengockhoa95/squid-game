@@ -254,6 +254,12 @@ Thiết kế: [docs/superpowers/specs/2026-11-27-collision-cards-design.md](docs
 - [x] Thú có máu riêng, chịu đòn thay người; hết máu thì hất người xuống. Hồi đầy giữa các đợt.
 - [x] Model: Horse (Quaternius Farm Animals), Wolf (Quaternius Animal Pack Vol.2), rồng Quaternius — đều CC0.
 
+## Phase 21 — Nguyên tố 5 bậc, hiệu ứng mới, phân thân đánh quái ✅
+
+- [x] Thẻ "Nâng Nguyên Tố": mỗi nguyên tố 5 bậc, mỗi bậc một hiệu ứng riêng (bậc 5 là chiêu thức tỉnh). Bậc theo người, đổi nguyên tố vẫn giữ.
+- [x] Phân thân đánh quái bằng vũ khí đang cầm (40%→80% sát thương; bậc 4 dùng hiệu ứng thẻ; bậc 5: 5 bản sao, nổ khi biến mất).
+- [x] Hiệu ứng mới: tia sét ngoằn ngoèo có nhánh, cột đá thật, vũng nước gợn sóng, vùng điện, lốc xoáy cuốn lá, vệt lửa, mây đen mắt đỏ, cổng xoáy, sóng thần, phượng lửa, Hắc Dạ tối sầm màn hình.
+
 ## Hạn chế đã biết
 
 - **FPS trên máy thật chưa đo** — xem [docs/perf/phase1-measurements.md](docs/perf/phase1-measurements.md).

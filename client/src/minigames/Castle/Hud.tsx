@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  BOSS_NAMES, COMBO, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
+  BOSS_NAMES, COMBO, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
   type MonsterKind, type PerkId, type WeaponId,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
@@ -20,9 +20,11 @@ interface Slow {
   downLeft: number;
   /** Where this wave comes from ("Bắc + Đông"). */
   warn: string;
+  element: string;
+  elemLevel: number;
 }
 
-const EMPTY: Slow = { wave: '', weapon: 'FIST', tier: 0, perks: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '' };
+const EMPTY: Slow = { wave: '', weapon: 'FIST', tier: 0, perks: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1 };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -107,6 +109,12 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       }
     }
     vignette.current?.classList.toggle('is-on', castle.lastStand);
+    // Hắc Dạ: the battlefield goes dark.
+    let night = false;
+    state.effects.forEach((e) => {
+      if (e.kind === 'NIGHT') night = true;
+    });
+    vignette.current?.classList.toggle('is-night', night);
     // Standing at a wall catapult: clicks fire boulders.
     if (engine.current) {
       let at = false;
@@ -124,10 +132,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const weapon: WeaponId = isWeaponId(me.weapon) ? me.weapon : 'FIST';
     const bossName = d ? BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon : '';
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1 });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -187,8 +195,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
                 <button key={id} type="button" className="perk-card" style={{ '--perk': info.color } as CSSProperties} onClick={() => net.pickPerk(id)}>
                   <span className="perk-key">{i + 1}</span>
                   <strong>{info.name}</strong>
-                  <span className="perk-level">{forge ? `${w.name} → ${nextTier.name}` : `Cấp ${lv} → ${lv + 1}/${PERK_MAX}`}</span>
-                  <span className="perk-desc">{info.desc}</span>
+                  <span className="perk-level">
+                    {forge ? `${w.name} → ${nextTier.name}` : id === 'ELEM' ? `${vi.castleElemLevel} ${slow.elemLevel} → ${slow.elemLevel + 1}/${ELEMENT_MAX_LEVEL}` : `Cấp ${lv} → ${lv + 1}/${PERK_MAX}`}
+                  </span>
+                  <span className="perk-desc">{id === 'ELEM' ? ELEMENT_TIERS[slow.element]?.[slow.elemLevel] ?? info.desc : info.desc}</span>
                   {info.ult && <span className={`perk-ult ${lv + 1 >= PERK_MAX ? 'is-next' : ''}`}>Cấp {PERK_MAX}: {info.ult.name} — {info.ult.desc}</span>}
                 </button>
               );
@@ -196,6 +206,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
           </div>
         </div>
       )}
+      {slow.element !== '' && <div className="castle-elem-level">{vi.castleElemLevel} {slow.elemLevel}/{ELEMENT_MAX_LEVEL}</div>}
       {slow.perks !== '' && (
         <div className="perk-chips castle-perk-chips">
           {(Object.keys(perks) as PerkId[]).map((id) => (

@@ -170,6 +170,7 @@ export const vi = {
   castleHp: 'Máu',
   castleKeep: 'Tháp chính',
   castleShop: 'Cửa hàng',
+  castleElemLevel: 'Nguyên tố bậc',
   castleRide: 'cưỡi thú',
   castleDismount: 'xuống',
   castleOwned: 'Đã có',
