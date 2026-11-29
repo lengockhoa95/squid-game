@@ -527,7 +527,7 @@ describe('Castle (Thủ Thành)', () => {
     t = run(game, players, t, 0.1);
     if (m.state !== 'DIE') expect(m.state).toBe('STUN');
     // Earth / water keep their normal effect (the game reacts to the pillar / puddle).
-    expect(game.elementCast('EARTH', a.id, 0, 0, t)).toBeUndefined();
+    expect(game.elementCast('EARTH', a.id, 0, 0, t)).toBe(true); // every element is handled here (5 levels)
   });
 
   it('health: monsters hurt, at 0 you go down; a teammate standing next to you revives you', async () => {
@@ -803,5 +803,27 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.moveMul).toBe(1);
     game.handleMount(p.id);
     expect(p.state.mount).toBe('DRAGON');
+  });
+
+  it('element levels: the Nâng Nguyên Tố card raises the level; level 2 lightning chains to more monsters', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.element = 'THUNDER';
+    p.state.perkOffer = 'ELEM';
+    game.handlePick(p.id, 'ELEM');
+    expect(p.state.elementLevel).toBe(2);
+    const t = run(game, players, 0, CASTLE.prepSeconds + 20);
+    const alive = match.castle!.monsters.filter((m) => m.state !== 'DIE');
+    expect(alive.length).toBeGreaterThan(1);
+    const [m1, m2] = alive as [typeof alive[number], typeof alive[number]];
+    m1.x = 30; m1.z = 30; m2.x = 34; m2.z = 30;
+    m1.hp = m1.maxHp = m2.hp = m2.maxHp = 100;
+    game.elementCast('THUNDER', p.id, 30, 30, t);
+    expect(m1.hp).toBeLessThan(100);
+    expect(m2.hp).toBeLessThan(100); // 4 m away: only the chain reaches it
   });
 });

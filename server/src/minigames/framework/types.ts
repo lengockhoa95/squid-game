@@ -1,3 +1,4 @@
+import type { ElementEffect } from '@sp/shared/schema';
 import type { GameAction, MinigameId, StepFn } from '@sp/shared';
 import type { MatchState, PlayerState } from '@sp/shared/schema';
 import type { PlayerSim } from '../../players/PlayerSim.ts';
@@ -19,6 +20,8 @@ export interface MinigameContext {
   tryRescue?(id: string): boolean;
   /** Draw a short visual effect (slash, shot…) for everyone; (x2, z2) is an optional second point. */
   flash?(kind: string, ownerId: string, x: number, z: number, x2?: number, z2?: number, y1?: number, y2?: number): void;
+  /** A long-lived effect the game moves / reads itself (returns the synced effect). */
+  spawnEffect?(kind: string, ownerId: string, x: number, z: number, seconds: number): ElementEffect | null;
 }
 
 export interface RoundOutcome {
@@ -51,7 +54,7 @@ export interface ServerMinigame {
    * PvE games: an element cast handled by the game (e.g. lightning on monsters). Return true/false
    * when handled (cast used / rejected), undefined to fall back to the normal element effect.
    */
-  elementCast?(element: string, casterId: string, x: number, z: number, t: number): boolean | undefined;
+  elementCast?(element: string, casterId: string, x: number, z: number, t: number, rawX?: number, rawZ?: number): boolean | number | undefined;
   /** PvE games: where a bot should aim its element (null = nothing worth it). */
   elementTarget?(botId: string): { x: number; z: number } | null;
   /** In-round choice (Thủ Thành weapon card after a wave). */

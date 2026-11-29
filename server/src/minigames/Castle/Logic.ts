@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -9,6 +9,7 @@ import {
 import { CastleState, Coin, Monster, WeaponPickup } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext, RoundOutcome, ServerMinigame } from '../framework/types.ts';
 import { CastleHazards, type MoatPrey } from './Hazards.ts';
+import { CastleElements } from './Elements.ts';
 
 interface MonsterBrain {
   m: Monster;
@@ -53,6 +54,9 @@ interface MonsterBrain {
   burnBy?: GamePlayer;
   /** Thủ lĩnh (wave leader). */
   leader?: boolean;
+  /** Bóng tối: takes extra damage until; the level that confused it. */
+  vulnerableUntil?: number;
+  darkLevel?: number;
 }
 
 interface DamageOpts {
@@ -128,6 +132,7 @@ export class Castle implements ServerMinigame {
   private ctx!: MinigameContext;
   private state!: CastleState;
   private hazards!: CastleHazards;
+  private elements!: CastleElements;
   private brains: MonsterBrain[] = [];
   private pending: Array<{ at: number; kind: MonsterKind; hpMul: number; side: number }> = [];
   private waves = 10;
@@ -183,6 +188,17 @@ export class Castle implements ServerMinigame {
     this.state.breakUntil = CASTLE.prepSeconds;
     this.state.sides = '';
     this.hazards = new CastleHazards(this.state, this.cw, ctx.rng);
+    this.elements = new CastleElements({
+      ctx,
+      alive: () => this.alive(),
+      radius: (b) => this.radius(b as MonsterBrain),
+      centerY: (b) => this.centerY(b as MonsterBrain),
+      damage: (b, amount, by, t, opts) => this.damage(b as MonsterBrain, amount, by, t, opts ?? {}),
+      weaponOf: (pl) => {
+        const w = weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks));
+        return { damage: w.damage, range: w.range, ranged: w.ranged, cooldown: w.cooldown };
+      },
+    });
     ctx.match.castle = this.state;
     for (const p of ctx.players) {
       const s = castleSpawn(p.state.slot);
@@ -731,57 +747,11 @@ export class Castle implements ServerMinigame {
   }
 
   /** Elements in Thủ Thành hit monsters instead of other players. */
-  elementCast(element: string, casterId: string, x: number, z: number, t: number): boolean | undefined {
+  elementCast(element: string, casterId: string, x: number, z: number, t: number, rawX?: number, rawZ?: number): boolean | number | undefined {
     const p = this.player(casterId);
     if (!p) return false;
-    const me = p.sim.state;
-    const within = (cx: number, cz: number, r: number) => this.alive().filter((b) => Math.hypot(b.m.x - cx, b.m.z - cz) <= r + this.radius(b));
-    switch (element) {
-      case 'THUNDER': {
-        const hit = within(x, z, PVE.thunderRadius);
-        if (hit.length === 0) this.ctx.flash?.('BOLT', casterId, x, z);
-        for (const b of hit) {
-          this.ctx.flash?.('BOLT', casterId, b.m.x, b.m.z);
-          this.damage(b, PVE.thunderDamage, p, t, { magic: true });
-          b.stunUntil = t + PVE.thunderStun * (isBoss(b.m.kind) ? 0.4 : 1);
-        }
-        return true;
-      }
-      case 'WIND':
-        this.ctx.flash?.('WIND', casterId, me.x, me.z);
-        for (const b of within(me.x, me.z, PVE.windRadius)) {
-          this.damage(b, PVE.windDamage, p, t, { magic: true });
-          if (isBoss(b.m.kind)) continue;
-          const dx = b.m.x - me.x;
-          const dz = b.m.z - me.z;
-          const d = Math.hypot(dx, dz) || 1;
-          b.m.x += (dx / d) * PVE.windPush;
-          b.m.z += (dz / d) * PVE.windPush;
-          b.stunUntil = Math.max(b.stunUntil, t + 0.6);
-        }
-        return true;
-      case 'SWAP': {
-        // Hoán đổi: the monster nearest the cursor is sent back to its lair.
-        const target = within(x, z, PVE.swapRadius).filter((b) => !isBoss(b.m.kind))
-          .sort((a, b) => Math.hypot(a.m.x - x, a.m.z - z) - Math.hypot(b.m.x - x, b.m.z - z))[0];
-        if (!target) return false;
-        const home = sidePoint(target.side, MAP.lairR, target.lane * 2);
-        this.ctx.flash?.('SWAP', casterId, target.m.x, target.m.z, home.x, home.z);
-        target.m.x = home.x;
-        target.m.z = home.z;
-        target.inside = false;
-        return true;
-      }
-      case 'DARK':
-        this.ctx.flash?.('DARK', casterId, x, z);
-        for (const b of within(x, z, 5)) {
-          b.confusedUntil = t + PVE.darkConfuse * (isBoss(b.m.kind) ? 0.4 : 1);
-          b.wanderYaw = this.ctx.rng() * Math.PI * 2;
-        }
-        return true;
-      default:
-        return undefined; // Đất / Nước / Lửa / Phân thân / Không gian: normal effect (monsters react to it)
-    }
+    // Every element has 5 levels here (Elements.ts).
+    return this.elements.cast(element, p, x, z, t, rawX ?? x, rawZ ?? z);
   }
 
   /** Bots aim elements at the most urgent monster (closest to the castle). */
@@ -827,6 +797,7 @@ export class Castle implements ServerMinigame {
     this.hazards.updatePit(t, this.mode === 'WAVE');
     this.hazards.updateSharks(dt, t, this.moatPrey(active, t));
     this.updateTornadoes(dt, t);
+    this.elements.update(dt, t, standing);
     this.statusTick(dt, t);
     this.repairGates(dt, t, standing);
     this.updateShells(t);
@@ -1028,7 +999,9 @@ export class Castle implements ServerMinigame {
   private dealPerks(p: GamePlayer): PerkId[] {
     const perks = parsePerks(p.state.perks);
     const pool = PERK_IDS.filter((id) =>
-      id === 'FORGE' ? isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && p.state.weaponTier < MAX_TIER - 1 : (perks[id] ?? 0) < PERK_MAX,
+      id === 'FORGE' ? isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && p.state.weaponTier < MAX_TIER - 1
+        : id === 'ELEM' ? p.state.element !== '' && p.state.elementLevel < ELEMENT_MAX_LEVEL
+          : (perks[id] ?? 0) < PERK_MAX,
     );
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.ctx.rng() * (i + 1));
@@ -1038,6 +1011,10 @@ export class Castle implements ServerMinigame {
   }
 
   private applyPerk(p: GamePlayer, perk: PerkId): void {
+    if (perk === 'ELEM') {
+      p.state.elementLevel = Math.min(ELEMENT_MAX_LEVEL, p.state.elementLevel + 1);
+      return;
+    }
     if (perk === 'FORGE') {
       p.state.weaponTier = Math.min(MAX_TIER - 1, p.state.weaponTier + 1);
       return;
@@ -1063,6 +1040,7 @@ export class Castle implements ServerMinigame {
     p.state.mounts = '';
     p.state.mount = '';
     p.state.mountHp = 0;
+    p.state.elementLevel = 1;
     p.state.moveMul = 1;
   }
 
@@ -1259,7 +1237,7 @@ export class Castle implements ServerMinigame {
     let k = 1;
     if (this.puddles.some((pd) => Math.hypot(pd.x - m.x, pd.z - m.z) < ELEMENT_FX.puddleRadius)) k *= PVE.puddleSlow;
     if (inMoat(m.x, m.z)) k *= MOAT.slow;
-    return k;
+    return k * this.elements.poolSlow(m.x, m.z);
   }
 
   /** Contact attack on a player next to the monster. */
@@ -1588,6 +1566,8 @@ export class Castle implements ServerMinigame {
     if (m.state === 'DIE') return;
     let dmg = amount;
     if (b.elite === 'ARMOR' && !opts.pierceArmor) dmg *= ELITE.armorMul;
+    if ((b.vulnerableUntil ?? 0) > t) dmg *= 1.3; // Bóng tối 3
+    if (this.elements.night) dmg *= 1.3; // Hắc Dạ
     if (m.kind === 'SHIELD' && opts.fromX !== undefined && opts.fromZ !== undefined && !opts.magic && !opts.ult && !opts.pierceArmor) {
       // Hiệp sĩ khiên: blocks what comes from the front — go around!
       const ax = opts.fromX - m.x;
@@ -1601,7 +1581,10 @@ export class Castle implements ServerMinigame {
     m.hitAt = t;
     m.crit = opts.crit === true;
     if (!opts.ult) by.state.rage = Math.min(1, by.state.rage + dealt / RAGE_DAMAGE);
-    if (opts.weapon) this.cardEffects(b, by, dealt, t);
+    if (opts.weapon) {
+      this.cardEffects(b, by, dealt, t);
+      this.elements.onWeaponHit(b, by, t);
+    }
     if (isBoss(m.kind)) this.addPoints(by.id, dealt * DRAGON.pointsPerHp);
     if (m.kind === 'SLIME_KING' && m.hp > 0) {
       const due = m.hp < m.maxHp / 3 ? 2 : m.hp < (m.maxHp * 2) / 3 ? 1 : 0;

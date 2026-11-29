@@ -245,6 +245,7 @@ export class MatchController {
       rng: this.d.rng,
       rttOf: (pid) => this.d.rttOf(pid),
       tryRescue: (pid) => this.rescue(pid),
+      spawnEffect: (kind, ownerId, x, z, seconds) => this.elements.effect(kind as EffectKind, ownerId, x, z, this.d.state.gameTime, seconds),
       flash: (kind, ownerId, x, z, x2, z2, y1, y2) => {
         const owner = this.participants.find((pl) => pl.id === ownerId) ?? this.participants[0];
         if (!owner) return;

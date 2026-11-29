@@ -51,6 +51,16 @@ export class ElementSystem {
     return e;
   }
 
+  /** A timed effect a game draws / moves itself (castle element levels, clones). Pillars also block. */
+  effect(kind: EffectKind, ownerId: string, x: number, z: number, t: number, seconds: number): ElementEffect | null {
+    const owner = this.players.find((p) => p.id === ownerId) ?? this.players[0];
+    if (!owner) return null;
+    const e = this.addEffect(kind, owner, x, z, t, seconds);
+    e.owner = ownerId;
+    if (kind === 'PILLAR') this.field.pillars.push({ x, y: e.y, z, until: t + seconds });
+    return e;
+  }
+
   get enabled(): boolean {
     return this.state.elementsEnabled;
   }
@@ -104,8 +114,9 @@ export class ElementSystem {
     if (!this.allowed.includes(element)) return 'rejected';
     if (t < caster.state.elementReadyAt || t < caster.state.stunUntil) return 'rejected';
     const ok = this.movement ? this.castMovement(caster, element, x, z, t) : this.castAction(caster, element, t);
-    if (!ok) return 'rejected';
-    caster.state.elementReadyAt = t + ELEMENTS[element].cooldown * this.modsOf(caster.state).cooldownMul;
+    if (ok === false) return 'rejected';
+    // A game may scale the cooldown (a number) for its own element levels.
+    caster.state.elementReadyAt = t + ELEMENTS[element].cooldown * this.modsOf(caster.state).cooldownMul * (typeof ok === 'number' ? ok : 1);
     return 'ok';
   }
 
@@ -158,10 +169,10 @@ export class ElementSystem {
 
   // --- movement games -------------------------------------------------------------------------
 
-  private castMovement(caster: GamePlayer, element: ElementId, rawX: number, rawZ: number, t: number): boolean {
+  private castMovement(caster: GamePlayer, element: ElementId, rawX: number, rawZ: number, t: number): boolean | number {
     const me = caster.sim.state;
     const { x, z } = clampToRange(me.x, me.z, rawX, rawZ, ELEMENTS[element].range);
-    const handled = this.game?.elementCast?.(element, caster.id, x, z, t);
+    const handled = this.game?.elementCast?.(element, caster.id, x, z, t, rawX, rawZ);
     if (handled !== undefined) return handled;
     switch (element) {
       case 'EARTH':

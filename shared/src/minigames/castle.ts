@@ -300,8 +300,22 @@ export function rollRarity(wave: number, r: number): number {
 
 export type PerkId =
   | 'POWER' | 'HASTE' | 'REACH' | 'CRIT' | 'TORNADO' | 'BOUNCE' | 'PIERCE'
-  | 'VAMP' | 'FROST' | 'BURN' | 'STORM' | 'BLAST' | 'FORGE';
-export const PERK_IDS: readonly PerkId[] = ['POWER', 'HASTE', 'REACH', 'CRIT', 'TORNADO', 'BOUNCE', 'PIERCE', 'VAMP', 'FROST', 'BURN', 'STORM', 'BLAST', 'FORGE'];
+  | 'VAMP' | 'FROST' | 'BURN' | 'STORM' | 'BLAST' | 'FORGE' | 'ELEM';
+export const PERK_IDS: readonly PerkId[] = ['POWER', 'HASTE', 'REACH', 'CRIT', 'TORNADO', 'BOUNCE', 'PIERCE', 'VAMP', 'FROST', 'BURN', 'STORM', 'BLAST', 'FORGE', 'ELEM'];
+
+/** Nguyên tố: 5 levels per element (the "Nâng Nguyên Tố" card); level 5 is the awakening. */
+export const ELEMENT_MAX_LEVEL = 5;
+export const ELEMENT_TIERS: Readonly<Record<string, readonly string[]>> = {
+  THUNDER: ['Sét đánh quái quanh con trỏ, choáng', 'Sét lan thêm 3 con', 'Để lại vùng điện 4s', '3 tia sét liên tiếp', 'THIÊN LÔI GIÁNG THẾ: mưa sét 4s'],
+  EARTH: ['Cột đá đâm quái, chặn đường', 'Dựng tường 3 cột', 'Đá vụn văng ra', 'Cột đá tự bắn đá 4s', 'ĐỊA LONG THỨC TỈNH: vòng đá hất tung 7m'],
+  WATER: ['Vũng lầy làm quái chậm', 'Vũng to hơn, chậm hơn', 'Đồng đội trong vũng hồi máu', 'Vũng băng đóng băng quái', 'HỒNG THUỶ: sóng thần đẩy lùi 10m'],
+  WIND: ['Thổi văng quái', 'Thổi rộng hơn + choáng', 'Lốc nhỏ hút quái 4s', 'Lốc bay theo hướng ngắm', 'BÃO TÁP: 3 cơn lốc quét quanh thành'],
+  FIRE: ['Chạy nhanh, đòn x1.5', 'Vệt lửa trên đường chạy', 'Đòn đánh gây cháy', 'Người bốc lửa đốt quái chạm vào', 'HOẢ PHƯỢNG HOÀNG: phượng lửa lao tới thiêu rụi'],
+  DARK: ['Quái lạc đường 3.5s', 'Quái lạc đánh lẫn nhau', 'Quái trong mây ăn thêm 30% sát thương', 'Mây đen tồn tại 4s', 'HẮC DẠ: tối sầm 5s, cả đội +30%'],
+  SWAP: ['Đẩy 1 quái về hang', 'Đẩy 3 quái về hang', 'Đổi chỗ với 1 con quái', 'Cổng dịch chuyển 4s', 'ĐẢO NGƯỢC THỜI KHÔNG: quái trong 10m về hang'],
+  CLONE: ['2 bản sao đánh quái (40%)', 'Bản sao lâu hơn (55%)', '3 bản sao', 'Bản sao dùng hiệu ứng thẻ', 'VẠN ẢNH: 5 bản sao (80%), nổ khi biến mất'],
+  BLINK: ['Dịch chuyển 5m', 'Dịch chuyển 9m + sóng chấn', 'Hồi chiêu nhanh gấp đôi', 'Để lại cổng cho đồng đội', 'THUẤN SÁT: chém xuyên 5 quái'],
+};
 export const PERK_MAX = 3;
 
 export interface PerkInfo {
@@ -326,6 +340,7 @@ export const PERKS: Readonly<Record<PerkId, PerkInfo>> = {
   BURN: { id: 'BURN', name: 'Lửa Thiêu', color: '#ff8a2f', desc: 'Đòn đánh đốt cháy quái mất máu theo thời gian' },
   STORM: { id: 'STORM', name: 'Sấm Truyền', color: '#ffe14a', desc: 'Cứ vài đòn lại gọi sét đánh xuống mục tiêu' },
   BLAST: { id: 'BLAST', name: 'Bùng Nổ', color: '#ff5a2f', desc: 'Quái bạn giết nổ tung, gây sát thương lan' },
+  ELEM: { id: 'ELEM', name: 'Nâng Nguyên Tố', color: '#c77dff', desc: 'Nguyên tố lên 1 bậc (tối đa 5)' },
   FORGE: { id: 'FORGE', name: 'Rèn Vũ Khí', color: '#ffb020', desc: 'Nâng vũ khí đang cầm lên 1 bậc (tối đa Huyền thoại)' },
 };
 
