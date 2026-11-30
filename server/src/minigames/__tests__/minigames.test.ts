@@ -731,7 +731,7 @@ describe('Castle (Thủ Thành)', () => {
     p.sim.state.y = WALL_TOP;
     expect(game.engineAt(p)).toBe(0);
     // Put a monster 20 m out on the north side and aim down at it.
-    const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
+    const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE' && mm.y < 0.5)!; // a walker (wasps fly)
     const at = sidePoint(0, 30, -4);
     m.x = at.x;
     m.z = at.z;
@@ -1063,7 +1063,10 @@ describe('Castle (Thủ Thành)', () => {
     const seen = new Set<string>();
     for (let w = 1; w <= 15; w++) for (const x of castleWave(w, 2, 15)) seen.add(x.kind);
     for (const k of Object.keys(MONSTER_NAMES)) if (k !== 'SPIDERLING') expect(seen.has(k), k).toBe(true);
-    expect(waveTheme(3)?.name).toContain('ONG');
+    expect(waveTheme(3)?.night).toBe(true); // every 3rd wave is a night
+    expect(waveTheme(6)?.night).toBe(true);
+    expect(waveTheme(4)?.name).toContain('ONG');
+    expect(waveTheme(4)?.night).toBeFalsy();
     expect(waveTheme(5)).toBeNull();
     const total = castleWave(1, 1).reduce((a, x) => a + x.count, 0);
     expect(total).toBeGreaterThanOrEqual(5);
@@ -1214,6 +1217,30 @@ describe('Castle (Thủ Thành)', () => {
     expect(sk.m.state).toBe('DIE');
   });
 
+  it('Đêm Cá Mập: the sharks leap at players on the moat banks', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MOAT, sidePoint } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    (game as unknown as { sharkWave: boolean }).sharkWave = true;
+    let leaps = 0;
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      if (kind === 'SHARK_LEAP') leaps++;
+      return null;
+    };
+    let t = 0;
+    // Walk along the inner bank of every side until bitten.
+    for (let k = 0; k < 40 && p.state.hp >= 100; k++) {
+      const at = sidePoint(k % 4, MOAT.rIn - 1, ((k * 7) % 30) - 15);
+      p.sim.reset(at.x, at.z, 0);
+      t = run(game, players, t, 0.5);
+    }
+    expect(p.state.hp).toBeLessThan(100);
+    expect(leaps).toBeGreaterThan(0);
+  });
+
   it('Đêm Titan: small titans grab and throw players, big ones stomp; titan napes take ×3; night falls', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { NAPE, waveTheme, WAVE_THEMES } = await import('@sp/shared');
@@ -1242,7 +1269,7 @@ describe('Castle (Thủ Thành)', () => {
     g.damage(big, 10, p, t, { weapon: true });
     expect(h0 - big.m.hp).toBeCloseTo(30, 0);
     const night = WAVE_THEMES.findIndex((x) => x.night && x.name.includes('TITAN'));
-    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(4);
+    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(5);
     expect(night).toBeGreaterThanOrEqual(0);
     let w = 1;
     while (waveTheme(w) !== WAVE_THEMES[night]) w++;

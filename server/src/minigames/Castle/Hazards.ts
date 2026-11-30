@@ -99,7 +99,9 @@ export class CastleHazards {
   }
 
   /** Sharks patrol the moat; one in reach of someone wading lunges and bites. */
-  updateSharks(dt: number, t: number, prey: readonly MoatPrey[]): void {
+  updateSharks(dt: number, t: number, prey: readonly MoatPrey[], frenzy = false, leap?: (fx: number, fz: number, x: number, z: number) => void): void {
+    // Đêm Cá Mập: they reach the banks too, lunge from further and bite more often.
+    const wet = (p: MoatPrey) => frenzy || inMoat(p.x, p.z);
     const mid = (MOAT.rIn + MOAT.rOut) / 2;
     const span = MOAT.rOut - 1;
     for (const sh of this.sharks) {
@@ -126,7 +128,7 @@ export class CastleHazards {
         f.yaw = Math.atan2(-d.z * sh.dir, d.x * sh.dir);
         // Someone wading close by: lunge.
         if (t >= sh.biteReady) {
-          const target = prey.find((p) => inMoat(p.x, p.z) && Math.hypot(p.x - f.x, p.z - f.z) < 4);
+          const target = prey.find((p) => wet(p) && Math.hypot(p.x - f.x, p.z - f.z) < (frenzy ? 9 : 4));
           if (target) {
             sh.lungeUntil = t + 0.6;
             sh.targetX = target.x;
@@ -136,9 +138,10 @@ export class CastleHazards {
         }
       }
       if (t < sh.biteReady) continue;
-      const victim = prey.find((p) => inMoat(p.x, p.z) && Math.hypot(p.x - f.x, p.z - f.z) < MOAT.biteRadius);
+      const victim = prey.find((p) => wet(p) && Math.hypot(p.x - f.x, p.z - f.z) < MOAT.biteRadius * (frenzy ? 1.5 : 1));
       if (!victim) continue;
-      sh.biteReady = t + MOAT.biteCooldown;
+      sh.biteReady = t + MOAT.biteCooldown * (frenzy ? 0.5 : 1);
+      if (frenzy && !inMoat(victim.x, victim.z)) leap?.(f.x, f.z, victim.x, victim.z);
       sh.lungeUntil = 0;
       victim.bite(f.x, f.z);
     }

@@ -168,6 +168,7 @@ export class Castle implements ServerMinigame {
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
   private undeadWave = false;
+  private sharkWave = false;
   /** Phản đòn: next time thorns may hurt each player. */
   private readonly thornsAt = new Map<string, number>();
   private mountSkills!: CastleMounts;
@@ -1325,7 +1326,7 @@ export class Castle implements ServerMinigame {
     const standing = active.filter((p) => !p.state.downed);
     this.health(dt, t, active);
     this.hazards.updatePit(t, this.mode === 'WAVE');
-    this.hazards.updateSharks(dt, t, this.moatPrey(active, t));
+    this.hazards.updateSharks(dt, t, this.moatPrey(active, t), this.sharkWave, (fx, fz, x, z) => this.ctx.flash?.('SHARK_LEAP', '', fx, fz, x, z));
     this.updateTornadoes(dt, t);
     this.classes.update(dt, t);
     this.updateClings(t);
@@ -1480,6 +1481,7 @@ export class Castle implements ServerMinigame {
       let k = 0;
       let boss: MonsterKind | null = null;
       this.undeadWave = waveTheme(st.wave, this.themeOrder)?.undead === true;
+      this.sharkWave = waveTheme(st.wave, this.themeOrder)?.sharks === true;
       for (const sp of castleWave(st.wave, this.ctx.players.length, this.waves, this.themeOrder)) {
         if (isBoss(sp.kind)) boss = sp.kind;
         for (let i = 0; i < sp.count; i++) {
@@ -1530,6 +1532,7 @@ export class Castle implements ServerMinigame {
     this.mode = 'BREAK';
     st.breakUntil = t + CASTLE.breakSeconds;
     st.night = 0;
+    this.sharkWave = false;
     st.sides = '';
     this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);
@@ -2896,19 +2899,27 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** In the moat — or, on Đêm Cá Mập, close to its banks. */
+  private sharkReach(x: number, z: number): boolean {
+    if (inMoat(x, z)) return true;
+    if (!this.sharkWave) return false;
+    const r = Math.max(Math.abs(x), Math.abs(z));
+    return r > MOAT.rIn - 2.5 && r < MOAT.rOut + 2.5;
+  }
+
   private moatPrey(active: readonly GamePlayer[], t: number): MoatPrey[] {
     const out: MoatPrey[] = [];
     for (const p of active) {
       const s = p.sim.state;
-      if (p.state.downed || s.y > 0.3 || !inMoat(s.x, s.z)) continue;
+      if (p.state.downed || s.y > 0.3 || !this.sharkReach(s.x, s.z)) continue;
       out.push({ x: s.x, z: s.z, bite: (fx, fz) => this.hurt(p, PLAYER_HP.shark, fx, fz, t, 10, 0.8) });
     }
     for (const b of this.alive()) {
-      if (MONSTERS[b.m.kind as MonsterKind].fly || isBoss(b.m.kind) || !inMoat(b.m.x, b.m.z)) continue;
+      if (MONSTERS[b.m.kind as MonsterKind].fly || isBoss(b.m.kind) || b.m.state === 'BURROW' || !this.sharkReach(b.m.x, b.m.z)) continue;
       out.push({
         x: b.m.x, z: b.m.z,
         bite: () => {
-          b.m.hp = Math.max(0, b.m.hp - 3);
+          b.m.hp = Math.max(0, b.m.hp - (this.sharkWave ? 3 + b.m.maxHp * 0.25 : 3));
           b.m.hitAt = t;
           if (b.m.hp <= 0) this.kill(b, t);
         },

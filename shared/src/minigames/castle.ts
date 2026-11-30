@@ -503,6 +503,8 @@ export interface WaveTheme {
   sky?: number;
   /** Đêm Xác Sống: the dead (skeletons, archers, shields) get back up once. */
   undead?: boolean;
+  /** Đêm Cá Mập: the sharks go wild (leap at the moat banks too). */
+  sharks?: boolean;
   /** Monsters per player (scaled by wave / stage). */
   mix: ReadonlyArray<readonly [MonsterKind, number]>;
 }
@@ -517,6 +519,7 @@ export const WAVE_THEMES: readonly WaveTheme[] = [
   { name: '🪨 ĐỢT CÔNG THÀNH!', mix: [['YETI', 0.35], ['THROWER', 0.45], ['SHIELD', 0.8], ['BOMBER', 0.6], ['SKELETON', 1], ['SHAMAN', 0.3]] },
   { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
   { name: '🐺 ĐÊM SÓI!', night: true, sky: 0x1c2c4e, mix: [['WOLF', 1.8], ['WOLF_ALPHA', 0.12], ['SKELETON', 0.6], ['ARCHER', 0.3]] },
+  { name: '🦈 ĐÊM CÁ MẬP!', night: true, sky: 0x08283a, sharks: true, mix: [['SLIME', 1.5], ['SKELETON', 1.3], ['BOMBER', 0.6], ['SHIELD', 0.5], ['MOLE', 0.4]] },
   { name: '💀 ĐÊM XÁC SỐNG!', night: true, sky: 0x0f2a1a, undead: true, mix: [['SKELETON', 1.8], ['ARCHER', 0.7], ['SHIELD', 0.5], ['GHOST', 0.3], ['SHAMAN', 0.2]] },
 ];
 /** Themes of the first two waves stay put (easy start); the rest are shuffled per match. */
@@ -531,6 +534,12 @@ export function shuffleThemes(rng: () => number): number[] {
   return [...Array.from({ length: FIXED_THEMES }, (_, i) => i), ...rest];
 }
 
+/** Every 3rd wave is a night (unless it is a boss wave). */
+export const NIGHT_EVERY = 3;
+export function isNightWave(wave: number): boolean {
+  return wave > 0 && wave % NIGHT_EVERY === 0 && !isBossWave(wave);
+}
+
 /** The night sky of `wave` (0 = day). */
 export function nightSky(wave: number, order?: readonly number[]): number {
   const th = waveTheme(wave, order);
@@ -540,8 +549,18 @@ export function nightSky(wave: number, order?: readonly number[]): number {
 /** Which theme a (non-boss) wave uses: the n-th non-boss wave → WAVE_THEMES[n % length]. */
 export function waveTheme(wave: number, order?: readonly number[]): WaveTheme | null {
   if (isBossWave(wave) || wave < 1) return null;
-  const n = (wave - 1 - Math.floor(wave / BOSS_EVERY)) % WAVE_THEMES.length;
-  return WAVE_THEMES[order?.[n] ?? n]!;
+  // Day and night themes take turns: every NIGHT_EVERY-th wave is a night (bosses keep theirs).
+  const seq = order ?? WAVE_THEMES.map((_, i) => i);
+  const days = seq.filter((i) => !WAVE_THEMES[i]!.night);
+  const nights = seq.filter((i) => WAVE_THEMES[i]!.night);
+  let d = 0;
+  let n = 0;
+  for (let w = 1; w < wave; w++) {
+    if (isBossWave(w)) continue;
+    if (isNightWave(w)) n++;
+    else d++;
+  }
+  return WAVE_THEMES[isNightWave(wave) ? nights[n % nights.length]! : days[d % days.length]!]!;
 }
 
 /** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */

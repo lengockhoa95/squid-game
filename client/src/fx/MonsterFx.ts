@@ -6,7 +6,7 @@ import { shake } from '../core/CameraManager.ts';
 
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
-  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW',
+  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP',
 ]);
 
 /**
@@ -98,6 +98,19 @@ export class MonsterFx {
           chunk.rotation.x += 0.08;
           chunk.rotation.y += 0.05;
         });
+        break;
+      }
+      case 'SHARK_LEAP': {
+        // Đêm Cá Mập: a shark bursts out of the moat onto the bank.
+        const from = { x: e.x, y: 0.2, z: e.z };
+        for (let k = 0; k < 14; k++) {
+          const a = Math.random() * Math.PI * 2;
+          fx.sprite({ tex: 'circle_01', color: 0xbfe8ff, pos: from, vel: { x: Math.cos(a) * 3 + (e.x2 - e.x) * 1.5, y: 4 + Math.random() * 3, z: Math.sin(a) * 3 + (e.z2 - e.z) * 1.5 }, life: 0.6, size: 0.35, size1: 0.1, opacity: 0.9 });
+        }
+        fx.decal('circle_01', 0x9fd8ff, { x: e.x, y: 0.1, z: e.z }, 0, 0, 0.5, 3, 0.5, true, 0.7);
+        this.w.ribbon(new THREE.Vector3(e.x, 0.3, e.z), new THREE.Vector3(e.x2, 1, e.z2), 0xdff4ff, 0.6, 0.35, 1, 'tail');
+        const me = this.actorPos(localId);
+        if (me && Math.hypot(me.x - e.x2, me.z - e.z2) < 2) shake(0.3);
         break;
       }
       case 'KICK': {
