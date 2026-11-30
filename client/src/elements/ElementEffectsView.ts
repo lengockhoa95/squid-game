@@ -10,6 +10,7 @@ import { audio } from '../audio/AudioManager.ts';
 import { Particles, fxTexture } from '../fx/Particles.ts';
 import { WeaponFx } from '../fx/WeaponFx.ts';
 import { MountFx } from '../fx/MountFx.ts';
+import { MonsterFx } from '../fx/MonsterFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
@@ -60,6 +61,8 @@ export class ElementEffectsView {
   private readonly classFx = new ClassFx(this.fx, this.weapons);
   /** Chiêu thú. */
   private readonly mountFx = new MountFx(this.fx, this.weapons);
+  /** Special monsters, mythic weapons. */
+  private readonly monsterFx = new MonsterFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 
@@ -106,6 +109,7 @@ export class ElementEffectsView {
 
   update(dt: number, state: MatchState, gameTime: number, actorPosition: (id: string) => THREE.Vector3 | null): void {
     this.actorPos = actorPosition;
+    this.monsterFx.actorPos = actorPosition;
     const live = this.live;
     live.clear();
     state.effects.forEach((e) => {
@@ -166,6 +170,7 @@ export class ElementEffectsView {
   dispose(): void {
     this.classFx.dispose();
     this.mountFx.dispose();
+    this.monsterFx.dispose();
     this.shadowMat.dispose();
     this.weapons.dispose();
     this.fx.dispose();
@@ -191,7 +196,7 @@ export class ElementEffectsView {
   private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x6a4bd6, transparent: true, opacity: 0.55, depthWrite: false });
 
   private create(e: ElementEffect, state: MatchState): Drawn {
-    const cls = this.classFx.create(e) ?? this.mountFx.create(e);
+    const cls = this.classFx.create(e) ?? this.mountFx.create(e) ?? this.monsterFx.create(e);
     if (cls) return { object: cls, kind: e.kind };
     switch (e.kind) {
       case 'PILLAR': {
@@ -319,7 +324,7 @@ export class ElementEffectsView {
     const life = Math.max(0.01, e.until - e.start);
     const f = Math.min(1, age / life);
     const o = d.object;
-    if (this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt)) return;
+    if (this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt) || this.monsterFx.animate(o, e, age, f)) return;
     switch (d.kind) {
       case 'PILLAR': {
         const rise = Math.min(1, age / 0.25);
@@ -524,6 +529,10 @@ export class ElementEffectsView {
       this.mountFx.burst(e, this.localId);
       return;
     }
+    if (this.monsterFx.handles(e.kind)) {
+      this.monsterFx.burst(e, this.localId);
+      return;
+    }
     switch (e.kind) {
       case 'SHOT': {
         const owner = state.players.get(e.owner);
@@ -723,6 +732,11 @@ export class ElementEffectsView {
     else if (kind === 'HOWL') audio.play('whoosh', 0.3);
     else if (kind === 'MOUNT_FIRE') audio.play('whoosh', 0.2);
     else if (kind === 'FEATHER') audio.play('whoosh', 0.03);
+    else if (kind === 'ROCK_HIT' || kind === 'BURROW' || kind === 'EMERGE') audio.play('rumble', 0.25);
+    else if (kind === 'ROCK_THROW' || kind === 'BOMB_DROP' || kind === 'WEB' || kind === 'ECHO') audio.play('whoosh', 0.12);
+    else if (kind === 'SOUL_BURST') audio.play('rumble', 0.4);
+    else if (kind === 'HEAL_PULSE') audio.play('cast', 0.1);
+    else if (kind === 'COCOON') audio.play('hit', 0.15);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

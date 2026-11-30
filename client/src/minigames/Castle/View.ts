@@ -21,7 +21,10 @@ import { shake } from '../../core/CameraManager.ts';
 
 const DEG = Math.PI / 180;
 /** Where damage numbers start (above the head). */
-const MONSTER_TOP: Record<string, number> = { SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8 };
+const MONSTER_TOP: Record<string, number> = {
+  SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8,
+  WASP: 0.9, SKULL: 1.4, GHOST: 1.9, SPIDER: 1.2, SPIDERLING: 0.7, THROWER: 4.2, SHAMAN: 2.4, MOLE: 1.1, YETI: 3.4,
+};
 /** Elite affix colours. */
 const ELITE_COLOR: Record<string, number> = { FAST: 0xffd23f, ARMOR: 0x9fb3d6, EXPLODE: 0xff5a2f, GIANT: 0xc77dff };
 
@@ -42,6 +45,8 @@ interface MonsterEntity {
   flashT: number;
   freezeT: number;
   fling: { vx: number; vy: number; vz: number } | null;
+  /** Pháp Sư's ward bubble (made when first warded). */
+  ward?: THREE.Mesh;
   punch: number;
   real: boolean;
 }
@@ -88,6 +93,8 @@ class CastleView implements MinigameView {
   private readonly coinMat: THREE.Material;
   private readonly fallbackMat: THREE.Material;
   private readonly hpBgMat: THREE.SpriteMaterial;
+  private readonly wardGeo = new THREE.SphereGeometry(1, 16, 12);
+  private readonly wardMat = new THREE.MeshBasicMaterial({ color: 0xb07dff, transparent: true, opacity: 0.25, depthWrite: false });
   private readonly hpFgMat: THREE.SpriteMaterial;
   private readonly ringGeo: THREE.BufferGeometry;
   /** Pickup ring / light beam per rarity. */
@@ -166,6 +173,8 @@ class CastleView implements MinigameView {
     }
     this.fallbackMat = m.lambert(0x6ad36a);
     this.hpBgMat = res.track(new THREE.SpriteMaterial({ color: 0x222233, depthTest: false }));
+    res.track(this.wardGeo);
+    res.track(this.wardMat);
     this.hpFgMat = res.track(new THREE.SpriteMaterial({ color: 0xff4f6d, depthTest: false }));
     this.ringGeo = res.track(new THREE.RingGeometry(0.5, 0.65, 24).rotateX(-Math.PI / 2));
     this.ringMats = RARITIES.map((r) => m.basic(new THREE.Color(r.color).getHex(), 0.85));
@@ -247,8 +256,29 @@ class CastleView implements MinigameView {
             : mon.state === 'BREATH' ? 'breath'
               : mon.state === 'ATTACK' ? 'attack'
                 : mon.state === 'CHARGE' ? 'charge'
-                  : mon.state === 'LAND' || mon.state === 'STUN' ? 'idle' : 'move';
+                  : mon.state === 'LAND' || mon.state === 'STUN' || mon.state === 'IDLE' ? 'idle' : 'move';
         e.model.play(anim);
+        // Cua Đào Hầm underground: hidden, a trail of dirt.
+        const burrow = mon.state === 'BURROW';
+        g.visible = !burrow;
+        if (burrow && Math.random() < dt * 12) {
+          this.fx.sprite({ tex: 'smoke_01', color: 0x7a5a3a, pos: { x: mon.x + (Math.random() - 0.5) * 0.6, y: 0.2, z: mon.z + (Math.random() - 0.5) * 0.6 }, vel: { x: 0, y: 1, z: 0 }, life: 0.6, size: 0.5, size1: 1.1, additive: false, opacity: 0.8 });
+        }
+        // Hồn Ma: see-through until it shows itself to attack.
+        if (e.kind === 'GHOST') e.model.setOpacity(mon.state === 'ATTACK' || mon.state === 'DIE' ? 0.95 : 0.3);
+        // Pháp Sư's ward: a violet bubble.
+        const warded = mon.fx === 'W';
+        if (warded && !e.ward) {
+          e.ward = new THREE.Mesh(this.wardGeo, this.wardMat);
+          e.ward.position.y = (MONSTER_TOP[e.kind] ?? 1.5) * 0.45;
+          e.ward.scale.setScalar((MONSTER_TOP[e.kind] ?? 1.5) * 0.65);
+          g.add(e.ward);
+        }
+        if (e.ward) e.ward.visible = warded && mon.state !== 'DIE';
+        // Poisoned: green bubbles.
+        if (mon.fx === 'P' && Math.random() < dt * 8) {
+          this.fx.sprite({ tex: 'circle_01', color: 0x8aff5a, pos: { x: g.position.x + (Math.random() - 0.5) * 0.5, y: g.position.y + 0.5 + Math.random() * 0.5, z: g.position.z + (Math.random() - 0.5) * 0.5 }, vel: { x: 0, y: 1, z: 0 }, life: 0.5, size: 0.25, size1: 0.05 });
+        }
         // Frozen (Băng Giá) or in hit-stop: no animation.
         if (mon.fx !== 'F' && e.freezeT <= 0) e.model.update(dt);
         e.freezeT -= dt;
@@ -280,6 +310,7 @@ class CastleView implements MinigameView {
           // Tint: ice when frozen / slowed, else the elite colour (or none).
           if (mon.fx === 'F') e.model.tint(0xbfefff, 0.7);
           else if (mon.fx === 'S') e.model.tint(0x8fe3ff, 0.3);
+          else if (mon.fx === 'P') e.model.tint(0x7aff4a, 0.35);
           else e.model.tint(color, mon.elite ? 0.3 : 0);
           e.model.glow(mon.enraged ? 0xff2a1a : mon.fx === 'B' ? 0xff6a1a : color, mon.enraged ? 0.6 : mon.fx === 'B' ? 0.45 : mon.elite ? 0.35 : 0);
         }
@@ -492,6 +523,7 @@ class CastleView implements MinigameView {
   private removeMonster(id: number): void {
     const e = this.monsters.get(id);
     e?.model.dispose();
+    e?.ward?.removeFromParent();
     e?.holder.removeFromParent();
     this.monsters.delete(id);
   }

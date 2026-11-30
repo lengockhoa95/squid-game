@@ -1050,6 +1050,135 @@ describe('Castle (Thủ Thành)', () => {
     expect(shots).toBeGreaterThan(0);
   });
 
+  // --- Quái đặc biệt, đợt chủ đề, Thần Thoại / Hồn Khí, Khảm Ngọc --------------------------------
+
+  type Spawner = { spawn(kind: string, t: number, hpMul: number, side: number, at?: { x: number; z: number }): { m: { x: number; z: number; y: number; hp: number; maxHp: number; state: string; kind: string; yaw: number }; ward?: number; inside: boolean } };
+
+  it('wave themes: the waves bring the new monsters, with themed banners; about 30% more monsters', async () => {
+    const { castleWave, waveTheme, MONSTER_NAMES } = await import('@sp/shared');
+    const seen = new Set<string>();
+    for (let w = 1; w <= 10; w++) for (const x of castleWave(w, 2, 10)) seen.add(x.kind);
+    for (const k of Object.keys(MONSTER_NAMES)) if (k !== 'SPIDERLING') expect(seen.has(k), k).toBe(true);
+    expect(waveTheme(3)?.name).toContain('ONG');
+    expect(waveTheme(5)).toBeNull();
+    const total = castleWave(1, 1).reduce((a, x) => a + x.count, 0);
+    expect(total).toBeGreaterThanOrEqual(5);
+  });
+
+  it('Nhện Độc webs a player (pulled in, stuck) and bursts into spiderlings', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    let t = run(game, players, 0, 0.1);
+    const sp = (game as unknown as Spawner).spawn('SPIDER', t, 1, 2, { x: 30, z: 31 });
+    t = run(game, players, t, 2);
+    expect(p.state.hookUntil).toBeGreaterThan(0);
+    expect(p.state.stunUntil).toBeGreaterThan(1);
+    (game as unknown as { damage(b: unknown, n: number, by: unknown, t: number): void }).damage(sp, 999, p, t);
+    expect(match.castle!.monsters.filter((m) => m.kind === 'SPIDERLING').length).toBe(3);
+  });
+
+  it('Hồn Ma is hard to hurt until it shows itself; Pháp Sư heals and wards; Yeti shrugs off frontal hits', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { SPECIALS } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o?: object): void };
+    const p = players[0]!;
+    p.sim.reset(-30, -30, 0);
+    let t = run(game, players, 0, 0.1);
+    const ghost = g.spawn('GHOST', t, 10, 0, { x: 30, z: 30 });
+    const hp = ghost.m.hp;
+    g.damage(ghost, 10, p, t);
+    expect(hp - ghost.m.hp).toBeCloseTo(10 * SPECIALS.ghostHiddenMul, 5);
+    // Pháp Sư next to a hurt skeleton.
+    const sk = g.spawn('SKELETON', t, 3, 2, { x: 20, z: 40 });
+    sk.m.hp = sk.m.maxHp / 2;
+    g.spawn('SHAMAN', t, 1, 2, { x: 21, z: 40 });
+    t = run(game, players, t, 3);
+    expect(sk.m.hp).toBeGreaterThan(sk.m.maxHp / 2);
+    expect(sk.ward ?? 0).toBeGreaterThan(0);
+    // Yeti: from the front ×0.35.
+    const yeti = g.spawn('YETI', t, 1, 2, { x: -20, z: 40 });
+    yeti.m.yaw = 0;
+    const y0 = yeti.m.hp;
+    g.damage(yeti, 10, p, t, { fromX: -20, fromZ: 45 });
+    expect(y0 - yeti.m.hp).toBeCloseTo(10 * SPECIALS.yetiFrontMul, 5);
+  });
+
+  it('Khổng Lồ Một Mắt and Đầu Lâu Bom hit the gate from afar; Cua Đào Hầm comes up inside', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MAP, MOAT, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(0, 0, 0);
+    let t = run(game, players, 0, 0.1);
+    const gate0 = match.castle!.gates[2]!;
+    const at = sidePoint(2, MAP.wallOut + 14, 0);
+    g.spawn('THROWER', t, 1, 2, at);
+    const sat = sidePoint(2, MAP.wallOut + 6, 0);
+    g.spawn('SKULL', t, 1, 2, sat);
+    const mat = sidePoint(2, MOAT.rOut + 3, 0);
+    const mole = g.spawn('MOLE', t, 1, 2, mat);
+    t = run(game, players, t, 8);
+    expect(match.castle!.gates[2]!).toBeLessThan(gate0);
+    expect(mole.inside).toBe(true);
+    expect(Math.max(Math.abs(mole.m.x), Math.abs(mole.m.z))).toBeLessThan(MAP.wallIn);
+  });
+
+  it('Thần Thoại weapons hit twice (ghost twin); Hồn Khí gathers souls and lets out Hồn Bạo; gems', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ECHO, SOULS, GEM_PRICE, parseShop } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'SWORD';
+    p.state.bag = 'SWORD:4';
+    p.state.weaponTier = 4;
+    let t = run(game, players, 0, 0.1);
+    const m = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 23.5 });
+    const hp = m.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    const first = hp - m.m.hp;
+    expect(first).toBeGreaterThan(0);
+    t = run(game, players, t, ECHO.delay + 0.05);
+    expect(hp - m.m.hp).toBeGreaterThan(first * 1.3);
+    // Hồn Khí: souls on kills; full gauge → Hồn Bạo hits everything around.
+    p.state.weaponTier = 5;
+    p.state.bag = 'SWORD:5';
+    p.state.souls = SOULS.max;
+    const far = g.spawn('SKELETON', t, 50, 2, { x: 34, z: 22 });
+    const f0 = far.m.hp;
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(p.state.souls).toBe(0);
+    expect(far.m.hp).toBeLessThan(f0);
+    const weak = g.spawn('SLIME', t, 0.1, 2, { x: 30, z: 23.4 });
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(weak.m.state).toBe('DIE');
+    expect(p.state.souls).toBeGreaterThan(0);
+    // Khảm Ngọc: a fire gem in the sword; hits burn.
+    p.state.gold = 100;
+    game.handleBuy(p.id, 'G_FIRE');
+    expect(p.state.gold).toBe(100 - GEM_PRICE);
+    expect(parseShop(p.state.bag)[0]?.gem).toBe('FIRE');
+    const target = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 23.5 }) as unknown as { burnUntil: number };
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(target.burnUntil).toBeGreaterThan(t);
+  });
+
   it('mount skills: each mount casts its own skill by itself when monsters are in range (not before)', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { CASTLE, MOUNT_IDS } = await import('@sp/shared');

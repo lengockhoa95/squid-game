@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
+  GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, SOULS, SOUL_TIER, upgradePrice,
   isMountId, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
@@ -20,11 +21,12 @@ interface BagView {
   mount: string;
   mountHp: number;
   pending: string;
+  souls: number;
 }
 
 /** Gold, the weapon bag (1–4) and — between waves — the shop. */
 export function CastleShop({ net }: { net: MatchNetAdapter }) {
-  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '' });
+  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '', souls: 0 });
   const sig = useRef('');
   useAnimationFrame(() => {
     const state = net.getState();
@@ -32,10 +34,10 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     const castle = state?.castle;
     if (!me || !castle) return;
     const open = castle.breakUntil > 0;
-    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}`;
+    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.souls}`;
     if (next === sig.current) return;
     sig.current = next;
-    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon });
+    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, souls: me.souls });
   });
   // Open / closed: opens by itself when a break starts, B or the button toggles it any time.
   const [shopOpen, setShopOpen] = useState(false);
@@ -84,6 +86,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
   }, [v.offer, v.bag, v.pending, net]);
   const shop = parseShop(v.shop);
   const held = v.weapon in WEAPONS ? (v.weapon as WeaponId) : null;
+  const heldGem = bag.find((b) => b?.weapon === v.weapon)?.gem ?? '';
   return (
     <>
       <div className="castle-gold">◉ {v.gold}</div>
@@ -99,8 +102,15 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               <button key={i} type="button" className={`bag-slot ${b.weapon === v.weapon ? 'is-held' : ''}`} style={{ '--rarity': RARITIES[b.tier]!.color } as CSSProperties} onClick={() => net.castleSwap(i)}>
                 <span className="bag-key">{i + 1}</span>
                 {WEAPONS[b.weapon].name}
+                {b.gem && <i className="bag-gem" style={{ background: GEMS[b.gem].color }} title={GEMS[b.gem].name} />}
               </button>
             ) : null,
+          )}
+          {v.tier >= SOUL_TIER && (
+            <div className={`soul-gauge ${v.souls >= SOULS.max ? 'is-full' : ''}`} title={vi.castleSoulsHint}>
+              <span style={{ width: `${(Math.min(v.souls, SOULS.max) / SOULS.max) * 100}%` }} />
+              <b>{v.souls >= SOULS.max ? vi.castleSoulsFull : `${vi.castleSouls} ${v.souls}/${SOULS.max}`}</b>
+            </div>
           )}
         </div>
       )}
@@ -151,10 +161,20 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
           <div className="shop-extras">
             <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>
             <button type="button" disabled={v.gold < GOLD.repair} onClick={() => net.castleBuy('REPAIR')}>{vi.castleRepair} ◉ {GOLD.repair}</button>
-            <button type="button" disabled={v.gold < GOLD.upgrade || !held || held === 'FIST' || v.tier >= 3} onClick={() => net.castleBuy('UPGRADE')}>{vi.castleUpgrade} ◉ {GOLD.upgrade}</button>
+            <button type="button" title={v.tier < MAX_TIER ? `→ ${RARITIES[v.tier + 1]!.name}` : ''} disabled={v.gold < upgradePrice(v.tier) || !held || held === 'FIST' || v.tier >= MAX_TIER} onClick={() => net.castleBuy('UPGRADE')}>
+              {v.tier >= MAX_TIER ? vi.castleMountMax : `${vi.castleUpgrade} → ${RARITIES[v.tier + 1]!.name} ◉ ${upgradePrice(v.tier)}`}
+            </button>
             <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
               {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
             </button>
+          </div>
+          <h4>{vi.castleGems}{held && held !== 'FIST' ? ` · ${WEAPONS[held].name}` : ''}</h4>
+          <div className="shop-extras shop-goods shop-gems">
+            {GEM_IDS.map((g) => (
+              <button key={g} type="button" title={GEMS[g].desc} style={{ '--gem': GEMS[g].color } as CSSProperties} className={heldGem === g ? 'is-set' : ''} disabled={!held || held === 'FIST' || heldGem === g || v.gold < GEM_PRICE} onClick={() => net.castleBuy(`G_${g}`)}>
+                <strong>{GEMS[g].name}</strong> {heldGem === g ? `· ${vi.castleGemSet}` : `◉ ${GEM_PRICE}`}
+              </button>
+            ))}
           </div>
           <h4>{vi.castleShopItems}</h4>
           <div className="shop-extras shop-goods">

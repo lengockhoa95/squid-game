@@ -1,0 +1,416 @@
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import type { CastleState } from '@sp/shared/schema';
+import type { GamePlayer, MinigameContext } from '../framework/types.ts';
+import type { MonsterBrain } from './Logic.ts';
+
+/** What the special monsters need from the castle. */
+export interface SpecialHost {
+  ctx: MinigameContext;
+  state: CastleState;
+  alive(): MonsterBrain[];
+  radius(b: MonsterBrain): number;
+  centerY(b: MonsterBrain): number;
+  speed(b: MonsterBrain): number;
+  slowAt(b: MonsterBrain): number;
+  moveToward(m: MonsterBrain['m'], x: number, z: number, speed: number, dt: number): void;
+  objective(b: MonsterBrain): { x: number; z: number; atTarget: boolean };
+  siege(b: MonsterBrain, dps: number, dt: number, t: number): void;
+  contact(b: MonsterBrain, p: GamePlayer, t: number): void;
+  walker(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void;
+  hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void;
+  breakGate(side: number, amount: number): void;
+  spawn(kind: MonsterKind, t: number, hpMul: number, side: number, at?: { x: number; z: number }): MonsterBrain;
+}
+
+interface Shot {
+  kind: 'ROCK' | 'BOMB';
+  x: number;
+  y: number;
+  z: number;
+  side: number;
+  at: number;
+}
+
+/**
+ * Quái đặc biệt: Ong Độc swarms, Đầu Lâu Bom bombers, Hồn Ma through the walls, Nhện Độc webs,
+ * Khổng Lồ Một Mắt boulders, Pháp Sư Hắc Ám heals and wards, Cua Đào Hầm burrows, Yeti Húc Thành.
+ */
+export class CastleSpecials {
+  private readonly host: SpecialHost;
+  private readonly shots: Shot[] = [];
+  /** Wasp poison on players: ticks left and the next tick time. */
+  private readonly poison = new Map<GamePlayer, { left: number; next: number; x: number; z: number }>();
+
+  constructor(host: SpecialHost) {
+    this.host = host;
+  }
+
+  /** Runs `b`'s own AI; false = not a special (the castle's normal AI moves it). */
+  update(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): boolean {
+    b.sp ??= {};
+    switch (b.m.kind) {
+      case 'WASP': this.wasp(b, players, dt, t); return true;
+      case 'SKULL': this.skull(b, players, dt, t); return true;
+      case 'GHOST': this.ghost(b, players, dt, t); return true;
+      case 'SPIDER': this.spider(b, players, dt, t); return true;
+      case 'THROWER': this.thrower(b, players, dt, t); return true;
+      case 'SHAMAN': this.shaman(b, players, dt, t); return true;
+      case 'MOLE': return this.mole(b, dt, t);
+      default: return false;
+    }
+  }
+
+  /** Damage multiplier for special defences (hidden ghost, burrowed crab, the yeti's front). */
+  damageMul(b: MonsterBrain, t: number, from?: { x: number; z: number }, ult = false): number {
+    const m = b.m;
+    if (m.state === 'BURROW') return 0;
+    if (m.kind === 'GHOST' && t >= (b.sp?.reveal ?? 0) && !ult) return SP.ghostHiddenMul;
+    if (m.kind === 'YETI' && from && !ult) {
+      const ax = from.x - m.x;
+      const az = from.z - m.z;
+      const ad = Math.hypot(ax, az) || 1;
+      const front = Math.acos(Math.max(-1, Math.min(1, (ax * Math.sin(m.yaw) + az * Math.cos(m.yaw)) / ad)));
+      if (front < SP.yetiFrontArc) return SP.yetiFrontMul;
+    }
+    return 1;
+  }
+
+  /** A monster just died. */
+  onDeath(b: MonsterBrain, t: number): void {
+    if (b.m.kind !== 'SPIDER') return;
+    for (let i = 0; i < SP.spiderlings; i++) {
+      const a = (i / SP.spiderlings) * Math.PI * 2;
+      const s = this.host.spawn('SPIDERLING', t, 1 + this.host.state.wave * 0.1, b.side, { x: b.m.x + Math.cos(a) * 1.2, z: b.m.z + Math.sin(a) * 1.2 });
+      s.inside = b.inside;
+    }
+  }
+
+  /** Projectiles landing, poison ticking. */
+  tick(t: number, players: readonly GamePlayer[]): void {
+    const h = this.host;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]!;
+      if (t < s.at) continue;
+      this.shots.splice(i, 1);
+      const rock = s.kind === 'ROCK';
+      const r = rock ? SP.rockRadius : SP.skullBombRadius;
+      h.ctx.flash?.(rock ? 'ROCK_HIT' : 'POP', '', s.x, s.z, s.x, s.z, s.y, r);
+      for (const p of players) {
+        const ps = p.sim.state;
+        if (Math.hypot(ps.x - s.x, ps.z - s.z) > r || Math.abs(ps.y - s.y) > 2.5) continue;
+        h.hurt(p, rock ? SP.rockDamage : SP.skullBombDamage, s.x, s.z, t, rock ? SP.rockKnock : 8, 0.5);
+      }
+      // On the gate (or the wall right by it): the gate takes it.
+      const g = sidePoint(s.side, MAP.wallOut, 0);
+      if (Math.hypot(g.x - s.x, g.z - s.z) < 5) h.breakGate(s.side, rock ? SP.rockGateDamage : SP.skullGateDamage);
+    }
+    for (const [p, ps] of this.poison) {
+      if (t < ps.next) continue;
+      if (p.state.downed || p.state.roundState !== 'ACTIVE' || ps.left <= 0) {
+        this.poison.delete(p);
+        continue;
+      }
+      ps.left--;
+      ps.next = t + 1;
+      h.hurt(p, SP.waspPoison, ps.x, ps.z, t, 0, 0);
+    }
+  }
+
+  // --- kinds -----------------------------------------------------------------------------------
+
+  /** Ong Độc: dart at the nearest player at their height, sting (poison). */
+  private wasp(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    let prey: GamePlayer | null = null;
+    let best = 60;
+    for (const p of players) {
+      const d = Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z);
+      if (!p.state.downed && d < best) {
+        best = d;
+        prey = p;
+      }
+    }
+    // Buzz around (a little wobble so a swarm spreads out).
+    const wob = Math.sin(t * 6 + m.id * 1.7) * 0.8;
+    if (!prey) {
+      const goal = h.objective(b);
+      m.y = MONSTERS.WASP.fly + wob * 0.3;
+      if (goal.atTarget) h.siege(b, 1, dt, t);
+      else h.moveToward(m, goal.x, goal.z, h.speed(b), dt);
+      return;
+    }
+    const ps = prey.sim.state;
+    m.state = 'FLY';
+    m.y += (ps.y + 1.2 + wob * 0.3 - m.y) * Math.min(1, dt * 4);
+    if (best > 0.7) h.moveToward(m, ps.x + Math.cos(m.id) * wob, ps.z + Math.sin(m.id) * wob, h.speed(b), dt);
+    if (t >= b.hitReady && best < 1.1 && Math.abs(ps.y + 1 - m.y) < 1.6) {
+      b.hitReady = t + 1.4;
+      m.state = 'ATTACK';
+      h.hurt(prey, PLAYER_HP.hit.WASP, m.x, m.z, t, 2, 0);
+      const cur = this.poison.get(prey);
+      this.poison.set(prey, { left: Math.max(cur?.left ?? 0, SP.waspPoisonTicks), next: cur?.next ?? t + 1, x: m.x, z: m.z });
+    }
+  }
+
+  /** Đầu Lâu Bom: fly over a target (a player on the walls, else the gate) and drop a bomb. */
+  private skull(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    // Cruises high, swoops low (in reach of swords) to bomb and while pulling away.
+    const low = t < (b.sp!.retreat ?? 0) || (b.sp!.near ?? 0) > 0;
+    m.y += ((low ? 2.4 : MONSTERS.SKULL.fly) + Math.sin(t * 2 + m.id) * 0.3 - m.y) * Math.min(1, dt * 2);
+    let tx: number;
+    let tz: number;
+    let ty = 0;
+    let onWall: GamePlayer | null = null;
+    let best = 30;
+    for (const p of players) {
+      const s = p.sim.state;
+      const d = Math.hypot(s.x - m.x, s.z - m.z);
+      if (!p.state.downed && s.y > 2.5 && d < best) {
+        best = d;
+        onWall = p;
+      }
+    }
+    if (onWall) {
+      tx = onWall.sim.state.x;
+      tz = onWall.sim.state.z;
+      ty = onWall.sim.state.y;
+    } else {
+      const g = (h.state.gates[b.side] ?? 0) > 0 ? sidePoint(b.side, MAP.wallOut, b.lane * 0.3) : sidePoint(b.side, KEEP.lowHalf + 1, 0);
+      tx = g.x;
+      tz = g.z;
+    }
+    const d = Math.hypot(tx - m.x, tz - m.z);
+    m.state = 'FLY';
+    if (t < (b.sp!.retreat ?? 0)) {
+      // Swing out and come round again.
+      h.moveToward(m, m.x + (m.x - tx), m.z + (m.z - tz), h.speed(b), dt);
+      return;
+    }
+    b.sp!.near = d < 6 ? 1 : 0;
+    if (d > 0.8) h.moveToward(m, tx, tz, h.speed(b), dt);
+    if (d < 1.6 && t >= (b.sp!.bomb ?? 0)) {
+      b.sp!.bomb = t + SP.skullBombEvery;
+      b.sp!.retreat = t + 1.6;
+      m.state = 'ATTACK';
+      const side = this.sideOf(tx, tz, b.side);
+      this.shots.push({ kind: 'BOMB', x: tx, y: ty, z: tz, side, at: t + SP.skullBombFall });
+      h.ctx.flash?.('BOMB_DROP', '', m.x, m.z, tx, tz, m.y, ty);
+    }
+  }
+
+  /** Hồn Ma: float straight to a player through the walls; it shows itself (and can be hurt) to attack. */
+  private ghost(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    let prey: GamePlayer | null = null;
+    let best = 80;
+    for (const p of players) {
+      const d = Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z);
+      if (!p.state.downed && d < best) {
+        best = d;
+        prey = p;
+      }
+    }
+    const revealed = t < (b.sp!.reveal ?? 0);
+    if (Math.max(Math.abs(m.x), Math.abs(m.z)) < MAP.wallIn) b.inside = true;
+    if (!prey) {
+      // Haunt the keep.
+      const k = KEEP.lowHalf + h.radius(b);
+      const a = Math.atan2(m.z, m.x);
+      const kx = Math.cos(a) * k * 1.2;
+      const kz = Math.sin(a) * k * 1.2;
+      m.y = MONSTERS.GHOST.fly;
+      if (Math.hypot(kx - m.x, kz - m.z) > 0.5) {
+        m.state = revealed ? 'ATTACK' : 'WALK';
+        h.moveToward(m, kx, kz, h.speed(b), dt);
+      } else {
+        b.sp!.reveal = t + 1;
+        b.inside = true;
+        h.siege(b, MONSTERS.GHOST.gateDps, dt, t);
+      }
+      return;
+    }
+    const ps = prey.sim.state;
+    m.y += (ps.y + MONSTERS.GHOST.fly - m.y) * Math.min(1, dt * 3);
+    if (best < SP.ghostRevealRange) b.sp!.reveal = Math.max(b.sp!.reveal ?? 0, t + SP.ghostReveal);
+    m.state = t < (b.sp!.reveal ?? 0) ? 'ATTACK' : 'WALK';
+    if (best > h.radius(b) + 0.3) h.moveToward(m, ps.x, ps.z, h.speed(b) * (revealed ? 0.6 : 1), dt);
+    if (revealed) h.contact(b, prey, t);
+  }
+
+  /** Nhện Độc: a normal walker that webs players in reach (pulled in, stuck for a moment). */
+  private spider(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    if (t < (b.sp!.busy ?? 0)) {
+      m.state = 'ATTACK';
+      return;
+    }
+    b.sp!.web ??= t + 1.5;
+    if (t >= b.sp!.web) {
+      let target: GamePlayer | null = null;
+      let best: number = SP.webRange;
+      for (const p of players) {
+        const s = p.sim.state;
+        const d = Math.hypot(s.x - m.x, s.z - m.z);
+        if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil) continue;
+        best = d;
+        target = p;
+      }
+      if (target) {
+        const s = target.sim.state;
+        b.sp!.web = t + SP.webEvery;
+        b.sp!.busy = t + 0.6;
+        m.yaw = Math.atan2(s.x - m.x, s.z - m.z);
+        h.ctx.flash?.('WEB', '', m.x, m.z, s.x, s.z, h.centerY(b), s.y + 1);
+        // Reeled in to just in front of the spider, then stuck in the web.
+        const fx = Math.sin(m.yaw);
+        const fz = Math.cos(m.yaw);
+        target.state.hookX = m.x + fx * 1.6;
+        target.state.hookY = m.y + 0.1;
+        target.state.hookZ = m.z + fz * 1.6;
+        target.state.hookUntil = t + SP.webPull;
+        target.state.stunUntil = Math.max(target.state.stunUntil || 0, t + SP.webPull + SP.webRoot);
+        h.ctx.spawnEffect?.('COCOON', target.id, s.x, s.z, SP.webPull + SP.webRoot);
+        return;
+      }
+      b.sp!.web = t + 1;
+    }
+    h.walker(b, players, dt, t);
+  }
+
+  /** Khổng Lồ Một Mắt: stops out of reach and lobs boulders at wall-top players or the gate. */
+  private thrower(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    // Someone came to fight it: punch.
+    for (const p of players) {
+      if (!p.state.downed && Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < h.radius(b) + 1) {
+        m.yaw = Math.atan2(p.sim.state.x - m.x, p.sim.state.z - m.z);
+        h.contact(b, p, t);
+      }
+    }
+    const gateUp = (h.state.gates[b.side] ?? 0) > 0;
+    const { r } = sideFrame(b.side, m.x, m.z);
+    if (!gateUp || b.inside) {
+      h.walker(b, players, dt, t);
+      return;
+    }
+    if (r > MAP.wallOut + SP.throwStand) {
+      const goal = h.objective(b);
+      m.state = 'WALK';
+      h.moveToward(m, goal.x, goal.z, h.speed(b) * h.slowAt(b), dt);
+      return;
+    }
+    b.sp!.throw ??= t + 1;
+    if (t < b.sp!.throw) {
+      m.state = t < (b.sp!.anim ?? 0) ? 'ATTACK' : 'IDLE';
+      return;
+    }
+    let tx: number;
+    let ty = 0;
+    let tz: number;
+    let best: number = SP.throwRange;
+    let target: GamePlayer | null = null;
+    for (const p of players) {
+      const s = p.sim.state;
+      const d = Math.hypot(s.x - m.x, s.z - m.z);
+      if (!p.state.downed && s.y > 2.5 && d < best) {
+        best = d;
+        target = p;
+      }
+    }
+    if (target) {
+      tx = target.sim.state.x;
+      ty = target.sim.state.y;
+      tz = target.sim.state.z;
+    } else {
+      const g = sidePoint(b.side, MAP.wallOut, b.lane * 0.5);
+      tx = g.x;
+      tz = g.z;
+      ty = 0;
+    }
+    b.sp!.throw = t + SP.throwEvery * (m.enraged ? 0.6 : 1);
+    b.sp!.anim = t + 0.7;
+    m.state = 'ATTACK';
+    m.yaw = Math.atan2(tx - m.x, tz - m.z);
+    const top = m.y + 3.4 * (b.elite === 'GIANT' ? 1.8 : 1);
+    this.shots.push({ kind: 'ROCK', x: tx, y: ty, z: tz, side: this.sideOf(tx, tz, b.side), at: t + SP.throwFlight });
+    h.ctx.flash?.('ROCK_THROW', '', m.x, m.z, tx, tz, top, ty);
+  }
+
+  /** Pháp Sư Hắc Ám: hangs back behind its friends, healing and warding them. */
+  private shaman(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    b.sp!.heal ??= t + 2;
+    if (t >= b.sp!.heal) {
+      b.sp!.heal = t + SP.healEvery;
+      b.sp!.anim = t + 0.8;
+      const near = h.alive().filter((o) => Math.hypot(o.m.x - m.x, o.m.z - m.z) < SP.healRange);
+      if (near.length > 1) {
+        m.state = 'ATTACK';
+        h.ctx.flash?.('HEAL_PULSE', '', m.x, m.z, m.x, m.z, m.y, SP.healRange);
+        for (const o of near) {
+          const frac = isBoss(o.m.kind) ? 0.04 : SP.healFrac;
+          o.m.hp = Math.min(o.m.maxHp, o.m.hp + o.m.maxHp * frac);
+          if (!isBoss(o.m.kind)) o.ward = Math.max(o.ward ?? 0, o.m.maxHp * SP.wardFrac);
+        }
+      }
+    }
+    const gateUp = (h.state.gates[b.side] ?? 0) > 0;
+    const { r } = sideFrame(b.side, m.x, m.z);
+    if (gateUp && !b.inside && r <= MAP.wallOut + SP.shamanStand) {
+      // Stay back; poke anyone who walks up.
+      for (const p of players) if (Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < 1.4) h.contact(b, p, t);
+      m.state = t < (b.sp!.anim ?? 0) ? 'ATTACK' : 'IDLE';
+      return;
+    }
+    h.walker(b, players, dt, t);
+  }
+
+  /** Cua Đào Hầm: walk to the moat, dig under the wall, come up inside the yard. */
+  private mole(b: MonsterBrain, dt: number, t: number): boolean {
+    const h = this.host;
+    const m = b.m;
+    const phase = b.sp!.phase ?? 0;
+    if (phase >= 2 || b.inside) return false; // up inside: a normal walker now
+    if (phase === 0) {
+      const dig = sidePoint(b.side, MOAT.rOut + 1.2, b.lane);
+      if (Math.hypot(dig.x - m.x, dig.z - m.z) > 0.4) {
+        m.state = 'WALK';
+        h.moveToward(m, dig.x, dig.z, h.speed(b) * h.slowAt(b), dt);
+        return true;
+      }
+      b.sp!.phase = 1;
+      b.sp!.until = t + SP.burrowSeconds;
+      m.state = 'BURROW';
+      h.ctx.flash?.('BURROW', '', m.x, m.z);
+      return true;
+    }
+    // Underground: travel to a spot inside the walls.
+    const up = sidePoint(b.side, MAP.wallIn - 3, b.lane * 0.6);
+    const left = Math.max(0.05, (b.sp!.until ?? t) - t);
+    const d = Math.hypot(up.x - m.x, up.z - m.z);
+    h.moveToward(m, up.x, up.z, d / left, dt);
+    m.state = 'BURROW';
+    if (t >= (b.sp!.until ?? t)) {
+      b.sp!.phase = 2;
+      b.inside = true;
+      m.x = up.x;
+      m.z = up.z;
+      m.state = 'WALK';
+      h.ctx.flash?.('EMERGE', '', m.x, m.z);
+    }
+    return true;
+  }
+
+  /** Which gate side a point belongs to (for gate hits). */
+  private sideOf(x: number, z: number, fallback: number): number {
+    if (Math.max(Math.abs(x), Math.abs(z)) < MAP.wallIn - 1) return fallback;
+    return Math.abs(z) >= Math.abs(x) ? (z < 0 ? 0 : 2) : x > 0 ? 1 : 3;
+  }
+}

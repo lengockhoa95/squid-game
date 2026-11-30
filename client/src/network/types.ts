@@ -46,6 +46,7 @@ export interface NetPlayer {
   readonly downed: boolean;
   readonly weaponTier: number;
   readonly perks: string;
+  readonly souls: number;
 }
 
 /** What networked scenes/HUDs need from the session — keeps them SDK-agnostic. */

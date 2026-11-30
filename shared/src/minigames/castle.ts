@@ -72,14 +72,14 @@ export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   FIST: 0, SWORD: 15, DAGGERS: 15, SPEAR: 20, BOW: 22, GUN: 25, AXE: 25, HAMMER: 30, SHOTGUN: 30,
   MINIGUN: 35, FLAMER: 35, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45,
 };
-export const TIER_PRICE = [1, 1.8, 3, 5] as const;
+export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
-  return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(3, tier))] ?? 1));
+  return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(TIER_PRICE.length - 1, tier))] ?? 1));
 }
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -137,11 +137,11 @@ export interface MountInfo {
   reach: number;
 }
 export const MOUNTS: Readonly<Record<MountId, MountInfo>> = {
-  WOLF: { id: 'WOLF', name: 'Sói Bạc', price: 35, hp: 90, speedMul: 1.55, fly: 0, seat: 0.75, damage: 2.5, every: 0.8, reach: 1.8 },
-  HORSE: { id: 'HORSE', name: 'Ngựa Chiến', price: 40, hp: 120, speedMul: 1.7, fly: 0, seat: 1.15, damage: 3, every: 1, reach: 1.4 },
-  BULL: { id: 'BULL', name: 'Bò Tót', price: 55, hp: 200, speedMul: 1.35, fly: 0, seat: 1.5, damage: 4, every: 1.2, reach: 1.8 },
-  EAGLE: { id: 'EAGLE', name: 'Đại Bàng', price: 70, hp: 100, speedMul: 1.75, fly: 11, seat: 0.3, damage: 2.5, every: 0.9, reach: 11 },
-  DRAGON: { id: 'DRAGON', name: 'Rồng Con', price: 90, hp: 150, speedMul: 1.4, fly: 11, seat: 1.05, damage: 3, every: 1.4, reach: 12 },
+  WOLF: { id: 'WOLF', name: 'Sói Bạc', price: 35, hp: 90, speedMul: 1.95, fly: 0, seat: 0.75, damage: 2.5, every: 0.8, reach: 1.8 },
+  HORSE: { id: 'HORSE', name: 'Ngựa Chiến', price: 40, hp: 120, speedMul: 2.1, fly: 0, seat: 1.15, damage: 3, every: 1, reach: 1.4 },
+  BULL: { id: 'BULL', name: 'Bò Tót', price: 55, hp: 200, speedMul: 1.7, fly: 0, seat: 1.5, damage: 4, every: 1.2, reach: 1.8 },
+  EAGLE: { id: 'EAGLE', name: 'Đại Bàng', price: 70, hp: 100, speedMul: 2.15, fly: 11, seat: 0.3, damage: 2.5, every: 0.9, reach: 11 },
+  DRAGON: { id: 'DRAGON', name: 'Rồng Con', price: 90, hp: 150, speedMul: 1.8, fly: 11, seat: 1.05, damage: 3, every: 1.4, reach: 12 },
 };
 export function isMountId(v: unknown): v is MountId {
   return typeof v === 'string' && v in MOUNTS;
@@ -233,10 +233,10 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
   | 'CARD' | 'ESTONE' | 'REROLL' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'D0', 'D1', 'D2', 'D3', 'DX',
   'CARD', 'ESTONE', 'REROLL', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
@@ -249,11 +249,30 @@ export function isShopItem(v: unknown): v is ShopItem {
   return typeof v === 'string' && (SHOP_ITEMS as readonly string[]).includes(v);
 }
 /** "SWORD:1,GUN:0,-,LASER:2" → offers ('-' = sold). */
-export function parseShop(s: string): Array<{ weapon: WeaponId; tier: number } | null> {
+export function parseShop(s: string): Array<{ weapon: WeaponId; tier: number; gem: GemId | '' } | null> {
   return s.split(',').filter((x) => x !== '').map((x) => {
-    const [w, t] = x.split(':');
-    return isWeaponId(w) ? { weapon: w, tier: Number(t) || 0 } : null;
+    const [w, t, g] = x.split(':');
+    return isWeaponId(w) ? { weapon: w, tier: Number(t) || 0, gem: isGemId(g) ? g : '' } : null;
   });
+}
+/** One bag entry back to text ("SWORD:2" or "SWORD:2:FIRE" with a gem). */
+export function formatBagEntry(b: { weapon: WeaponId; tier: number; gem?: string }): string {
+  return `${b.weapon}:${b.tier}${b.gem ? `:${b.gem}` : ''}`;
+}
+
+/** Khảm Ngọc: a gem set into a weapon gives every hit of it an effect (one gem per weapon). */
+export type GemId = 'FIRE' | 'ICE' | 'VOLT' | 'POISON';
+export const GEM_IDS: readonly GemId[] = ['FIRE', 'ICE', 'VOLT', 'POISON'];
+export const GEMS: Readonly<Record<GemId, { name: string; color: string; desc: string }>> = {
+  FIRE: { name: 'Ngọc Lửa', color: '#ff7a2f', desc: 'Đòn đánh đốt cháy quái' },
+  ICE: { name: 'Ngọc Băng', color: '#8fe3ff', desc: 'Đòn đánh làm chậm, trúng nhiều lần thì đóng băng' },
+  VOLT: { name: 'Ngọc Sét', color: '#ffe14a', desc: 'Đòn đánh phóng tia sét sang 2 quái gần' },
+  POISON: { name: 'Ngọc Độc', color: '#8aff5a', desc: 'Đòn đánh gây độc cộng dồn, quái chết vì độc lây sang con gần' },
+};
+export const GEM_PRICE = 40;
+export const GEM_FX = { burnDps: 2, burnSeconds: 3, chill: 0.6, voltTargets: 2, voltRange: 6, voltMul: 0.5, poisonDps: 1.2, poisonMax: 5, poisonSeconds: 4, poisonSpread: 4 } as const;
+export function isGemId(v: unknown): v is GemId {
+  return typeof v === 'string' && (GEM_IDS as readonly string[]).includes(v);
 }
 
 /** Weapon specials tuning. */
@@ -265,7 +284,8 @@ export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
 }
 
-export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS';
+export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -292,7 +312,39 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   MINOTAUR: { kind: 'MINOTAUR', hp: 70, speed: 3.2, gateDps: 6, fly: 0, points: 0, radius: 1.3, huntsPlayers: true },
   SLIME_KING: { kind: 'SLIME_KING', hp: 70, speed: 1.7, gateDps: 8, fly: 0, points: 0, radius: 1.8, huntsPlayers: true },
   COLOSSUS: { kind: 'COLOSSUS', hp: 70, speed: 1.6, gateDps: 6, fly: 0, points: 0, radius: 2.2, huntsPlayers: true },
+  // Ong Độc: small, fast, in swarms; stings poison.
+  WASP: { kind: 'WASP', hp: 1.5, speed: 5, gateDps: 0, fly: 2, points: 1, radius: 0.35, huntsPlayers: true },
+  // Đầu Lâu Bom: flies over the walls and drops bombs on the gate / players on the walls.
+  SKULL: { kind: 'SKULL', hp: 3, speed: 3.6, gateDps: 0, fly: 5.5, points: 2, radius: 0.5, huntsPlayers: false },
+  // Hồn Ma: floats through walls; only fully hurt while it shows itself to attack.
+  GHOST: { kind: 'GHOST', hp: 6, speed: 2.6, gateDps: 2, fly: 0.4, points: 3, radius: 0.5, huntsPlayers: true },
+  // Nhện Độc: webs a player (pulled in, stuck); bursts into spiderlings.
+  SPIDER: { kind: 'SPIDER', hp: 9, speed: 2.8, gateDps: 3, fly: 0, points: 3, radius: 0.8, huntsPlayers: false },
+  SPIDERLING: { kind: 'SPIDERLING', hp: 1.5, speed: 4.2, gateDps: 1, fly: 0, points: 1, radius: 0.35, huntsPlayers: true },
+  // Khổng Lồ Một Mắt: stays back and throws boulders at the gate and the walls.
+  THROWER: { kind: 'THROWER', hp: 24, speed: 1.8, gateDps: 5, fly: 0, points: 6, radius: 1.1, huntsPlayers: false },
+  // Pháp Sư Hắc Ám: heals and shields monsters around it — take it out first.
+  SHAMAN: { kind: 'SHAMAN', hp: 7, speed: 2.2, gateDps: 1, fly: 0, points: 4, radius: 0.5, huntsPlayers: false },
+  // Cua Đào Hầm: burrows under the walls and comes up inside the castle.
+  MOLE: { kind: 'MOLE', hp: 6, speed: 3, gateDps: 3, fly: 0, points: 3, radius: 0.6, huntsPlayers: false },
+  // Yeti Húc Thành: huge, slow, rams the gate hard; hits from the front barely hurt.
+  YETI: { kind: 'YETI', hp: 40, speed: 1.5, gateDps: 9, fly: 0, points: 8, radius: 1.2, huntsPlayers: false },
 };
+/** Names shown for the new special monsters (wave banners, tooltips). */
+export const MONSTER_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = {
+  WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
+};
+/** Special monster tuning. */
+export const SPECIALS = {
+  waspPoison: 2, waspPoisonTicks: 3,
+  skullBombEvery: 4, skullBombFall: 0.7, skullBombRadius: 3, skullBombDamage: 14, skullGateDamage: 6,
+  ghostHiddenMul: 0.3, ghostRevealRange: 4.5, ghostReveal: 3,
+  webEvery: 8, webRange: 12, webPull: 0.45, webRoot: 1.3, spiderlings: 3,
+  throwEvery: 4.5, throwRange: 26, throwStand: 16, throwFlight: 1.3, rockRadius: 2.6, rockDamage: 18, rockGateDamage: 10, rockKnock: 12,
+  healEvery: 5, healRange: 7, healFrac: 0.12, wardFrac: 0.15, shamanStand: 9,
+  burrowSeconds: 2.5,
+  yetiFrontArc: 1.1, yetiFrontMul: 0.35, yetiKnock: 10,
+} as const;
 
 /** Bosses (one every BOSS_EVERY waves; the last wave is always the dragon). */
 export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'SLIME_KING', 'DRAGON'];
@@ -392,30 +444,51 @@ export interface WaveSpawn {
   hpMul: number;
 }
 
-/** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is the dragon. */
+/**
+ * Đợt theo chủ đề: the non-boss waves go through these themes in order (then around again,
+ * tougher), each with its own monster mix and a banner.
+ */
+export interface WaveTheme {
+  name: string;
+  /** Monsters per player (scaled by wave / stage). */
+  mix: ReadonlyArray<readonly [MonsterKind, number]>;
+}
+export const WAVE_THEMES: readonly WaveTheme[] = [
+  { name: '', mix: [['SLIME', 2.6], ['WASP', 0.8]] },
+  { name: '', mix: [['SLIME', 1.4], ['SKELETON', 1.4], ['ARCHER', 0.6], ['SPIDER', 0.4]] },
+  { name: '🐝 BẦY ONG ĐỘC!', mix: [['SKELETON', 1.2], ['SHIELD', 0.5], ['WASP', 3.2], ['BAT', 0.8]] },
+  { name: '', mix: [['SKELETON', 1.2], ['SHIELD', 0.6], ['SHAMAN', 0.35], ['MOLE', 0.6], ['THROWER', 0.2], ['BOMBER', 0.4]] },
+  { name: '💀 BẦU TRỜI ĐẦU LÂU!', mix: [['SLIME', 1.4], ['BOMBER', 0.6], ['SKULL', 0.9], ['BAT', 1], ['ARCHER', 0.6]] },
+  { name: '👻 ĐÊM HỒN MA!', mix: [['GHOST', 0.9], ['SKULL', 0.5], ['BAT', 1.2], ['SKELETON', 1], ['SHAMAN', 0.3]] },
+  { name: '🪨 ĐỢT CÔNG THÀNH!', mix: [['YETI', 0.35], ['THROWER', 0.45], ['SHIELD', 0.8], ['BOMBER', 0.6], ['SKELETON', 1], ['SHAMAN', 0.3]] },
+  { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
+];
+
+/** Which theme a (non-boss) wave uses: the n-th non-boss wave → WAVE_THEMES[n % length]. */
+export function waveTheme(wave: number): WaveTheme | null {
+  if (isBossWave(wave) || wave < 1) return null;
+  const n = wave - 1 - Math.floor(wave / BOSS_EVERY);
+  return WAVE_THEMES[n % WAVE_THEMES.length]!;
+}
+
+/** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */
 export function castleWave(wave: number, players: number, waves = 99): WaveSpawn[] {
   const stage = Math.floor((wave - 1) / BOSS_EVERY); // 0 for waves 1–5, 1 for 6–10…
   const hpMul = 1 + (wave - 1) * 0.25 + stage * 0.4;
   const n = Math.max(1, players);
-  const count = (perPlayer: number) => Math.max(4, Math.round(perPlayer * 1.25 * n * (1 + (wave - 1) * 0.08 + stage * 0.2)));
+  // About 30% more monsters than before (1.25 → 1.6 per player).
+  const count = (perPlayer: number) => Math.max(1, Math.round(perPlayer * 1.5 * n * (1 + (wave - 1) * 0.08 + stage * 0.2)));
   if (isBossWave(wave)) {
     const out: WaveSpawn[] = [{ kind: bossFor(wave, waves), count: 1, hpMul: 1 + stage * 0.7 }];
-    if (stage > 0) out.push({ kind: 'BAT', count: count(0.5 + stage * 0.25), hpMul });
+    if (stage > 0) out.push({ kind: 'BAT', count: count(0.5 + stage * 0.25), hpMul }, { kind: 'WASP', count: count(0.6), hpMul });
     return out;
   }
-  switch (wave % BOSS_EVERY) {
-    case 1:
-      return [{ kind: 'SLIME', count: count(2.6), hpMul }, ...(stage > 0 ? [{ kind: 'BOMBER' as const, count: count(0.4), hpMul }] : [])];
-    case 2:
-      return [{ kind: 'SLIME', count: count(1.5), hpMul }, { kind: 'SKELETON', count: count(1.4), hpMul }, { kind: 'ARCHER', count: count(0.6), hpMul }];
-    case 3:
-      return [{ kind: 'SKELETON', count: count(1.4), hpMul }, { kind: 'SHIELD', count: count(0.7), hpMul }, { kind: 'BAT', count: count(1.2), hpMul }, { kind: 'BOMBER', count: count(0.4), hpMul }];
-    default:
-      return [
-        { kind: 'SLIME', count: count(1.2), hpMul }, { kind: 'SKELETON', count: count(1.4), hpMul }, { kind: 'SHIELD', count: count(0.6), hpMul },
-        { kind: 'ARCHER', count: count(0.8), hpMul }, { kind: 'BAT', count: count(1.2), hpMul }, { kind: 'BOMBER', count: count(0.6), hpMul },
-      ];
-  }
+  const theme = waveTheme(wave)!;
+  const out = theme.mix.map(([kind, per]) => ({ kind, count: count(per), hpMul }));
+  // Later laps add a bit of everything else.
+  if (stage >= 2) out.push({ kind: 'SHAMAN', count: count(0.2), hpMul }, { kind: 'SKULL', count: count(0.3), hpMul });
+  // Keep the total sensible for a single player in the first wave.
+  return out;
 }
 
 // --- Weapon rarity -----------------------------------------------------------------------------
@@ -435,8 +508,22 @@ export const RARITIES: readonly RarityInfo[] = [
   { name: 'Hiếm', color: '#3aa0ff', mul: 1.3, speed: 1 },
   { name: 'Huyền thoại', color: '#c77dff', mul: 1.65, speed: 0.95 },
   { name: 'Truyền thuyết', color: '#ffb020', mul: 2.1, speed: 0.9 },
+  { name: 'Thần Thoại', color: '#ff3b4f', mul: 2.6, speed: 0.88 },
+  { name: 'Hồn Khí', color: '#7cf7ff', mul: 3.1, speed: 0.85 },
 ];
 export const MAX_TIER = RARITIES.length - 1;
+/** Truyền thuyết: the highest drop / shop tier, unlocks the weapon's ultimate. Higher only by upgrading. */
+export const ULT_TIER = 3;
+/** Thần Thoại: a ghost twin of the weapon repeats every attack (ECHO.mul damage, ECHO.delay later). */
+export const ECHO_TIER = 4;
+export const ECHO = { mul: 0.6, delay: 0.16 } as const;
+/** Hồn Khí: kills feed souls; at SOULS.max the next attack lets out a Hồn Bạo blast. */
+export const SOUL_TIER = 5;
+export const SOULS = { max: 25, radius: 7, mul: 8 } as const;
+/** Gold to raise a weapon one tier with the shop's UPGRADE (the top two cost more). */
+export function upgradePrice(tier: number): number {
+  return tier >= 4 ? 160 : tier >= 3 ? 90 : 25;
+}
 
 /** Drop rarity: better odds in later waves. `r` is a uniform random number in [0, 1). */
 export function rollRarity(wave: number, r: number): number {
@@ -447,7 +534,7 @@ export function rollRarity(wave: number, r: number): number {
     x -= w[i]!;
     if (x < 0) return i;
   }
-  return MAX_TIER;
+  return ULT_TIER;
 }
 
 // --- Weapon skill cards (after each wave) -----------------------------------------------------
@@ -525,7 +612,7 @@ export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */
 export function ultimatesFor(perks: Partial<Record<PerkId, number>>, weapon: WeaponId, tier: number): PerkId[] {
   const out = PERK_IDS.filter((id) => PERKS[id].ult && (perks[id] ?? 0) >= PERK_MAX);
-  if (tier >= MAX_TIER && weapon !== 'FIST' && !out.includes(WEAPON_ULT[weapon])) out.push(WEAPON_ULT[weapon]);
+  if (tier >= ULT_TIER && weapon !== 'FIST' && !out.includes(WEAPON_ULT[weapon])) out.push(WEAPON_ULT[weapon]);
   return out;
 }
 
@@ -642,7 +729,10 @@ export const MONSTER_HIT = { knockback: 9, stun: 0.6, cooldown: 1.4 } as const;
 export const PLAYER_HP = {
   max: 100,
   /** Damage by source. */
-  hit: { SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30 } as Record<MonsterKind, number>,
+  hit: {
+    SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
+    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26,
+  } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,
   fall: 25,

@@ -72,6 +72,8 @@ export const PlayerState = schema(
     mounts: t.string(),
     mount: t.string(),
     mountHp: t.uint16(),
+    /** Hồn Khí: souls gathered by the held weapon (Hồn Bạo at SOULS.max). */
+    souls: t.uint8(),
     /** Chiêu thú: the mount's skill is ready at (game time). */
     mountReady: t.float32(),
     /** Thủ Thành: element level 1–5 (the "Nâng Nguyên Tố" card). */

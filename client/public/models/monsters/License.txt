@@ -1,3 +1,8 @@
 LowPoly Animated Monsters by Quaternius (https://quaternius.itch.io/lowpoly-animated-monsters)
 License: CC0 1.0 Universal (public domain) — free for personal and commercial use, no attribution required.
 Thank you Quaternius!
+
+cute/ (Bee, Ghost, Cyclops, Demon, Skull, Yeti, Crab) — "Cute Animated Monsters" by Quaternius, CC0 1.0.
+https://opengameart.org/content/textured-cute-monster-pack
+Spider.glb — "Alien Bug Animated" (alien spider bug), CC0 1.0.
+https://opengameart.org/content/alien-bug-animated

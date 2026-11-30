@@ -8,7 +8,7 @@ type V3 = THREE.Vector3Like;
 /** Per-kind "blood" colour for hit debris. */
 const DEBRIS: Record<string, number> = {
   SLIME: 0x6fe05a, SLIME_KING: 0x6fe05a, SKELETON: 0xf2ead8, ARCHER: 0xf2ead8, SHIELD: 0xb8bcc8,
-  BAT: 0x9a5ad6, COLOSSUS: 0x8a7a6a, BOMBER: 0xff9a3f, DRAGON: 0xff6a2f, MINOTAUR: 0xc0392b,
+  BAT: 0x9a5ad6, COLOSSUS: 0x8a7a6a, BOMBER: 0xff9a3f, DRAGON: 0xff6a2f, MINOTAUR: 0xc0392b, WASP: 0xffd23f, SKULL: 0xd8d0b0, GHOST: 0xbfe0ff, SPIDER: 0x5a3a6a, SPIDERLING: 0x7a4ad6, THROWER: 0x8a6a48, SHAMAN: 0xb03a3a, MOLE: 0xc0503a, YETI: 0x3a8aa0,
 };
 
 const _x = new THREE.Vector3();
@@ -71,7 +71,7 @@ export class WeaponFx {
   melee(owner: string, weapon: string, tier: number, x: number, y: number, z: number, x2: number, z2: number, local: boolean): void {
     const yaw = Math.atan2(x2 - x, z2 - z);
     const reach = Math.max(1.4, Math.hypot(x2 - x, z2 - z));
-    const rarity = new THREE.Color(RARITIES[Math.max(0, Math.min(3, tier))]!.color);
+    const rarity = new THREE.Color(RARITIES[Math.max(0, Math.min(RARITIES.length - 1, tier))]!.color);
     const legend = tier >= 3;
     const n = this.count(owner, 1.1);
     const at = { x, y: y + 0.9, z };
@@ -268,7 +268,7 @@ export class WeaponFx {
         return;
       }
       default: {
-        const color = tier >= 3 ? 0xffd23f : 0xffe680;
+        const color = tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff5a6a : tier >= 3 ? 0xffd23f : 0xffe680;
         this.muzzle(from, dir, 0xffd23f, 1);
         this.shell(from, dir);
         this.tracer(from, to, color, 80, 3.2, 0.2, () => this.bulletHit(to, color, groundHit, 1));

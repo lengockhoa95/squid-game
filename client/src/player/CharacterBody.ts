@@ -21,6 +21,8 @@ export interface CharacterBody {
   /** Hold a weapon model in the right hand ('' = empty hands). */
   /** Weapon in hand ('' = none); `tier` 0–3 makes it glow in its rarity colour. */
   setWeapon(model: string, tier?: number): void;
+  /** Hồn Khí: souls gathered by the weapon in hand (it grows and glows). */
+  setSouls?(n: number): void;
   /** Play an attack (swing or shot). */
   attack(ranged: boolean): void;
   setElement(element: string): void;

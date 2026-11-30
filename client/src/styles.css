@@ -1059,3 +1059,13 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-auto-toggle kbd { font-size: 10px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); }
 .shop-mounts .shop-mount { border: 1px solid #7bffb0; background: rgba(123, 255, 176, 0.12); color: #fff; }
 .shop-mounts .shop-mount:disabled { opacity: 0.5; }
+/* Khảm Ngọc, Hồn Khí. */
+.bag-gem { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; box-shadow: 0 0 6px currentColor; vertical-align: middle; }
+.shop-gems button { border-color: var(--gem); }
+.shop-gems button strong { color: var(--gem); }
+.shop-gems button.is-set { box-shadow: 0 0 10px var(--gem); }
+.soul-gauge { position: relative; width: 100%; min-width: 160px; height: 18px; margin-top: 4px; border-radius: 9px; background: rgba(10, 20, 30, 0.8); border: 1px solid #7cf7ff; overflow: hidden; }
+.soul-gauge span { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #2a8aa0, #7cf7ff); }
+.soul-gauge b { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; color: #fff; text-shadow: 0 1px 2px #000; }
+.soul-gauge.is-full { box-shadow: 0 0 14px #7cf7ff; animation: soul-pulse 0.8s ease-in-out infinite alternate; }
+@keyframes soul-pulse { from { box-shadow: 0 0 6px #7cf7ff; } to { box-shadow: 0 0 18px #7cf7ff; } }

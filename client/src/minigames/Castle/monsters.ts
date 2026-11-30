@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
@@ -14,8 +15,9 @@ import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, createNamedBody, createWeaponMo
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/monsters/`;
 
-type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON' | 'HORSE' | 'WOLF' | 'BULL' | 'EAGLE';
-const FILES: Record<FbxKind, { file: string; height: number }> = {
+type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON' | 'HORSE' | 'WOLF' | 'BULL' | 'EAGLE'
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI';
+const FILES: Record<FbxKind, { file: string; height: number; glb?: boolean; tex?: string }> = {
   SLIME: { file: 'Slime', height: 0.9 },
   SKELETON: { file: 'Skeleton', height: 1.6 },
   BAT: { file: 'Bat', height: 0.9 },
@@ -25,7 +27,18 @@ const FILES: Record<FbxKind, { file: string; height: number }> = {
   WOLF: { file: '../mounts/Wolf', height: 1.15 },
   BULL: { file: '../mounts/Cow', height: 1.7 },
   EAGLE: { file: '../mounts/Eagle', height: 3.2 },
+  // Quái đặc biệt: Quaternius "Cute Animated Monsters" (CC0, texture next to the FBX) and an alien bug (CC0).
+  WASP: { file: 'cute/Bee', height: 0.9, tex: 'cute/Bee_Texture.png' },
+  SKULL: { file: 'cute/Skull', height: 1.1, tex: 'cute/Skull_Texture.png' },
+  GHOST: { file: 'cute/Ghost', height: 1.6, tex: 'cute/Ghost_Texture.png' },
+  THROWER: { file: 'cute/Cyclops', height: 3.2, tex: 'cute/Cyclops_Texture.png' },
+  SHAMAN: { file: 'cute/Demon', height: 1.7, tex: 'cute/Demon_Texture.png' },
+  MOLE: { file: 'cute/Crab', height: 0.9, tex: 'cute/Crab_Texture.png' },
+  YETI: { file: 'cute/Yeti', height: 3, tex: 'cute/Yeti_Texture.png' },
+  SPIDER: { file: 'Spider', height: 1, glb: true },
 };
+/** Heights of kinds that share a model at another size. */
+const SIZE: Partial<Record<string, number>> = { SPIDERLING: 0.5 };
 /** Bosses built from other models: Vua Slime = a giant golden slime with a crown. */
 const SLIME_KING_HEIGHT = 2.8;
 
@@ -39,6 +52,14 @@ const CLIPS: Record<FbxKind, Record<'move' | 'attack' | 'idle' | 'die' | 'breath
   WOLF: { move: 'Walking', attack: 'Walking', idle: 'Idle', die: 'Idle', breath: 'Idle' },
   BULL: { move: 'Run', attack: 'Jump', idle: 'Idle', die: 'Death', breath: 'Idle' },
   EAGLE: { move: 'Flying', attack: 'Flying', idle: 'Flying', die: 'Flying', breath: 'Flying' },
+  WASP: { move: 'Flying', attack: 'Bite_Front', idle: 'Flying', die: 'Death', breath: 'Flying' },
+  SKULL: { move: 'Idle', attack: 'Bite_Front', idle: 'Idle', die: 'Death', breath: 'Idle' },
+  GHOST: { move: 'Walk', attack: 'Bite_Front', idle: 'Idle', die: 'Death', breath: 'Idle' },
+  THROWER: { move: 'Walk', attack: 'Bite_Front', idle: 'Idle', die: 'Death', breath: 'Bite_InPlace' },
+  SHAMAN: { move: 'Walk', attack: 'Yes', idle: 'Idle', die: 'Death', breath: 'Dance' },
+  MOLE: { move: 'Walk', attack: 'Bite_Front', idle: 'Idle', die: 'Death', breath: 'Jump' },
+  YETI: { move: 'Walk', attack: 'Bite_Front', idle: 'Idle', die: 'Death', breath: 'Idle' },
+  SPIDER: { move: 'Run', attack: 'Attack.000', idle: 'Idle', die: 'Idle', breath: 'Attack.001' },
 };
 
 interface Loaded {
@@ -53,9 +74,31 @@ let loading: Promise<void> | null = null;
 export function loadMonsters(): Promise<void> {
   loading ??= (async () => {
     const loader = new FBXLoader();
+    const gltf = new GLTFLoader();
+    const textures = new THREE.TextureLoader();
     await Promise.allSettled(
       (Object.keys(FILES) as FbxKind[]).map(async (kind) => {
-        const object = await loader.loadAsync(`${BASE}${FILES[kind].file}.fbx`);
+        const f = FILES[kind];
+        let object: THREE.Group;
+        if (f.glb) {
+          const g = await gltf.loadAsync(`${BASE}${f.file}.glb`);
+          object = g.scene;
+          object.animations = g.animations;
+        } else object = await loader.loadAsync(`${BASE}${f.file}.fbx`);
+        if (f.tex) {
+          // The texture sits next to the FBX (not linked inside it).
+          const map = await textures.loadAsync(`${BASE}${f.tex}`);
+          map.colorSpace = THREE.SRGBColorSpace;
+          object.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            for (const mt of [mesh.material].flat() as THREE.MeshPhongMaterial[]) {
+              mt.map = map;
+              if (mt.color) mt.color.setHex(0xffffff);
+              mt.needsUpdate = true;
+            }
+          });
+        }
         const box = new THREE.Box3().setFromObject(object);
         const height = Math.max(0.01, box.max.y - box.min.y);
         object.traverse((o) => {
@@ -115,9 +158,10 @@ export class MonsterModel {
     const fbx: FbxKind =
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
-          : kind;
+          : kind === 'SPIDERLING' ? 'SPIDER'
+            : kind;
     this.kind = fbx;
-    const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : FILES[fbx].height;
+    const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : SIZE[kind] ?? FILES[fbx].height;
     const loaded = library.get(fbx);
     if (!loaded) {
       // Not loaded (yet / failed): a coloured blob so the game stays playable.
@@ -138,10 +182,15 @@ export class MonsterModel {
     if (kind === 'ARCHER') this.archer(model);
     if (kind === 'SHIELD') this.shield(height);
     if (kind === 'BOMBER') this.bomb(height);
+    if (kind === 'SHAMAN') this.staff(height);
+    if (kind === 'THROWER') this.boulder(height);
+    if (kind === 'SKULL') this.skullBomb();
+    if (kind === 'SPIDERLING') this.recolor(0x8a4ad6, 0.35);
+    if (kind === 'GHOST') this.recolor(0xdff4ff, 0.3, 0x6a9aff, 0.25);
     this.mixer = new THREE.AnimationMixer(model);
     for (const anim of ['move', 'attack', 'idle', 'die', 'breath'] as const) {
       const suffix = `_${CLIPS[fbx][anim]}`;
-      const clip = loaded.clips.find((c) => c.name.endsWith(suffix) || c.name.endsWith(`|${CLIPS[fbx][anim]}`));
+      const clip = loaded.clips.find((c) => c.name === CLIPS[fbx][anim] || c.name.endsWith(suffix) || c.name.endsWith(`|${CLIPS[fbx][anim]}`));
       if (!clip) continue;
       const action = this.mixer.clipAction(clip);
       if (anim === 'die') {
@@ -181,6 +230,16 @@ export class MonsterModel {
   /** The loaded model inside root (for measuring); null for fallbacks / Kenney bodies. */
   get model(): THREE.Object3D | null {
     return this.mixer ? (this.mixer.getRoot() as THREE.Object3D) : null;
+  }
+
+  /** See-through (Hồn Ma): opacity of its own materials. */
+  setOpacity(o: number): void {
+    for (const m of this.ownedMaterials) {
+      if (m.opacity === o) continue;
+      m.transparent = o < 1;
+      m.opacity = o;
+      m.depthWrite = o >= 0.9;
+    }
   }
 
   /** Make the current tint the new base colour (so elite / hit tints start from it), plus a glow. */
@@ -242,6 +301,49 @@ export class MonsterModel {
     const s = new THREE.Mesh(spark, fuse);
     s.position.set(0.1, height + 0.48, 0);
     this.root.add(b, s);
+  }
+
+  /** Pháp Sư Hắc Ám: a staff with a glowing violet orb. */
+  private staff(height: number): void {
+    const wood = new THREE.MeshLambertMaterial({ color: 0x4a2a1a });
+    const orb = new THREE.MeshBasicMaterial({ color: 0xc77dff });
+    this.ownedMaterials.push(wood, orb);
+    const stick = new THREE.CylinderGeometry(0.04, 0.05, height * 1.1, 6);
+    const ball = new THREE.IcosahedronGeometry(0.16, 1);
+    this.extraGeo.push(stick, ball);
+    const s = new THREE.Mesh(stick, wood);
+    s.position.set(0.62, height * 0.55, 0.1);
+    const b = new THREE.Mesh(ball, orb);
+    b.position.set(0.62, height * 1.12, 0.1);
+    this.root.add(s, b);
+  }
+
+  /** Khổng Lồ Một Mắt: a boulder held over its head. */
+  private boulder(height: number): void {
+    const rock = new THREE.MeshLambertMaterial({ color: 0x8a7a68, flatShading: true });
+    this.ownedMaterials.push(rock);
+    const g = new THREE.DodecahedronGeometry(0.6, 0);
+    this.extraGeo.push(g);
+    const r = new THREE.Mesh(g, rock);
+    r.position.set(0, height + 0.35, 0);
+    r.name = 'boulder';
+    this.root.add(r);
+  }
+
+  /** Đầu Lâu Bom: a lit bomb hanging under the skull. */
+  private skullBomb(): void {
+    const black = new THREE.MeshLambertMaterial({ color: 0x222228 });
+    const fuse = new THREE.MeshBasicMaterial({ color: 0xffb040 });
+    this.ownedMaterials.push(black, fuse);
+    const ball = new THREE.SphereGeometry(0.22, 10, 8);
+    const spark = new THREE.SphereGeometry(0.06, 6, 4);
+    this.extraGeo.push(ball, spark);
+    const b = new THREE.Mesh(ball, black);
+    b.position.y = -0.2;
+    const s = new THREE.Mesh(spark, fuse);
+    s.position.set(0.12, 0.02, 0);
+    b.add(s);
+    this.root.add(b);
   }
 
   /** Golden tint + a crown for the slime king. */

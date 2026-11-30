@@ -27,7 +27,8 @@ const MAX_STEPS_PER_FRAME = 6;
 /** Other players are drawn this far in the past so there are always two snapshots to blend. */
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
-const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9 };
+const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
+  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
@@ -293,7 +294,7 @@ class MatchScene implements GameScene {
     let best: { yaw: number; pitch: number } | null = null;
     let bestD = Infinity;
     state.castle.monsters.forEach((m) => {
-      if (m.state === 'DIE') return;
+      if (m.state === 'DIE' || m.state === 'BURROW') return;
       const dx = m.x - pos.x;
       const dz = m.z - pos.z;
       const flat = Math.hypot(dx, dz);
@@ -629,6 +630,7 @@ class MatchScene implements GameScene {
       const sc = actor.model.group.scale;
       if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
+      actor.model.setSouls?.(p.souls ?? 0);
       if (p.id === this.net.localId) this.syncLocal(p, actor, now);
       else actor.interp.push(now, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz), p.grounded);
     });

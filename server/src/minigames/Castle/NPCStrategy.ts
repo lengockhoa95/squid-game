@@ -80,7 +80,7 @@ export class CastleStrategy implements NpcStrategy {
         return;
       }
     }
-    const targets = view.monsters.filter((m) => m.y < 1.5 + s.y || weapon.ranged);
+    const targets = view.monsters.filter((m) => m.state !== 'BURROW' && (m.y < 1.5 + s.y || weapon.ranged));
     if (targets.length === 0) {
       // Guard (inside) the gate this wave comes from.
       const main = Number(view.sides.split(',')[bot.state.slot % 2] ?? view.sides.split(',')[0] ?? bot.state.slot % 4);
@@ -122,7 +122,7 @@ export class CastleStrategy implements NpcStrategy {
 /** Monsters close to the castle (bombers above all) first, then the ones close to us. */
 function urgency(m: { z: number; x: number; kind: string }, s: { x: number; z: number }): number {
   const toCastle = isBoss(m.kind) || m.kind === 'BAT' ? 30 : Math.max(Math.abs(m.x), Math.abs(m.z));
-  return -toCastle - Math.hypot(m.x - s.x, m.z - s.z) * 0.6 + (m.kind === 'BOMBER' ? 8 : 0);
+  return -toCastle - Math.hypot(m.x - s.x, m.z - s.z) * 0.6 + (m.kind === 'BOMBER' ? 8 : m.kind === 'SHAMAN' ? 10 : m.kind === 'THROWER' ? 6 : 0);
 }
 
 /** Inside the walls? */

@@ -143,6 +143,14 @@ class KenneyBody implements CharacterBody {
   private weaponGlow: THREE.Sprite | null = null;
   private weaponTop = 0.3;
   private trail: SwingTrail | null = null;
+  /** Thần Thoại: the weapon's red ghost twin floating at the shoulder. */
+  private twin: THREE.Object3D | null = null;
+  private twinMat: THREE.Material | null = null;
+  private twinT = 0;
+  /** Hồn Khí: souls gathered (bigger weapon, orbiting soul lights). */
+  private souls = 0;
+  private soulSprites: THREE.Sprite[] = [];
+  private weaponScale = 1;
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
   /** Right arm held forward (first frame of the "holding-right" clip): used while carrying a weapon. */
@@ -197,6 +205,18 @@ class KenneyBody implements CharacterBody {
     if (this.weapon && this.attackT < 0 && (this.pose === 'normal' || this.pose === 'ride')) this.armR.quaternion.copy(this.armHold);
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
+    if (this.twin) {
+      // Hovers by the shoulder; swings when you attack.
+      this.twinT += dt;
+      const swing = this.attackT >= 0 ? Math.sin(Math.min(1, this.attackT / ATTACK_SECONDS) * Math.PI) * 1.6 : 0;
+      this.twin.position.set(-0.62, 1.25 + Math.sin(this.twinT * 2.4) * 0.08, -0.15);
+      this.twin.rotation.set(-0.35 - swing, 0, 0.25 + Math.sin(this.twinT * 1.7) * 0.1);
+    }
+    this.soulSprites.forEach((sp, i) => {
+      const a = this.twinT * 3 + (i / this.soulSprites.length) * Math.PI * 2;
+      sp.position.set(Math.cos(a) * 0.35, this.weaponTop * (0.5 + 0.3 * Math.sin(a * 1.3)), Math.sin(a) * 0.35);
+    });
+    if (!this.twin && this.soulSprites.length > 0) this.twinT += dt;
     if (this.trail && this.weapon) {
       // The trail lives in world space (added to the scene root on first use).
       if (!this.trail.mesh.parent) {
@@ -238,6 +258,7 @@ class KenneyBody implements CharacterBody {
     this.weaponGlow = null;
     this.trail?.dispose();
     this.trail = null;
+    this.clearMythic();
     this.weapon = model ? createWeaponModel(model) : null;
     // Not loaded yet: keep trying on the next state update.
     this.weaponName = model && !this.weapon ? '' : key;
@@ -250,6 +271,9 @@ class KenneyBody implements CharacterBody {
     // Oriented against the held-forward arm so the weapon points where the character faces.
     const q = this.armHold.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, g.rotY ?? 0, 0)));
     this.weapon.scale.setScalar(g.scale);
+    this.weaponScale = g.scale;
+    if (tier >= 4) this.addTwin(model, g.scale);
+    if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
     // shoulder. Move the grip point (model-space y) onto the fist.
@@ -261,7 +285,7 @@ class KenneyBody implements CharacterBody {
   private glowWeapon(weapon: THREE.Object3D, tier: number): void {
     if (tier <= 0) return;
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
-    const strength = [0, 0.3, 0.5, 0.85][tier] ?? 0.85;
+    const strength = [0, 0.3, 0.5, 0.85, 1, 1.1][tier] ?? 1.1;
     weapon.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -278,7 +302,54 @@ class KenneyBody implements CharacterBody {
     halo.position.y = this.weaponTop * 0.6;
     weapon.add(halo);
     this.weaponGlow = halo;
-    if (tier >= 3) this.trail = new SwingTrail(0xffd23f);
+    if (tier >= 3) this.trail = new SwingTrail(tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff3b4f : 0xffd23f);
+  }
+
+  /** Thần Thoại: a see-through red copy of the weapon at the shoulder. */
+  private addTwin(model: string, scale: number): void {
+    const twin = createWeaponModel(model);
+    if (!twin) return;
+    this.twinMat = new THREE.MeshBasicMaterial({ color: 0xff3b4f, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+    twin.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.material = this.twinMat!;
+    });
+    twin.scale.setScalar(scale * 1.1);
+    this.group.add(twin);
+    this.twin = twin;
+  }
+
+  /** Hồn Khí: the weapon grows with its souls; soul lights circle it. */
+  setSouls(n: number, force = false): void {
+    if (n === this.souls && !force) return;
+    this.souls = n;
+    if (!this.weapon || !this.weaponName.endsWith('|5')) return;
+    const k = Math.min(1, n / 25);
+    this.weapon.scale.setScalar(this.weaponScale * (1 + 0.35 * k));
+    const want = Math.ceil(k * 6);
+    while (this.soulSprites.length < want) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: 0x7cf7ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.scale.setScalar(0.22);
+      this.weapon.add(sp);
+      this.soulSprites.push(sp);
+    }
+    while (this.soulSprites.length > want) {
+      const sp = this.soulSprites.pop()!;
+      sp.removeFromParent();
+      sp.material.dispose();
+    }
+  }
+
+  private clearMythic(): void {
+    this.twin?.removeFromParent();
+    this.twin = null;
+    this.twinMat?.dispose();
+    this.twinMat = null;
+    for (const sp of this.soulSprites) {
+      sp.removeFromParent();
+      sp.material.dispose();
+    }
+    this.soulSprites = [];
   }
 
   attack(ranged: boolean): void {
@@ -302,6 +373,7 @@ class KenneyBody implements CharacterBody {
   }
 
   dispose(): void {
+    this.clearMythic();
     if (this.disposed) return;
     this.disposed = true;
     this.look?.dispose();

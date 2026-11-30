@@ -22,7 +22,9 @@ const NON_CAST = new Set(['RESCUE', 'BUMP', 'SLASH', 'SHOT', 'BREATH', 'GATE_HIT
   // Bosses (Cự Nhân, Hỏa Long) and Thức Tỉnh class skills — not element casts.
   'MARK', 'NAPE', 'COLOSSUS_FALL', 'POP', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'VOLT_ORB', 'BLOOD_BURST', 'HOLY', 'SHATTER', 'SHOCK', 'METEOR', 'SHADOW', 'ICE_ORB', 'FIRE_ORB', 'DOOMSHOT', 'ANVIL', 'AWAKEN', 'BLINK',
   // Shop items and mount skills.
-  'BALLISTA', 'HOWL', 'SPIRIT_WOLF', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE']);
+  'BALLISTA', 'HOWL', 'SPIRIT_WOLF', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE',
+  // Special monsters, mythic weapons.
+  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'COCOON', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST']);
 export function simulateMatch(
   seed: number,
   difficulties: readonly Difficulty[],
