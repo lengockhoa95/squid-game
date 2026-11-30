@@ -25,14 +25,14 @@ export const CASTLE = {
 
 export type WeaponId =
   | 'FIST' | 'SWORD' | 'BOW' | 'GUN' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
-  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET';
+  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN';
 
 /**
  * Special behaviour: SMASH = ground slam (area, knock-up, breaks shields), ARMOR = sniper round
  * (ignores shields/armour, pierces two), SPREAD = shotgun pellets in a cone, ORB = hand-cannon
  * shell that explodes where it lands. Models: Kenney Survival / Mini Dungeon / Blaster kits (CC0).
  */
-export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB';
+export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN';
 
 export interface WeaponInfo {
   id: WeaponId;
@@ -63,15 +63,21 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   LASER: { id: 'LASER', name: 'Súng Laser', model: '../weapons/blaster/blaster-f', damage: 3.6, range: 30, arc: 0, ranged: true, cooldown: 0.55, special: 'BEAM' },
   // Găng Nguyên Tố: orbs of your element (more, bigger, wider blasts each tier; a special per element from Truyền thuyết).
   GAUNTLET: { id: 'GAUNTLET', name: 'Găng Nguyên Tố', model: 'proc:gauntlet', damage: 3.4, range: 22, arc: 0, ranged: true, cooldown: 0.7, special: 'ELEMORB' },
+  // Phi Kiếm: swords fanned behind the back fly out one by one (3 + tier of them); Kiếm Trận from Truyền thuyết.
+  FLYSWORD: { id: 'FLYSWORD', name: 'Phi Kiếm', model: 'proc:flysword', damage: 2.6, range: 18, arc: 0, ranged: true, cooldown: 0.32, special: 'FLYSWORD' },
+  // Phiên Thiên Ấn: a stone seal grows huge and drops from the sky where you aim.
+  SEAL: { id: 'SEAL', name: 'Phiên Thiên Ấn', model: 'proc:seal', damage: 9, range: 20, arc: 0, ranged: true, cooldown: 1.6, special: 'SEAL' },
+  // Phi Tiêu Phân Ảnh: a star that splits into a fan mid-flight (twice from Truyền thuyết).
+  SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.9, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
 export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   FIST: 0, SWORD: 15, BOW: 22, GUN: 25, AXE: 25, SHOTGUN: 30,
-  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70,
+  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70, SHURIKEN: 60, SEAL: 90, FLYSWORD: 120,
 };
 /** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
-export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET'];
+export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'FLYSWORD'];
 export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
   return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(TIER_PRICE.length - 1, tier))] ?? 1));
@@ -276,9 +282,15 @@ export function isGemId(v: unknown): v is GemId {
 /** Weapon specials tuning. */
 export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadius: 2.6, boltPierce: 2, flameBurn: 1.5 } as const;
 
-export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET'];
+export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET', 'FLYSWORD', 'SEAL', 'SHURIKEN'];
 /** Găng Nguyên Tố: orbs = 1 + tier; each orb's share of the damage; blast radius by tier. */
 export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerTier: 0.3 } as const;
+/** Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks. */
+export const FLYSWORD_FX = { base: 3, max: 8, pierce: 2, rainEvery: 8, rainSwords: 12, rainRadius: 3.5, rainMul: 0.9 } as const;
+/** Phiên Thiên Ấn: falls after `fall` s; blast radius base + per tier; stun. */
+export const SEAL_FX = { fall: 0.55, radius: 2.2, radiusPerTier: 0.5, stun: 1 } as const;
+/** Phi Tiêu Phân Ảnh: splits after `splitAt` m into 2 + tier stars (spread), again from Truyền thuyết. */
+export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
 
 export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
@@ -698,7 +710,7 @@ export function formatPerks(p: Partial<Record<PerkId, number>>): string {
 /** Each weapon's own ultimate when it is Truyền thuyết. */
 export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
   FIST: 'POWER', SWORD: 'POWER', BOW: 'REACH', GUN: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
-  AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT',
+  AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT', FLYSWORD: 'HASTE', SEAL: 'POWER', SHURIKEN: 'CRIT',
 };
 
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */

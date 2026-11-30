@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, FLYSWORD_FX, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -165,6 +165,10 @@ export class Castle implements ServerMinigame {
   /** Thần Thoại echo attacks waiting to fire; true while one replays. */
   private readonly echoes: Array<{ id: string; at: number; yaw: number; pitch: number }> = [];
   private echoing = false;
+  /** Phi Kiếm: next sword of the fan / swords thrown; Phiên Thiên Ấn seals falling. */
+  private readonly swordIndex = new Map<string, number>();
+  private readonly swordCount = new Map<string, number>();
+  private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
   private undeadWave = false;
@@ -552,6 +556,10 @@ export class Castle implements ServerMinigame {
     }
     if (special === 'ELEMORB') {
       this.elementOrbs(p, w, roll, yaw, pitch, t);
+      return;
+    }
+    if (special === 'FLYSWORD' || special === 'SEAL' || special === 'SHURIKEN') {
+      this.mysticWeapon(p, special, w, roll, yaw, pitch, t);
       return;
     }
     if (special === 'SPREAD' || special === 'ORB' || special === 'SMASH') {
@@ -1332,6 +1340,130 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** First monster along a ray (up to the first wall or `range`), or null; `skip` monsters are ignored. */
+  private rayHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, range: number, skip?: ReadonlySet<MonsterBrain>): { b: MonsterBrain | null; along: number } {
+    let along = this.wallT(ox, oy, oz, dx, dy, dz, range);
+    let best: MonsterBrain | null = null;
+    for (const b of this.alive()) {
+      if (skip?.has(b)) continue;
+      const vx = b.m.x - ox;
+      const vy = this.aimY(b, ox, oy, oz, dx, dy, dz) - oy;
+      const vz = b.m.z - oz;
+      const t2 = vx * dx + vy * dy + vz * dz;
+      if (t2 < 0 || t2 > along) continue;
+      if (Math.hypot(vx - dx * t2, vy - dy * t2, vz - dz * t2) > this.radius(b) + 0.45) continue;
+      along = t2;
+      best = b;
+    }
+    return { b: best, along };
+  }
+
+  /** Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu Phân Ảnh. */
+  private mysticWeapon(p: GamePlayer, special: 'FLYSWORD' | 'SEAL' | 'SHURIKEN', w: { damage: number; range: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
+    const s = p.sim.state;
+    const eyeY = s.y + 1;
+    const tier = p.state.weaponTier;
+    const cp = Math.cos(pitch);
+    const dx = Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = Math.cos(yaw) * cp;
+    if (special === 'FLYSWORD') {
+      // The next sword of the fan flies out, piercing a couple of monsters, and comes back.
+      const swords = Math.min(FLYSWORD_FX.max, FLYSWORD_FX.base + tier);
+      const n = (this.swordIndex.get(p.id) ?? 0) % swords;
+      this.swordIndex.set(p.id, n + 1);
+      const hit = new Set<MonsterBrain>();
+      let reach = 0;
+      for (let k = 0; k < FLYSWORD_FX.pierce; k++) {
+        const h = this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range, hit);
+        reach = h.along;
+        if (!h.b) break;
+        hit.add(h.b);
+      }
+      if (hit.size === 0 && dy < -1e-3) reach = Math.min(reach, -eyeY / dy);
+      this.ctx.flash?.('FLYSWORD', p.id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, n, eyeY + dy * reach);
+      let first = true;
+      for (const b of hit) {
+        const r = roll();
+        this.damage(b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: first });
+        first = false;
+      }
+      // Kiếm Trận: every few swords, a ring of swords rains down where you aim.
+      const count = (this.swordCount.get(p.id) ?? 0) + 1;
+      this.swordCount.set(p.id, count);
+      if (tier >= ULT_TIER && count % FLYSWORD_FX.rainEvery === 0) {
+        const cx = s.x + dx * Math.max(4, reach);
+        const cz = s.z + dz * Math.max(4, reach);
+        this.ctx.flash?.('SWORD_RAIN', p.id, cx, cz, cx, cz, 0, FLYSWORD_FX.rainRadius);
+        for (const b of this.alive()) {
+          if (Math.hypot(b.m.x - cx, b.m.z - cz) > FLYSWORD_FX.rainRadius + this.radius(b)) continue;
+          const r = roll();
+          this.damage(b, r.dmg * FLYSWORD_FX.rainMul * 3, p, t, { crit: r.crit, magic: true });
+        }
+      }
+      return;
+    }
+    if (special === 'SEAL') {
+      // The seal lands where the aim meets a monster, a wall or the ground.
+      const h = this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range);
+      let along = h.along;
+      if (!h.b && dy < -1e-3) along = Math.min(along, -eyeY / dy);
+      const tx = s.x + dx * along;
+      const tz = s.z + dz * along;
+      const ty = h.b ? h.b.m.y : Math.max(0, eyeY + dy * along - 0.2);
+      const radius = SEAL_FX.radius + SEAL_FX.radiusPerTier * tier;
+      this.ctx.flash?.('SEAL', p.id, s.x, s.z, tx, tz, ty, radius);
+      const r = roll();
+      this.seals.push({ p, x: tx, y: ty, z: tz, radius, dmg: r.dmg, crit: r.crit, at: t + SEAL_FX.fall });
+      return;
+    }
+    // Phi Tiêu Phân Ảnh: fly, split into a fan (twice from Truyền thuyết).
+    const fans = tier >= ULT_TIER ? 2 : 1;
+    const split = 2 + tier;
+    let starts: Array<{ x: number; y: number; z: number; yaw: number }> = [{ x: s.x, y: eyeY, z: s.z, yaw }];
+    let left = w.range;
+    for (let level = 0; level <= fans && starts.length > 0; level++) {
+      const seg = level < fans ? SHURIKEN_FX.splitAt : left;
+      const next: typeof starts = [];
+      for (const st of starts) {
+        const sx = Math.sin(st.yaw) * cp;
+        const sz = Math.cos(st.yaw) * cp;
+        const h = this.rayHit(st.x, st.y, st.z, sx, dy, sz, seg);
+        const ex = st.x + sx * h.along;
+        const ey = st.y + dy * h.along;
+        const ez = st.z + sz * h.along;
+        this.ctx.flash?.(level === 0 ? 'SHURI' : 'SHURI2', p.id, st.x, st.z, ex, ez, st.y, ey);
+        if (h.b) {
+          const r = roll();
+          this.damage(h.b, r.dmg * (level === 0 ? 1 : SHURIKEN_FX.mul), p, t, { crit: r.crit, fromX: st.x, fromZ: st.z, weapon: level === 0 });
+          continue;
+        }
+        if (h.along < seg - 0.05 || level >= fans) continue; // hit a wall / out of range
+        const k = level === 0 ? split : 2;
+        for (let i = 0; i < k; i++) next.push({ x: ex, y: ey, z: ez, yaw: st.yaw + (i - (k - 1) / 2) * (SHURIKEN_FX.spread / Math.max(1, k - 1)) * 2 });
+      }
+      starts = next;
+      left -= seg;
+    }
+  }
+
+  /** Phiên Thiên Ấn landing. */
+  private updateSeals(t: number): void {
+    for (let i = this.seals.length - 1; i >= 0; i--) {
+      const sl = this.seals[i]!;
+      if (t < sl.at) continue;
+      this.seals.splice(i, 1);
+      this.ctx.flash?.('QUAKE', sl.p.id, sl.x, sl.z);
+      let first = true;
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - sl.x, b.m.z - sl.z) > sl.radius + this.radius(b) || Math.abs(b.m.y - sl.y) > 3) continue;
+        this.damage(b, sl.dmg, sl.p, t, { crit: sl.crit, weapon: first, pierceArmor: true });
+        first = false;
+        b.stunUntil = Math.max(b.stunUntil, t + SEAL_FX.stun * (isBoss(b.m.kind) ? 0.3 : 1));
+      }
+    }
+  }
+
   /** Móc câu: the first ledge along the aim; the player is reeled up onto its top. */
   handleHook(id: string, t: number, aimYaw: number, aimPitch: number): void {
     const p = this.player(id);
@@ -1462,6 +1594,7 @@ export class Castle implements ServerMinigame {
     this.updateClings(t);
     this.updateTurrets(t);
     this.updateEchoes(t);
+    this.updateSeals(t);
     this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);
     this.updateFireballs(t, standing);

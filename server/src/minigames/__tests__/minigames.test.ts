@@ -1283,6 +1283,58 @@ describe('Castle (Thủ Thành)', () => {
     void before;
   });
 
+  it('Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu Phân Ảnh hit; swords cycle the fan, the seal lands later, the star splits', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { SEAL_FX } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    const kinds: Array<[string, number]> = [];
+    (ctx as { flash?: (kind: string, o: string, x: number, z: number, x2?: number, z2?: number, y1?: number) => null }).flash = (kind, _o, _x, _z, _x2, _z2, y1) => {
+      kinds.push([kind, y1 ?? 0]);
+      return null;
+    };
+    let t = run(game, players, 0, 0.1);
+    const use = (w: string, tier: number) => {
+      p.state.weapon = w;
+      p.state.weaponTier = tier;
+      p.state.bag = `${w}:${tier}`;
+    };
+    // Phi Kiếm: each attack throws the next sword (index 0, 1, 2…).
+    use('FLYSWORD', 0);
+    const a = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 30 });
+    const h0 = a.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    t = run(game, players, t, 0.5);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(a.m.hp).toBeLessThan(h0);
+    expect(kinds.filter(([k]) => k === 'FLYSWORD').map(([, i]) => i)).toEqual([0, 1]);
+    // Phiên Thiên Ấn: nothing until it lands.
+    use('SEAL', 0);
+    t = run(game, players, t, 1);
+    a.m.x = 30;
+    a.m.z = 30;
+    (a as unknown as { stunUntil: number }).stunUntil = t + 99; // hold still under the seal
+    const h1 = a.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(a.m.hp).toBe(h1);
+    t = run(game, players, t, SEAL_FX.fall + 0.1);
+    expect(a.m.hp).toBeLessThan(h1);
+    // Phi Tiêu: misses straight ahead (nothing there) but the split stars hit monsters off to the side.
+    use('SHURIKEN', 1);
+    t = run(game, players, t, 2);
+    a.m.x = 34;
+    a.m.z = 34;
+    const h2 = a.m.hp;
+    kinds.length = 0;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds.filter(([k]) => k === 'SHURI2').length).toBeGreaterThan(1);
+    expect(a.m.hp).toBeLessThan(h2);
+  });
+
   it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { sidePoint, MAP } = await import('@sp/shared');

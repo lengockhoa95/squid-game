@@ -11,6 +11,7 @@ import { Particles, fxTexture } from '../fx/Particles.ts';
 import { WeaponFx } from '../fx/WeaponFx.ts';
 import { MountFx } from '../fx/MountFx.ts';
 import { MonsterFx } from '../fx/MonsterFx.ts';
+import { MysticFx } from '../fx/MysticFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
@@ -68,6 +69,8 @@ export class ElementEffectsView {
   private readonly mountFx = new MountFx(this.fx, this.weapons);
   /** Special monsters, mythic weapons. */
   private readonly monsterFx = new MonsterFx(this.fx, this.weapons);
+  /** Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu. */
+  private readonly mysticFx = new MysticFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 
@@ -115,6 +118,7 @@ export class ElementEffectsView {
   update(dt: number, state: MatchState, gameTime: number, actorPosition: (id: string) => THREE.Vector3 | null): void {
     this.actorPos = actorPosition;
     this.monsterFx.actorPos = actorPosition;
+    this.mysticFx.actorPos = actorPosition;
     const live = this.live;
     live.clear();
     state.effects.forEach((e) => {
@@ -176,6 +180,7 @@ export class ElementEffectsView {
     this.classFx.dispose();
     this.mountFx.dispose();
     this.monsterFx.dispose();
+    this.mysticFx.dispose();
     this.shadowMat.dispose();
     this.weapons.dispose();
     this.fx.dispose();
@@ -538,6 +543,10 @@ export class ElementEffectsView {
       this.monsterFx.burst(e, this.localId);
       return;
     }
+    if (this.mysticFx.handles(e.kind)) {
+      this.mysticFx.burst(e, this.localId);
+      return;
+    }
     switch (e.kind) {
       case 'EORB': {
         // Găng Nguyên Tố: an orb of the owner's element flies to where it bursts.
@@ -777,6 +786,11 @@ export class ElementEffectsView {
     else if (kind === 'UNDYING') audio.play('cast', 0.2);
     else if (kind === 'SHARK_LEAP') audio.play('whoosh', 0.3);
     else if (kind === 'BRIDGE') audio.play('rumble', 0.3);
+    else if (kind === 'SEAL' || kind === 'SWORD_RAIN') audio.play('rumble', 0.3);
+    else if (kind === 'FLYSWORD' || kind === 'SHURI') audio.play('whoosh', 0.12);
+    else if (kind === 'SHURI2') audio.play('whoosh', 0.04);
+    else if (kind === 'EORB') audio.play('cast', 0.08);
+    else if (kind === 'EBLAST') audio.play('hit', 0.06);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

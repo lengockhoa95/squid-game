@@ -105,34 +105,92 @@ export function createWeaponModel(model: string): THREE.Object3D | null {
   return gltf ? gltf.scene.clone(true) : null;
 }
 
-let procMats: { leather: THREE.Material; gold: THREE.Material; orb: THREE.Material; geo: THREE.BufferGeometry[] } | null = null;
+const procCache = new Map<string, THREE.Material>();
+const procMat = (key: string, make: () => THREE.Material): THREE.Material => {
+  let m = procCache.get(key);
+  if (!m) {
+    m = make();
+    procCache.set(key, m);
+  }
+  return m;
+};
+const procBox = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return m;
+};
 
-/** Weapons built from simple shapes (no model file): the Găng Nguyên Tố glove with its glowing orb. */
-function proceduralWeapon(model: string): THREE.Object3D | null {
-  procMats ??= {
-    leather: new THREE.MeshLambertMaterial({ color: 0x5a3a2a }),
-    gold: new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x553300 }),
-    orb: new THREE.MeshBasicMaterial({ color: 0xe8f0ff }),
-    geo: [new THREE.BoxGeometry(0.16, 0.18, 0.14), new THREE.BoxGeometry(0.17, 0.05, 0.15), new THREE.IcosahedronGeometry(0.055, 1)],
-  };
-  if (model !== 'proc:gauntlet') return null;
+/**
+ * A blocky fist (palm, four curled fingers, thumb, wrist cuff) — no glove model exists in the
+ * free packs. `armored`: steel plates and a glowing orb (Găng Nguyên Tố); else wrapped cloth (Bát Môn).
+ */
+function fistModel(armored: boolean): THREE.Group {
   const g = new THREE.Group();
-  const [fist, band, orbGeo] = procMats.geo as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
-  const f = new THREE.Mesh(fist, procMats.leather);
-  f.position.y = 0.09;
-  const b = new THREE.Mesh(band, procMats.gold);
-  b.position.y = 0.02;
-  const o = new THREE.Mesh(orbGeo, procMats.orb);
-  o.position.set(0, 0.1, 0.09);
-  o.name = 'orb';
-  g.add(f, b, o);
+  const skin = armored
+    ? procMat('fist-steel', () => new THREE.MeshLambertMaterial({ color: 0x8a90a0, emissive: 0x101418 }))
+    : procMat('fist-wrap', () => new THREE.MeshLambertMaterial({ color: 0xf0e6d0 }));
+  const trim = armored
+    ? procMat('fist-gold', () => new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x553300 }))
+    : procMat('fist-band', () => new THREE.MeshLambertMaterial({ color: 0xc0392b }));
+  g.add(procBox(0.15, 0.13, 0.1, skin, 0, 0.1, 0)); // palm
+  for (let k = 0; k < 4; k++) g.add(procBox(0.034, 0.05, 0.07, skin, -0.055 + k * 0.037, 0.18, 0.04)); // curled fingers
+  g.add(procBox(0.045, 0.05, 0.08, skin, 0.085, 0.11, 0.04)); // thumb
+  g.add(procBox(0.16, 0.05, 0.11, trim, 0, 0.02, 0)); // wrist cuff
+  if (armored) {
+    g.add(procBox(0.16, 0.025, 0.11, trim, 0, 0.215, 0.02)); // knuckle plate
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 1), procMat('fist-orb', () => new THREE.MeshBasicMaterial({ color: 0xe8f0ff })));
+    orb.position.set(0, 0.1, -0.065);
+    orb.name = 'orb';
+    g.add(orb);
+  } else {
+    for (let k = 0; k < 3; k++) g.add(procBox(0.155, 0.012, 0.105, trim, 0, 0.06 + k * 0.035, 0)); // wraps
+  }
   return g;
+}
+
+/** Weapons built from simple shapes (no model file). */
+function proceduralWeapon(model: string): THREE.Object3D | null {
+  switch (model) {
+    case 'proc:gauntlet':
+      return fistModel(true);
+    case 'proc:fist':
+      return fistModel(false);
+    case 'proc:flysword':
+      return new THREE.Group(); // empty hand: the swords fan out behind the back
+    case 'proc:seal': {
+      // Phiên Thiên Ấn: a small stone seal with a knob.
+      const g = new THREE.Group();
+      const stone = procMat('seal-stone', () => new THREE.MeshLambertMaterial({ color: 0x9a8f7a, emissive: 0x1a1408 }));
+      const jade = procMat('seal-jade', () => new THREE.MeshLambertMaterial({ color: 0x3fbf7f, emissive: 0x0a3a20 }));
+      g.add(procBox(0.2, 0.14, 0.2, stone, 0, 0.12, 0));
+      g.add(procBox(0.09, 0.08, 0.09, jade, 0, 0.23, 0));
+      return g;
+    }
+    case 'proc:shuriken': {
+      const g = new THREE.Group();
+      const steel = procMat('shuri', () => new THREE.MeshLambertMaterial({ color: 0x9aa0b0, emissive: 0x101010, side: THREE.DoubleSide }));
+      for (let k = 0; k < 4; k++) {
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 4), steel);
+        const a = (k / 4) * Math.PI * 2;
+        blade.position.set(Math.cos(a) * 0.07, 0.1 + Math.sin(a) * 0.07, 0);
+        blade.rotation.z = a - Math.PI / 2;
+        g.add(blade);
+      }
+      g.add(procBox(0.05, 0.05, 0.02, steel, 0, 0.1, 0));
+      return g;
+    }
+  }
+  return null;
 }
 
 /** How each weapon sits in the hand: tilt around x, size, and the model-space height of the grip. */
 const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; rotY?: number }> = {
   'weapon-sword': { rotX: 0.35, scale: 1.7, gripY: 0 },
-  'proc:gauntlet': { rotX: 0, scale: 0.85, gripY: 0.06 },
+  'proc:gauntlet': { rotX: 0, scale: 1.45, gripY: 0.08 },
+  'proc:fist': { rotX: 0, scale: 1.45, gripY: 0.08 },
+  'proc:flysword': { rotX: 0, scale: 1, gripY: 0 },
+  'proc:seal': { rotX: 0, scale: 1.2, gripY: 0.05 },
+  'proc:shuriken': { rotX: 0, scale: 1.8, gripY: 0.1 },
   'weapon-spear': { rotX: Math.PI / 2 - 0.2, scale: 2, gripY: 0.25 },
   'weapon-bow': { rotX: 0, scale: 1.5, gripY: 0.24 },
   'weapon-shooter': { rotX: 0, scale: 1.6, gripY: 0.02 },
@@ -181,6 +239,9 @@ class KenneyBody implements CharacterBody {
   private souls = 0;
   private soulSprites: THREE.Sprite[] = [];
   private weaponScale = 1;
+  /** Phi Kiếm: swords fanned behind the back (hidden while one is flying). */
+  private fan: THREE.Object3D[] = [];
+  private fanAway: number[] = [];
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
   /** Right arm held forward (first frame of the "holding-right" clip): used while carrying a weapon. */
@@ -241,6 +302,14 @@ class KenneyBody implements CharacterBody {
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
     this.twinT += dt;
+    // Phi Kiếm: flown swords come back; the fan sways a little.
+    for (let i = 0; i < this.fan.length; i++) {
+      if (this.fanAway[i]! > 0) {
+        this.fanAway[i]! -= dt;
+        if (this.fanAway[i]! <= 0) this.fan[i]!.visible = true;
+      }
+      this.fan[i]!.position.y = Math.sin(this.twinT * 2 + i) * 0.015;
+    }
     this.soulSprites.forEach((sp, i) => {
       const a = this.twinT * 3 + (i / this.soulSprites.length) * Math.PI * 2;
       sp.position.set(Math.cos(a) * 0.35, this.weaponTop * (0.5 + 0.3 * Math.sin(a * 1.3)), Math.sin(a) * 0.35);
@@ -301,7 +370,8 @@ class KenneyBody implements CharacterBody {
     const q = this.armHold.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, g.rotY ?? 0, 0)));
     this.weapon.scale.setScalar(g.scale);
     this.weaponScale = g.scale;
-    if (tier >= 4) this.addLeft(model, g, tier);
+    if (tier >= 4 && model !== 'proc:flysword') this.addLeft(model, g, tier);
+    if (model === 'proc:flysword') this.addFan(tier);
     if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
@@ -332,6 +402,49 @@ class KenneyBody implements CharacterBody {
     weapon.add(halo);
     this.weaponGlow = halo;
     if (tier >= 3) this.trail = new SwingTrail(tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff3b4f : 0xffd23f);
+  }
+
+  /** Phi Kiếm: 3 + tier swords spread like a fan behind the back, points up and out. */
+  private addFan(tier: number): void {
+    const n = Math.min(8, 3 + tier);
+    const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
+    const holder = new THREE.Group();
+    holder.name = 'fan';
+    holder.position.set(0, 0.5, -0.3);
+    for (let i = 0; i < n; i++) {
+      const sw = createWeaponModel('weapon-sword');
+      if (!sw) continue;
+      sw.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
+          const c = mt.clone() as THREE.MeshStandardMaterial;
+          if (c.emissive) c.emissive.copy(color).multiplyScalar(0.25 + tier * 0.1);
+          this.weaponMats.push(c);
+          return c;
+        });
+        mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!;
+      });
+      const half = 0.55 + 0.1 * n;
+      const a = n === 1 ? 0 : -half + (2 * half * i) / (n - 1);
+      const pivot = new THREE.Group();
+      pivot.rotation.set(-0.25, 0, a);
+      sw.scale.setScalar(0.95);
+      sw.position.y = 0.12;
+      pivot.add(sw);
+      holder.add(pivot);
+      this.fan.push(pivot);
+      this.fanAway.push(0);
+    }
+    this.torso.add(holder);
+  }
+
+  /** Phi Kiếm: sword `i` leaves the fan for a moment (it is flying). */
+  fanFire(i: number): void {
+    const k = this.fan.length > 0 ? i % this.fan.length : -1;
+    if (k < 0) return;
+    this.fan[k]!.visible = false;
+    this.fanAway[k] = 0.6;
   }
 
   /** Thần Thoại and up: the same weapon in the left hand, glowing like the right one. */
@@ -386,6 +499,9 @@ class KenneyBody implements CharacterBody {
     this.weaponL?.removeFromParent();
     this.weaponL = null;
     this.leftNext = false;
+    this.torso.getObjectByName('fan')?.removeFromParent();
+    this.fan = [];
+    this.fanAway = [];
     for (const sp of this.soulSprites) {
       sp.removeFromParent();
       sp.material.dispose();
