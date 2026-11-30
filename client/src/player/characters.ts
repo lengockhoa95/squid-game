@@ -410,7 +410,7 @@ class KenneyBody implements CharacterBody {
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
     const holder = new THREE.Group();
     holder.name = 'fan';
-    holder.position.set(0, 0.55, -0.32);
+    holder.position.set(0, 0.22, -0.16);
     for (let i = 0; i < n; i++) {
       const sw = createWeaponModel('weapon-sword');
       if (!sw) continue;
@@ -428,14 +428,14 @@ class KenneyBody implements CharacterBody {
       const half = 0.55 + 0.1 * n;
       const a = n === 1 ? 0 : -half + (2 * half * i) / (n - 1);
       const pivot = new THREE.Group();
-      pivot.rotation.set(-0.25, 0, a);
+      pivot.rotation.set(-0.5, 0, a); // lean back a little, spread sideways
       // Long, slim flying swords (stretched along the blade) with a soft glow.
-      sw.scale.set(1.05, 1.75, 1.05);
+      sw.scale.set(0.9, 1.35, 0.9);
       sw.position.y = 0.12;
       pivot.add(sw);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.45 }));
       glow.scale.set(0.25, 0.9, 1);
-      glow.position.y = 0.55;
+      glow.position.y = 0.42;
       pivot.add(glow);
       holder.add(pivot);
       this.fan.push(pivot);
