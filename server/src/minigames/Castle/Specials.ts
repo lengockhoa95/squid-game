@@ -20,6 +20,8 @@ export interface SpecialHost {
   hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void;
   breakGate(side: number, amount: number): void;
   spawn(kind: MonsterKind, t: number, hpMul: number, side: number, at?: { x: number; z: number }): MonsterBrain;
+  /** Nothing solid between A and B. */
+  los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
 }
 
 interface Shot {
@@ -280,7 +282,7 @@ export class CastleSpecials {
     m.state = 'FLY';
     m.y += (ps.y + 1.2 + wob * 0.3 - m.y) * Math.min(1, dt * 4);
     if (best > 0.7) h.moveToward(m, ps.x + Math.cos(m.id) * wob, ps.z + Math.sin(m.id) * wob, h.speed(b), dt);
-    if (t >= b.hitReady && best < 1.1 && Math.abs(ps.y + 1 - m.y) < 1.6) {
+    if (t >= b.hitReady && best < 1.1 && Math.abs(ps.y + 1 - m.y) < 1.6 && h.los(m.x, m.y, m.z, ps.x, ps.y + 1, ps.z)) {
       b.hitReady = t + 1.4;
       m.state = 'ATTACK';
       h.hurt(prey, PLAYER_HP.hit.WASP, m.x, m.z, t, 2, 0);
@@ -393,6 +395,7 @@ export class CastleSpecials {
         const s = p.sim.state;
         const d = Math.hypot(s.x - m.x, s.z - m.z);
         if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil) continue;
+        if (!h.los(m.x, h.centerY(b), m.z, s.x, s.y + 1, s.z)) continue; // web can't pass walls
         best = d;
         target = p;
       }

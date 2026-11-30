@@ -147,17 +147,18 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             <button type="button" className="shop-close" aria-label={vi.castleShopClose} onClick={toggleShop}>✕</button>
           </h3>
           <div className="shop-items">
-            {shop.map((o, i) =>
-              o ? (
-                <button key={i} type="button" className="shop-item" style={{ '--rarity': RARITIES[o.tier]!.color } as CSSProperties} disabled={v.gold < weaponPrice(o.weapon, o.tier)} onClick={() => net.castleBuy(`W${i}`)}>
+            {shop.map((o, i) => {
+              if (!o) return <div key={i} className="shop-item is-sold">{vi.castleSold}</div>;
+              const owned = bag.some((b) => b?.weapon === o.weapon);
+              return (
+                <button key={i} type="button" className={`shop-item ${owned ? 'is-owned' : ''}`} style={{ '--rarity': RARITIES[o.tier]!.color } as CSSProperties} disabled={owned || v.gold < weaponPrice(o.weapon, o.tier)} onClick={() => net.castleBuy(`W${i}`)}>
                   <strong>{WEAPONS[o.weapon].name}</strong>
-                  <small>{RARITIES[o.tier]!.name}</small>
+                  <small>{owned ? vi.castleOwned : RARITIES[o.tier]!.name}</small>
                   <span>◉ {weaponPrice(o.weapon, o.tier)}</span>
                 </button>
-              ) : (
-                <div key={i} className="shop-item is-sold">{vi.castleSold}</div>
-              ),
-            )}
+              );
+            })}
+
           </div>
           <div className="shop-extras">
             <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>

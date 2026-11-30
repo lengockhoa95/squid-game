@@ -100,13 +100,39 @@ type Clip = 'idle' | 'walk' | 'sprint' | 'jump' | 'die' | 'emote-yes' | 'attack-
 
 /** A clone of a loaded weapon model (null if not loaded). */
 export function createWeaponModel(model: string): THREE.Object3D | null {
+  if (model.startsWith('proc:')) return proceduralWeapon(model);
   const gltf = library.get(model);
   return gltf ? gltf.scene.clone(true) : null;
+}
+
+let procMats: { leather: THREE.Material; gold: THREE.Material; orb: THREE.Material; geo: THREE.BufferGeometry[] } | null = null;
+
+/** Weapons built from simple shapes (no model file): the Găng Nguyên Tố glove with its glowing orb. */
+function proceduralWeapon(model: string): THREE.Object3D | null {
+  procMats ??= {
+    leather: new THREE.MeshLambertMaterial({ color: 0x5a3a2a }),
+    gold: new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x553300 }),
+    orb: new THREE.MeshBasicMaterial({ color: 0xe8f0ff }),
+    geo: [new THREE.BoxGeometry(0.16, 0.18, 0.14), new THREE.BoxGeometry(0.17, 0.05, 0.15), new THREE.IcosahedronGeometry(0.055, 1)],
+  };
+  if (model !== 'proc:gauntlet') return null;
+  const g = new THREE.Group();
+  const [fist, band, orbGeo] = procMats.geo as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  const f = new THREE.Mesh(fist, procMats.leather);
+  f.position.y = 0.09;
+  const b = new THREE.Mesh(band, procMats.gold);
+  b.position.y = 0.02;
+  const o = new THREE.Mesh(orbGeo, procMats.orb);
+  o.position.set(0, 0.1, 0.09);
+  o.name = 'orb';
+  g.add(f, b, o);
+  return g;
 }
 
 /** How each weapon sits in the hand: tilt around x, size, and the model-space height of the grip. */
 const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; rotY?: number }> = {
   'weapon-sword': { rotX: 0.35, scale: 1.7, gripY: 0 },
+  'proc:gauntlet': { rotX: 0, scale: 0.85, gripY: 0.06 },
   'weapon-spear': { rotX: Math.PI / 2 - 0.2, scale: 2, gripY: 0.25 },
   'weapon-bow': { rotX: 0, scale: 1.5, gripY: 0.24 },
   'weapon-shooter': { rotX: 0, scale: 1.6, gripY: 0.02 },

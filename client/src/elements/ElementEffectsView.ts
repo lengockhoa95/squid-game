@@ -30,6 +30,11 @@ interface StatusMarks {
  * above players (stun halo, fire trail). Also mirrors pillars/puddles into an ElementField so the
  * local prediction steps through the same obstacles as the server.
  */
+
+/** Găng Nguyên Tố orb colours by element ('' = arcane violet). */
+const ORB_COLOR: Record<string, number> = {
+  EARTH: 0xc9a27e, WATER: 0x3a9fff, THUNDER: 0xfff27a, WIND: 0x7bffb0, FIRE: 0xff7a2f, SWAP: 0xd27dff, CLONE: 0x7bffb0, BLINK: 0x9b7bff, DARK: 0x8a5aff,
+};
 export class ElementEffectsView {
   readonly root = new THREE.Group();
   readonly field: ElementField = createElementField();
@@ -534,6 +539,36 @@ export class ElementEffectsView {
       return;
     }
     switch (e.kind) {
+      case 'EORB': {
+        // Găng Nguyên Tố: an orb of the owner's element flies to where it bursts.
+        const color = ORB_COLOR[state.players.get(e.owner)?.element ?? ''] ?? 0xd0b0ff;
+        const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
+        const to = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
+        this.weapons.tracer(from, to, color, 34, 1.2, 0.32);
+        return;
+      }
+      case 'EBLAST': {
+        const color = ORB_COLOR[state.players.get(e.owner)?.element ?? ''] ?? 0xd0b0ff;
+        const r = e.y2 || 1.5;
+        const y = e.y1 || 0.5;
+        const delay = Math.hypot(e.x - (state.players.get(e.owner)?.x ?? e.x), e.z - (state.players.get(e.owner)?.z ?? e.z)) / 34;
+        const burst = () => {
+          this.fx.sprite({ tex: 'light_01', color, pos: { x: e.x, y, z: e.z }, life: 0.3, size: r * 0.6, size1: r * 2.4 });
+          this.fx.decal('circle_01', color, { x: e.x, y: Math.max(0.06, y - 0.9), z: e.z }, 0, 0, 0.4, r * 2.2, 0.4, true, 0.8);
+          this.fx.sparks({ x: e.x, y, z: e.z }, color, 6, 4);
+        };
+        if (delay < 0.03) burst();
+        else {
+          // Burst when the orb arrives.
+          let done = false;
+          this.fx.custom(new THREE.Object3D(), delay + 0.05, (_f, _dt, age) => {
+            if (done || age < delay) return;
+            done = true;
+            burst();
+          });
+        }
+        return;
+      }
       case 'SHOT': {
         const owner = state.players.get(e.owner);
         const weapon = owner?.weapon ?? '';

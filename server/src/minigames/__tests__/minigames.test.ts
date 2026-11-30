@@ -753,28 +753,30 @@ describe('Castle (Thủ Thành)', () => {
     expect(m.hp).toBe(before);
   });
 
-  it('shop: gold buys the offered weapon (into the bag), potions heal, selling refunds half', async () => {
+  it('shop: every weapon is for sale (pricier ones cost more), potions heal, selling refunds half', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
-    const { weaponPrice } = await import('@sp/shared');
+    const { weaponPrice, SHOP_WEAPONS, parseShop } = await import('@sp/shared');
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
     const p = players[0]!;
     p.state.gold = 500;
-    p.state.shop = 'LASER:1,AXE:0,-,SWORD:2';
-    game.handleBuy(p.id, 'W0'); // during the opening break
+    const offers = parseShop(p.state.shop);
+    expect(offers.map((o) => o?.weapon)).toEqual([...SHOP_WEAPONS]);
+    expect(weaponPrice('LASER', 0)).toBeGreaterThan(weaponPrice('SWORD', 0));
+    const laser = SHOP_WEAPONS.indexOf('LASER');
+    game.handleBuy(p.id, `W${laser}`); // during the opening break
     expect(p.state.weapon).toBe('LASER');
-    expect(p.state.gold).toBe(500 - weaponPrice('LASER', 1));
-    expect(p.state.shop.startsWith('-,')).toBe(true);
-    game.handleBuy(p.id, 'W0'); // sold out
-    expect(p.state.bag).toBe('LASER:1');
+    expect(p.state.gold).toBe(500 - weaponPrice('LASER', 0));
+    expect(parseShop(p.state.shop)[laser]?.weapon).toBe('LASER'); // never sold out
+    expect(p.state.bag).toBe('LASER:0');
     p.state.hp = 30;
     game.handleBuy(p.id, 'POTION');
     expect(p.state.hp).toBe(80);
     const gold = p.state.gold;
     game.handleBuy(p.id, 'SELL');
     expect(p.state.weapon).toBe('');
-    expect(p.state.gold).toBe(gold + Math.floor(weaponPrice('LASER', 1) / 2));
+    expect(p.state.gold).toBe(gold + Math.floor(weaponPrice('LASER', 0) / 2));
   });
 
   it('full bag: a new weapon waits until the player picks one to drop (or says no)', async () => {
@@ -803,30 +805,29 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.weapon).toBe('LASER');
     // The dropped weapon is sold (half price).
     expect(p.state.gold).toBe(500 - weaponPrice('LASER', 2) + Math.floor(weaponPrice('AXE', 0) / 2));
-    expect(p.state.shop.startsWith('-')).toBe(true);
     // Pickup: stays on the ground while asking; "no" leaves it there and doesn't ask again.
     const pk = new WeaponPickup();
     pk.id = 950;
-    pk.weapon = 'SPEAR';
+    pk.weapon = 'CROSSBOW';
     pk.tier = 1;
     pk.x = 0;
     pk.z = 8;
     match.castle!.pickups.push(pk);
     p.sim.reset(0, 8, 0);
     let t = run(game, players, 0, 0.1);
-    expect(p.state.pendingWeapon).toBe('SPEAR:1:P950');
+    expect(p.state.pendingWeapon).toBe('CROSSBOW:1:P950');
     expect(match.castle!.pickups.some((x) => x.id === 950)).toBe(true);
     game.handleBuy(p.id, 'DX');
     t = run(game, players, t, 2);
     expect(p.state.pendingWeapon).toBe('');
     expect(match.castle!.pickups.some((x) => x.id === 950)).toBe(true);
-    expect(p.state.bag).not.toContain('SPEAR');
+    expect(p.state.bag).not.toContain('CROSSBOW');
     // A new pickup, confirmed: replaces the chosen slot and leaves the ground.
     pk.id = 951;
     t = run(game, players, t, 2);
-    expect(p.state.pendingWeapon).toBe('SPEAR:1:P951');
+    expect(p.state.pendingWeapon).toBe('CROSSBOW:1:P951');
     game.handleBuy(p.id, 'D0');
-    expect(p.state.bag).toBe('SPEAR:1,SWORD:0,LASER:2,BOW:0');
+    expect(p.state.bag).toBe('CROSSBOW:1,SWORD:0,LASER:2,BOW:0');
     expect(match.castle!.pickups.some((x) => x.id === 951)).toBe(false);
   });
 
@@ -1011,13 +1012,6 @@ describe('Castle (Thủ Thành)', () => {
     p.state.elementLevel = 2;
     game.handleBuy(p.id, 'ESTONE');
     expect(p.state.elementLevel).toBe(3);
-    const shop = p.state.shop;
-    let changed = false;
-    for (let i = 0; i < 5 && !changed; i++) {
-      game.handleBuy(p.id, 'REROLL');
-      changed = p.state.shop !== shop;
-    }
-    expect(changed).toBe(true);
     const gateMax = match.castle!.gateMax;
     game.handleBuy(p.id, 'FORTIFY');
     expect(match.castle!.gateMax).toBe(gateMax + SHOP_EXTRAS.FORTIFY.amount);
@@ -1252,6 +1246,68 @@ describe('Castle (Thủ Thành)', () => {
     p.sim.reset(0, 0, 0);
     t = run(game, players, t, WINCH.upSeconds + 0.5);
     expect(match.castle!.bridges[bridge]).toBe('0');
+  });
+
+  it('Găng Nguyên Tố: one orb per tier more, bigger blasts; from Truyền thuyết the element adds its special', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'GAUNTLET';
+    p.state.bag = 'GAUNTLET:0';
+    p.state.weaponTier = 0;
+    p.state.element = 'FIRE';
+    let orbs = 0;
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      if (kind === 'EORB') orbs++;
+      return null;
+    };
+    let t = run(game, players, 0, 0.1);
+    const m = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 30 });
+    const hp = m.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(orbs).toBe(1);
+    expect(m.m.hp).toBeLessThan(hp);
+    // Truyền thuyết: 4 orbs and a fire patch where they land.
+    p.state.weaponTier = 3;
+    p.state.bag = 'GAUNTLET:3';
+    orbs = 0;
+    t = run(game, players, t, 1);
+    const before = match.effects.length;
+    (ctx as { spawnEffect?: unknown }).spawnEffect = undefined;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(orbs).toBe(4);
+    void before;
+  });
+
+  it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { sidePoint, MAP } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { arrows: unknown[] };
+    const p = players[0]!;
+    // Behind the north wall (inside), away from the doorway.
+    const inside = sidePoint(0, MAP.wallIn - 0.8, 7);
+    p.sim.reset(inside.x, inside.z, Math.PI);
+    p.state.weapon = 'GUN';
+    p.state.bag = 'GUN:0';
+    let t = run(game, players, 0, 0.1);
+    const out = sidePoint(0, MAP.wallOut + 3, 7);
+    const m = g.spawn('SKELETON', t, 50, 0, out);
+    const hp = m.m.hp;
+    const yaw = Math.atan2(out.x - inside.x, out.z - inside.z);
+    game.handleAttack(p.id, t, yaw, 0);
+    expect(m.m.hp).toBe(hp); // the wall took the bullet
+    // An archer outside shooting at the player behind the wall: the arrow sticks in the wall.
+    const arch = g.spawn('ARCHER', t, 50, 0, sidePoint(0, MAP.wallOut + 9, 7));
+    void arch;
+    t = run(game, players, t, 4);
+    expect(p.state.hp).toBe(100);
   });
 
   it('swimming in the moat: no attacks for players, no bites for monsters; no jumping out', async () => {

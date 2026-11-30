@@ -96,8 +96,8 @@ class MatchScene implements GameScene {
     this.effects.localId = net.localId;
     // Attacks: play the swing/shot animation on whoever attacked.
     this.effects.onNewEffect = (e) => {
-      if (e.kind !== 'SLASH' && e.kind !== 'SHOT') return;
-      this.actors.get(e.owner)?.model.attack(e.kind === 'SHOT');
+      if (e.kind !== 'SLASH' && e.kind !== 'SHOT' && e.kind !== 'EORB') return;
+      this.actors.get(e.owner)?.model.attack(e.kind !== 'SLASH');
       if (e.owner !== this.net.localId) this.faceToward(e.owner, Math.atan2(e.x2 - e.x, e.z2 - e.z));
     };
     this.root.add(this.effects.root);

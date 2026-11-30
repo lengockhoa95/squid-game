@@ -24,15 +24,15 @@ export const CASTLE = {
 } as const;
 
 export type WeaponId =
-  | 'FIST' | 'SWORD' | 'SPEAR' | 'BOW' | 'GUN' | 'HAMMER' | 'DAGGERS' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
-  | 'AXE' | 'MINIGUN' | 'FLAMER' | 'FROSTER' | 'LASER';
+  | 'FIST' | 'SWORD' | 'BOW' | 'GUN' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
+  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET';
 
 /**
  * Special behaviour: SMASH = ground slam (area, knock-up, breaks shields), ARMOR = sniper round
  * (ignores shields/armour, pierces two), SPREAD = shotgun pellets in a cone, ORB = hand-cannon
  * shell that explodes where it lands. Models: Kenney Survival / Mini Dungeon / Blaster kits (CC0).
  */
-export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM';
+export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB';
 
 export interface WeaponInfo {
   id: WeaponId;
@@ -52,26 +52,26 @@ export interface WeaponInfo {
 export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   FIST: { id: 'FIST', name: 'Tay không', model: '', damage: 1, range: 2.2, arc: 1, ranged: false, cooldown: 0.4 },
   SWORD: { id: 'SWORD', name: 'Kiếm', model: 'weapon-sword', damage: 3, range: 3.4, arc: 1.4, ranged: false, cooldown: 0.45 },
-  SPEAR: { id: 'SPEAR', name: 'Giáo', model: 'weapon-spear', damage: 3.5, range: 5, arc: 0.55, ranged: false, cooldown: 0.55 },
-  BOW: { id: 'BOW', name: 'Cung', model: 'weapon-bow', damage: 4, range: 26, arc: 0, ranged: true, cooldown: 0.9 },
+  BOW: { id: 'BOW', name: 'Cung', model: 'weapon-bow', damage: 5.5, range: 28, arc: 0, ranged: true, cooldown: 0.85 },
   GUN: { id: 'GUN', name: 'Súng', model: 'weapon-shooter', damage: 1.6, range: 24, arc: 0, ranged: true, cooldown: 0.22 },
-  HAMMER: { id: 'HAMMER', name: 'Búa Tạ', model: '../weapons/survival/tool-hammer-upgraded', damage: 6, range: 2.8, arc: 1.6, ranged: false, cooldown: 1, special: 'SMASH' },
-  DAGGERS: { id: 'DAGGERS', name: 'Đoản Kiếm', model: '../weapons/dungeon/weapon-sword', damage: 1.3, range: 2.2, arc: 1.1, ranged: false, cooldown: 0.18 },
   CROSSBOW: { id: 'CROSSBOW', name: 'Súng Tỉa', model: '../weapons/blaster/blaster-e', damage: 8, range: 30, arc: 0, ranged: true, cooldown: 1.25, special: 'ARMOR' },
   SHOTGUN: { id: 'SHOTGUN', name: 'Súng Săn', model: '../weapons/blaster/blaster-l', damage: 1.5, range: 10, arc: 0.32, ranged: true, cooldown: 0.8, special: 'SPREAD' },
-  STAFF: { id: 'STAFF', name: 'Pháo Tay', model: '../weapons/blaster/blaster-o', damage: 4, range: 20, arc: 0, ranged: true, cooldown: 0.75, special: 'ORB' },
+  STAFF: { id: 'STAFF', name: 'Pháo Tay', model: '../weapons/blaster/blaster-o', damage: 4.8, range: 20, arc: 0, ranged: true, cooldown: 0.75, special: 'ORB' },
   AXE: { id: 'AXE', name: 'Rìu Chiến', model: '../weapons/survival/tool-axe-upgraded', damage: 4.5, range: 3, arc: 2.3, ranged: false, cooldown: 0.7 },
-  MINIGUN: { id: 'MINIGUN', name: 'Súng Máy', model: '../weapons/blaster/blaster-a', damage: 0.8, range: 22, arc: 0.06, ranged: true, cooldown: 0.08, special: 'SPRAY' },
-  FLAMER: { id: 'FLAMER', name: 'Súng Phun Lửa', model: '../weapons/blaster/blaster-r', damage: 0.6, range: 7, arc: 0.45, ranged: true, cooldown: 0.12, special: 'FLAME' },
-  FROSTER: { id: 'FROSTER', name: 'Súng Băng', model: '../weapons/blaster/blaster-g', damage: 2, range: 20, arc: 0, ranged: true, cooldown: 0.35, special: 'FROST' },
-  LASER: { id: 'LASER', name: 'Súng Laser', model: '../weapons/blaster/blaster-f', damage: 3, range: 30, arc: 0, ranged: true, cooldown: 0.55, special: 'BEAM' },
+  MINIGUN: { id: 'MINIGUN', name: 'Súng Máy', model: '../weapons/blaster/blaster-a', damage: 0.7, range: 22, arc: 0.06, ranged: true, cooldown: 0.08, special: 'SPRAY' },
+  FROSTER: { id: 'FROSTER', name: 'Súng Băng', model: '../weapons/blaster/blaster-g', damage: 2.3, range: 20, arc: 0, ranged: true, cooldown: 0.35, special: 'FROST' },
+  LASER: { id: 'LASER', name: 'Súng Laser', model: '../weapons/blaster/blaster-f', damage: 3.6, range: 30, arc: 0, ranged: true, cooldown: 0.55, special: 'BEAM' },
+  // Găng Nguyên Tố: orbs of your element (more, bigger, wider blasts each tier; a special per element from Truyền thuyết).
+  GAUNTLET: { id: 'GAUNTLET', name: 'Găng Nguyên Tố', model: 'proc:gauntlet', damage: 3.4, range: 22, arc: 0, ranged: true, cooldown: 0.7, special: 'ELEMORB' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
 export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
-  FIST: 0, SWORD: 15, DAGGERS: 15, SPEAR: 20, BOW: 22, GUN: 25, AXE: 25, HAMMER: 30, SHOTGUN: 30,
-  MINIGUN: 35, FLAMER: 35, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45,
+  FIST: 0, SWORD: 15, BOW: 22, GUN: 25, AXE: 25, SHOTGUN: 30,
+  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70,
 };
+/** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
+export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET'];
 export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
   return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(TIER_PRICE.length - 1, tier))] ?? 1));
@@ -101,8 +101,6 @@ export const SHOP_EXTRAS = {
   CARD: { price: 60, name: 'Thẻ Kỹ Năng', desc: 'Chọn thêm 1 thẻ ngay bây giờ' },
   /** Đá Nguyên Tố: element +1 level. */
   ESTONE: { price: 50, name: 'Đá Nguyên Tố', desc: 'Nguyên tố +1 bậc' },
-  /** Đổi Hàng: new weapon offers. */
-  REROLL: { price: 8, name: 'Đổi Hàng', desc: 'Làm mới 4 vũ khí đang bán' },
   /** Gia Cố Cổng: every gate gets more max health (and heals by as much). */
   FORTIFY: { price: 40, name: 'Gia Cố Cổng', desc: '+25 máu tối đa cho cả 4 cổng', amount: 25 },
   /** Tháp Pháo: a ballista where you stand, shooting the nearest monster. */
@@ -233,11 +231,11 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
-  | 'CARD' | 'ESTONE' | 'REROLL' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
+export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+  | 'CARD' | 'ESTONE' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'D0', 'D1', 'D2', 'D3', 'DX',
-  'CARD', 'ESTONE', 'REROLL', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
+  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'CARD', 'ESTONE', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
 export function parsePending(s: string): { weapon: WeaponId; tier: number; from: 'S' | 'P'; ref: number } | null {
@@ -246,7 +244,7 @@ export function parsePending(s: string): { weapon: WeaponId; tier: number; from:
   return { weapon: w, tier: Number(t) || 0, from: src[0], ref: Number(src.slice(1)) || 0 };
 }
 export function isShopItem(v: unknown): v is ShopItem {
-  return typeof v === 'string' && (SHOP_ITEMS as readonly string[]).includes(v);
+  return typeof v === 'string' && ((SHOP_ITEMS as readonly string[]).includes(v) || /^W\d{1,2}$/.test(v));
 }
 /** "SWORD:1,GUN:0,-,LASER:2" → offers ('-' = sold). */
 export function parseShop(s: string): Array<{ weapon: WeaponId; tier: number; gem: GemId | '' } | null> {
@@ -278,7 +276,9 @@ export function isGemId(v: unknown): v is GemId {
 /** Weapon specials tuning. */
 export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadius: 2.6, boltPierce: 2, flameBurn: 1.5 } as const;
 
-export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'SPEAR', 'BOW', 'GUN', 'HAMMER', 'DAGGERS', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FLAMER', 'FROSTER', 'LASER'];
+export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET'];
+/** Găng Nguyên Tố: orbs = 1 + tier; each orb's share of the damage; blast radius by tier. */
+export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerTier: 0.3 } as const;
 
 export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
@@ -697,8 +697,8 @@ export function formatPerks(p: Partial<Record<PerkId, number>>): string {
 
 /** Each weapon's own ultimate when it is Truyền thuyết. */
 export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
-  FIST: 'POWER', SWORD: 'POWER', SPEAR: 'CRIT', BOW: 'REACH', GUN: 'HASTE', HAMMER: 'POWER', DAGGERS: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
-  AXE: 'POWER', MINIGUN: 'HASTE', FLAMER: 'POWER', FROSTER: 'CRIT', LASER: 'REACH',
+  FIST: 'POWER', SWORD: 'POWER', BOW: 'REACH', GUN: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
+  AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT',
 };
 
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */

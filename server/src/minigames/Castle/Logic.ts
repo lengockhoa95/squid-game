@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -327,6 +327,7 @@ export class Castle implements ServerMinigame {
       hurt: (p, amount, fx, fz, t, speed, stun) => this.hurt(p, amount, fx, fz, t, speed, stun),
       breakGate: (side, amount) => this.breakGate(side, amount),
       spawn: (kind, t, hpMul, side, at) => this.spawn(kind, t, hpMul, side, at),
+      los: (ax, ay, az, bx, by, bz) => this.los(ax, ay, az, bx, by, bz),
     });
     this.mountSkills = new CastleMounts({
       ctx,
@@ -549,6 +550,10 @@ export class Castle implements ServerMinigame {
       this.gunSpecial(p, special, w, roll, yaw, pitch, t);
       return;
     }
+    if (special === 'ELEMORB') {
+      this.elementOrbs(p, w, roll, yaw, pitch, t);
+      return;
+    }
     if (special === 'SPREAD' || special === 'ORB' || special === 'SMASH') {
       this.specialAttack(p, special, w, roll, yaw, pitch, t);
       return;
@@ -560,18 +565,20 @@ export class Castle implements ServerMinigame {
       const dy = Math.sin(pitch);
       const dz = fz * cp;
       const hits: Array<{ b: MonsterBrain; along: number }> = [];
+      // Walls stop shots (both ways).
+      const wall = this.wallT(s.x, eyeY, s.z, dx, dy, dz, w.range);
       for (const b of this.alive()) {
         const ox = b.m.x - s.x;
         const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
         const oz = b.m.z - s.z;
         const along = ox * dx + oy * dy + oz * dz;
-        if (along < 0 || along > w.range) continue;
+        if (along < 0 || along > wall) continue;
         if (Math.hypot(ox - dx * along, oy - dy * along, oz - dz * along) > this.radius(b) + 0.45) continue;
         hits.push({ b, along });
       }
       hits.sort((a, b) => a.along - b.along);
       const struck = w.pierce ? hits : hits.slice(0, special === 'ARMOR' ? WEAPON_FX.boltPierce : 1);
-      const reach = w.pierce || struck.length === 0 ? w.range : struck[0]!.along;
+      const reach = w.pierce || struck.length === 0 ? wall : struck[0]!.along;
       this.ctx.flash?.('SHOT', id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, eyeY, eyeY + dy * reach);
       for (const h of struck) {
         const r = roll();
@@ -586,13 +593,14 @@ export class Castle implements ServerMinigame {
       NAPE[b.m.kind as MonsterKind] && b.m.kind !== 'TITAN_S'
         ? s.y + 0.9 >= b.m.y - 1 && s.y + 0.9 <= b.m.y + NAPE[b.m.kind as MonsterKind]!.height + 1
         : Math.abs(this.centerY(b) - (s.y + 0.9)) <= 1.6 + this.radius(b) * 0.5;
+    const meleeOk = (b: MonsterBrain) => reachable(b) && this.los(s.x, s.y + 0.9, s.z, b.m.x, Math.min(this.centerY(b), s.y + 1.5), b.m.z);
     const hitNow = new Set<MonsterBrain>();
     const pierce = perks.PIERCE ?? 0;
     if (pierce > 0) {
       const len = w.range * (1 + SKILL.pierceReach * pierce);
       this.ctx.flash?.('THRUST', id, s.x, s.z, s.x + fx * len, s.z + fz * len, eyeY - 0.2, eyeY - 0.2);
       for (const b of this.alive()) {
-        if (!reachable(b)) continue;
+        if (!meleeOk(b)) continue;
         const dx = b.m.x - s.x;
         const dz = b.m.z - s.z;
         const along = dx * fx + dz * fz;
@@ -613,7 +621,7 @@ export class Castle implements ServerMinigame {
       }
     }
     for (const b of this.alive()) {
-      if (hitNow.has(b) || !reachable(b)) continue;
+      if (hitNow.has(b) || !meleeOk(b)) continue;
       const dx = b.m.x - s.x;
       const dz = b.m.z - s.z;
       const d = Math.hypot(dx, dz);
@@ -710,18 +718,19 @@ export class Castle implements ServerMinigame {
     const dy = Math.sin(pt);
     const dz = Math.cos(a) * cp;
     const hits: Array<{ b: MonsterBrain; along: number }> = [];
+    const wall = this.wallT(s.x, eyeY, s.z, dx, dy, dz, w.range);
     for (const b of this.alive()) {
       const ox = b.m.x - s.x;
       const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
       const oz = b.m.z - s.z;
       const along = ox * dx + oy * dy + oz * dz;
-      if (along < 0 || along > w.range) continue;
+      if (along < 0 || along > wall) continue;
       if (Math.hypot(ox - dx * along, oy - dy * along, oz - dz * along) > this.radius(b) + 0.45) continue;
       hits.push({ b, along });
     }
     hits.sort((x, y) => x.along - y.along);
     const struck = special === 'BEAM' ? hits : hits.slice(0, 1);
-    const reach = special === 'BEAM' || struck.length === 0 ? w.range : struck[0]!.along;
+    const reach = special === 'BEAM' || struck.length === 0 ? wall : struck[0]!.along;
     this.ctx.flash?.('SHOT', p.id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, eyeY, eyeY + dy * reach);
     for (const h of struck) {
       const r = roll();
@@ -917,7 +926,6 @@ export class Castle implements ServerMinigame {
       const price = weaponPrice(pend.weapon, pend.tier);
       if (!offer || offer.weapon !== pend.weapon || offer.tier !== pend.tier || st.gold < price) return;
       st.gold -= price;
-      st.shop = offers.map((o, i) => (o && i !== pend.ref ? `${o.weapon}:${o.tier}` : '-')).join(',');
     } else {
       const list = this.state.pickups;
       const i = list.findIndex((pk) => pk.id === pend.ref);
@@ -990,7 +998,6 @@ export class Castle implements ServerMinigame {
       if (!offer || st.gold < weaponPrice(offer.weapon, offer.tier)) return;
       if (this.offerWeapon(p, offer.weapon, offer.tier, `S${slot}`) === 'pending') return;
       pay(weaponPrice(offer.weapon, offer.tier));
-      st.shop = offers.map((o, i) => (o && i !== slot ? `${o.weapon}:${o.tier}` : '-')).join(',');
     }
   }
 
@@ -1011,9 +1018,6 @@ export class Castle implements ServerMinigame {
       case 'ESTONE':
         if (st.element === '' || st.elementLevel >= ELEMENT_MAX_LEVEL || !pay(price)) return;
         st.elementLevel++;
-        return;
-      case 'REROLL':
-        if (pay(price)) this.stockShop(p);
         return;
       case 'FORTIFY': {
         if (!pay(price)) return;
@@ -1090,13 +1094,9 @@ export class Castle implements ServerMinigame {
   }
 
   /** Four random weapons for this break (better ones later on). */
+  /** The shop sells every weapon at Thường (Nâng upgrades it). */
   private stockShop(p: GamePlayer): void {
-    const offers: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      const w = DROP_WEAPONS[Math.floor(this.ctx.rng() * DROP_WEAPONS.length)]!;
-      offers.push(`${w}:${Math.min(ULT_TIER, rollRarity(this.state.wave + 2, this.ctx.rng()))}`);
-    }
-    p.state.shop = offers.join(',');
+    p.state.shop = SHOP_WEAPONS.map((w) => `${w}:0`).join(',');
   }
 
   private dropGold(x: number, z: number, value: number, t: number): void {
@@ -1151,7 +1151,7 @@ export class Castle implements ServerMinigame {
       const dy = Math.sin(pt);
       const dz = Math.cos(a) * cp;
       let best: MonsterBrain | null = null;
-      let bestT = range;
+      let bestT = this.wallT(s.x, eyeY, s.z, dx, dy, dz, range);
       for (const b of this.alive()) {
         const ox = b.m.x - s.x;
         const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
@@ -1215,6 +1215,120 @@ export class Castle implements ServerMinigame {
         b.m.x += (dx / d) * 1.2;
         b.m.z += (dz / d) * 1.2;
       }
+    }
+  }
+
+  /**
+   * Găng Nguyên Tố: 1 + tier orbs in a fan, each bursting where it hits (monster, wall or ground) with
+   * the player's element; from Truyền thuyết each element adds its own special.
+   */
+  private elementOrbs(p: GamePlayer, w: { damage: number; range: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
+    const s = p.sim.state;
+    const eyeY = s.y + 1;
+    const tier = p.state.weaponTier;
+    const n = 1 + tier;
+    const el = p.state.element;
+    const radius = GAUNTLET_FX.radius + GAUNTLET_FX.radiusPerTier * tier;
+    const special = tier >= ULT_TIER;
+    for (let k = 0; k < n; k++) {
+      const a = yaw + (k - (n - 1) / 2) * GAUNTLET_FX.spread;
+      const cp = Math.cos(pitch);
+      const dx = Math.sin(a) * cp;
+      const dy = Math.sin(pitch);
+      const dz = Math.cos(a) * cp;
+      // Không gian (BLINK) orbs at Truyền thuyết pass through walls.
+      let along = special && el === 'BLINK' ? w.range : this.wallT(s.x, eyeY, s.z, dx, dy, dz, w.range);
+      for (const b of this.alive()) {
+        const ox = b.m.x - s.x;
+        const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
+        const oz = b.m.z - s.z;
+        const t2 = ox * dx + oy * dy + oz * dz;
+        if (t2 < 0 || t2 > along) continue;
+        if (Math.hypot(ox - dx * t2, oy - dy * t2, oz - dz * t2) > this.radius(b) + 0.45) continue;
+        along = t2;
+      }
+      if (dy < -1e-3) along = Math.min(along, -eyeY / dy);
+      const cx = s.x + dx * along;
+      const cz = s.z + dz * along;
+      const cy = eyeY + dy * along;
+      this.ctx.flash?.('EORB', p.id, s.x, s.z, cx, cz, eyeY, cy);
+      this.orbBlast(p, cx, cy, cz, radius, GAUNTLET_FX.orbMul, roll, el, special, t, k === 0);
+      // Phân thân: every orb bursts twice.
+      if (special && el === 'CLONE') {
+        const r = this.ctx.rng() * Math.PI * 2;
+        this.orbBlast(p, cx + Math.cos(r) * 1.6, cy, cz + Math.sin(r) * 1.6, radius * 0.7, GAUNTLET_FX.orbMul * 0.6, roll, el, false, t, false);
+      }
+    }
+  }
+
+  private orbBlast(p: GamePlayer, cx: number, cy: number, cz: number, radius: number, mul: number, roll: () => { dmg: number; crit: boolean }, el: string, special: boolean, t: number, weaponHit: boolean): void {
+    this.ctx.flash?.('EBLAST', p.id, cx, cz, cx, cz, cy, radius);
+    const s = p.sim.state;
+    const hit: MonsterBrain[] = [];
+    for (const b of this.alive()) {
+      if (Math.hypot(b.m.x - cx, b.m.z - cz) > radius + this.radius(b) || Math.abs(this.centerY(b) - cy) > radius + 1.5) continue;
+      const r = roll();
+      this.damage(b, r.dmg * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: weaponHit && hit.length === 0 });
+      if (b.m.state !== 'DIE' && el) this.classes.applyElement(el === 'CLONE' || el === 'SWAP' || el === 'BLINK' ? 'DARK' : el, b, p, t, cx, cz);
+      hit.push(b);
+    }
+    if (!special || !el) return;
+    switch (el) {
+      case 'FIRE':
+        this.elements.addZone('FIREPATCH', p, cx, cz, radius * 0.8, 3, p.state.elementLevel, undefined, t);
+        break;
+      case 'WIND':
+        this.elements.addZone('VORTEX', p, cx, cz, radius, 2.5, p.state.elementLevel, undefined, t);
+        break;
+      case 'WATER':
+        for (const b of hit) {
+          if (isBoss(b.m.kind)) continue;
+          const dx = b.m.x - cx;
+          const dz = b.m.z - cz;
+          const d = Math.hypot(dx, dz) || 1;
+          b.m.x += (dx / d) * 3;
+          b.m.z += (dz / d) * 3;
+        }
+        break;
+      case 'THUNDER': {
+        let from = hit[0];
+        const seen = new Set(hit);
+        for (let k = 0; from && k < 3; k++) {
+          let next: MonsterBrain | null = null;
+          let best = 7;
+          for (const o of this.alive()) {
+            if (seen.has(o)) continue;
+            const d = Math.hypot(o.m.x - from.m.x, o.m.z - from.m.z);
+            if (d < best) {
+              best = d;
+              next = o;
+            }
+          }
+          if (!next) break;
+          seen.add(next);
+          this.ctx.flash?.('ZAP', p.id, from.m.x, from.m.z, next.m.x, next.m.z, this.centerY(from), this.centerY(next));
+          this.damage(next, roll().dmg * mul, p, t, { magic: true });
+          from = next;
+        }
+        break;
+      }
+      case 'EARTH':
+        this.ctx.flash?.('QUAKE', p.id, cx, cz);
+        for (const b of hit) b.stunUntil = Math.max(b.stunUntil, t + 1.2 * (isBoss(b.m.kind) ? 0.3 : 1));
+        break;
+      case 'DARK':
+        for (const b of hit) if (!isBoss(b.m.kind)) b.confusedUntil = Math.max(b.confusedUntil, t + 3);
+        break;
+      case 'SWAP':
+        // Hoán đổi: everything nearby is yanked into the blast.
+        for (const b of this.alive()) {
+          if (isBoss(b.m.kind) || Math.hypot(b.m.x - cx, b.m.z - cz) > radius * 2.2) continue;
+          b.m.x += (cx - b.m.x) * 0.7;
+          b.m.z += (cz - b.m.z) * 0.7;
+        }
+        break;
+      default:
+        break;
     }
   }
 
@@ -1893,6 +2007,8 @@ export class Castle implements ServerMinigame {
   private contact(b: MonsterBrain, p: GamePlayer, t: number): void {
     if (t < b.hitReady) return;
     if (this.monsterSwimming(b)) return; // swimming: can't bite
+    // Not through walls.
+    if (!this.los(b.m.x, Math.min(this.centerY(b), b.m.y + 1.2), b.m.z, p.sim.state.x, p.sim.state.y + 0.9, p.sim.state.z)) return;
     const s = p.sim.state;
     const m = b.m;
     if (Math.hypot(s.x - m.x, s.z - m.z) > this.radius(b) + 0.6 || Math.abs(s.y + 0.8 - this.centerY(b)) > 1.6 + this.radius(b)) return;
@@ -2815,6 +2931,11 @@ export class Castle implements ServerMinigame {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       a.z += a.vz * dt;
+      // Into a wall: stuck there.
+      if (this.ledges.some((b) => a.x >= b.minX && a.x <= b.maxX && a.z >= b.minZ && a.z <= b.maxZ && a.y < b.top)) {
+        this.arrows.splice(i, 1);
+        continue;
+      }
       const victim = players.find((p) => {
         const s = p.sim.state;
         return Math.hypot(s.x - a.x, s.z - a.z) < 0.55 && a.y > s.y && a.y < s.y + 1.6;
@@ -2981,6 +3102,30 @@ export class Castle implements ServerMinigame {
     if (parseTerrain(this.state.terrain)[side] !== 'MAZE') return false;
     const f = sideFrame(side, b.m.x, b.m.z);
     return f.r > CASTLE_MAZE.rows[CASTLE_MAZE.rows.length - 1]! - 2 && Math.abs(f.l) < CASTLE_MAZE.half + 2;
+  }
+
+  /**
+   * Distance along the unit ray (dx, dy, dz) from (ox, oy, oz) to the first wall / tower / terrain
+   * block, or `max`. The block the shooter stands on is ignored (shooting down off the wall).
+   */
+  private wallT(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+    let best = max;
+    for (const b of this.ledges) {
+      if (ox >= b.minX && ox <= b.maxX && oz >= b.minZ && oz <= b.maxZ) continue; // under our feet / inside it
+      const t = rayBox(ox, oy, oz, dx, dy, dz, b);
+      if (t !== null && t > 0.05 && t < best) best = t;
+    }
+    return best;
+  }
+
+  /** Clear line from A to B (nothing solid in between)? */
+  private los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 0.5) return true;
+    return this.wallT(ax, ay, az, dx / d, dy / d, dz / d, d) >= d - 0.05;
   }
 
   /** A walking monster in the moat water (not on a bridge) swims and cannot attack. */
