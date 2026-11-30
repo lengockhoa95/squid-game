@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, SOULS, SOUL_TIER, upgradePrice,
-  isMountId, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
+  isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -94,6 +94,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
         {shopOpen ? vi.castleShopClose : vi.castleShop} <kbd>B</kbd>
       </button>
       <AutoFightToggle />
+      <SwimBadge net={net} />
       <MountBadge net={net} mount={v.mount} mounts={v.mounts} hp={v.mountHp} />
       {bag.length > 0 && (
         <div className="castle-bag">
@@ -212,6 +213,21 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
       )}
     </>
   );
+}
+
+/** In the moat: swimming, no attacks. */
+function SwimBadge({ net }: { net: MatchNetAdapter }) {
+  const [on, setOn] = useState(false);
+  useAnimationFrame(() => {
+    const state = net.getState();
+    const me = state?.players.get(net.localId);
+    const castle = state?.castle;
+    if (!me || !castle) return;
+    const up = [0, 1, 2, 3].map((i) => (castle.bridges[i] === '1' ? 1 : 0));
+    const now = !me.mount && swimming(me.x, me.y, me.z, up);
+    if (now !== on) setOn(now);
+  });
+  return on ? <div className="castle-swim">{vi.castleSwimming}</div> : null;
 }
 
 /** Tự Đánh on / off (V). */

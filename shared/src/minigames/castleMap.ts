@@ -155,6 +155,11 @@ export function pitTileAt(x: number, z: number): number {
   return side * PIT_TILES_PER_SIDE + row * PIT.cols + col;
 }
 
+/** Swimming in the moat (on the water, not on a bridge): no attacks while swimming. */
+export function swimming(x: number, y: number, z: number, bridgeUp?: ArrayLike<number>): boolean {
+  return y < 0.3 && inMoat(x, z, bridgeUp);
+}
+
 /** In the moat water (`bridgeUp[side]` truthy: that side's drawbridge is raised, its lane is water too). */
 export function inMoat(x: number, z: number, bridgeUp?: ArrayLike<number>): boolean {
   const ring = Math.max(Math.abs(x), Math.abs(z));
@@ -190,7 +195,7 @@ export function shuffleTerrain(rng: () => number): string {
 }
 
 /** Mê Cung: hedge rows between the pits and the lair, a gap at alternating ends. */
-export const CASTLE_MAZE = { rows: [38.4, 36.2, 34] as readonly number[], half: 12, gap: 3.4, thick: 0.7, top: 2.3 } as const;
+export const CASTLE_MAZE = { rows: [40, 37, 34] as readonly number[], half: 16, gap: 3.6, thick: 0.8, top: 3.4, lairR: 42.6, bigRadius: 1 } as const;
 /** Lateral centre of row k's gap (+ end for even rows, − for odd). */
 export function mazeGap(k: number): number {
   return (k % 2 === 0 ? 1 : -1) * (CASTLE_MAZE.half - CASTLE_MAZE.gap / 2);
@@ -355,7 +360,8 @@ export function castleStep(cw: CastleWorld): StepFn {
     const wading = s.y < 0.1 && inMoat(s.x, s.z, cw.bridgeUp);
     tmp.dirX = intent.dirX * (wading ? MOAT.slow : 1);
     tmp.dirZ = intent.dirZ * (wading ? MOAT.slow : 1);
-    tmp.jump = intent.jump;
+    // Swimming: no jumping out of the water (walk out at the bank).
+    tmp.jump = intent.jump && !wading;
     stepCharacter(s, tmp, dt, cw.world);
     if (s.grounded && s.y < 0.05 && padUnder(s) >= 0) {
       s.vy = PAD.launch; // boing — onto the wall

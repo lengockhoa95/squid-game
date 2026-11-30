@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  MAP, MOAT, MONSTERS, PIT, PLAYER_HP, castleStairs, sidePoint, RARITIES, WEAPONS, applyPitTiles, applyTerrain, castleStep, createCastleWorld, isBoss, isWeaponId,
+  MAP, MOAT, MONSTERS, PIT, PLAYER_HP, castleStairs, sidePoint, RARITIES, WEAPONS, applyPitTiles, applyTerrain, castleStep, swimming, createCastleWorld, isBoss, isWeaponId,
   type MonsterKind, type QualityPreset,
 } from '@sp/shared';
 import type { MatchState } from '@sp/shared/schema';
@@ -277,8 +277,11 @@ class CastleView implements MinigameView {
           if (g.position.y > 0) e.model.root.rotation.x -= dt * 9;
           else e.fling.vx = e.fling.vz = 0;
         } else if (e.freezeT <= 0) {
+          // Swimming across the moat: sunk to the shoulders.
+          const swim = !MONSTERS[e.kind]?.fly && !isBoss(e.kind) && swimming(mon.x, mon.y, mon.z, this.cw.bridgeUp) ? -0.55 * e.scale : 0;
           g.position.x += (mon.x - g.position.x) * k;
-          g.position.y += (mon.y - g.position.y) * k;
+          g.position.y += (mon.y + swim - g.position.y) * k;
+          if (swim < 0 && Math.random() < dt * 3) this.fx.decal('circle_01', 0xdff4ff, { x: mon.x, y: 0.08, z: mon.z }, 0, 0, 0.4, 1.8, 0.8, true, 0.5);
           g.position.z += (mon.z - g.position.z) * k;
         }
         e.model.root.rotation.y = mon.yaw;

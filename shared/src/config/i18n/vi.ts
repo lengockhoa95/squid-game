@@ -181,6 +181,7 @@ export const vi = {
   castleAutoOn: '⚔ Tự đánh: BẬT',
   castleAutoOff: '⚔ Tự đánh: tắt',
   castleAutoHint: 'Tự đánh quái gần nhất trong tầm vũ khí (giữ chuột trái cũng đánh liên tục)',
+  castleSwimming: '🏊 Đang bơi: không đánh được, lên bờ để chiến!',
   castleGems: 'Khảm Ngọc',
   castleGemSet: 'Đã khảm',
   castleSouls: 'Hồn',

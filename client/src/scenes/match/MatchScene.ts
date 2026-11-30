@@ -6,7 +6,7 @@ import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -160,6 +160,7 @@ class MatchScene implements GameScene {
       a.model.group.rotation.y = f.yaw;
     }
     this.updateMounts(dt, state);
+    this.updateSwimmers(state);
     this.autoAttack();
     this.updateCameraTarget();
     if (this.view) {
@@ -267,6 +268,20 @@ class MatchScene implements GameScene {
     this.faceToward(this.net.localId, aim.yaw); // turn at once, the server confirms with the slash/shot
     combatFeel.lastAttack = performance.now();
     this.net.sendAttack(aim.yaw, aim.pitch);
+  }
+
+  /** Thủ Thành moat: swimmers sink to the chest and leave ripples. */
+  private updateSwimmers(state: MatchState): void {
+    const castle = state.castle;
+    if (!castle || state.currentGame !== 'CASTLE') return;
+    const up = [0, 1, 2, 3].map((i) => (castle.bridges[i] === '1' ? 1 : 0));
+    for (const [id, a] of this.actors) {
+      const p = state.players.get(id);
+      const g = a.model.group;
+      if (!p || isMountId(p.mount) || !swimming(g.position.x, g.position.y, g.position.z, up)) continue;
+      g.position.y -= 0.85 - Math.sin(performance.now() / 300 + g.position.x) * 0.06;
+      if (Math.random() < 0.08) this.effects.fx.decal('circle_01', 0xdff4ff, { x: g.position.x, y: 0.08, z: g.position.z }, 0, 0, 0.4, 1.6, 0.8, true, 0.6);
+    }
   }
 
   /** Hold to attack: repeat at most every AUTO_MS (the server keeps the weapon's own pace). */

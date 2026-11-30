@@ -1232,10 +1232,10 @@ describe('Castle (Thủ Thành)', () => {
     p.sim.reset(0, 0, 0);
     let t = run(game, players, 0, 0.1);
     // A slime from the maze side's lair gets through without walking through the hedges.
-    const sl = (game as unknown as Spawner).spawn('SLIME', t, 50, maze, sidePoint(maze, 40, 0));
+    const sl = (game as unknown as Spawner).spawn('SLIME', t, 50, maze, sidePoint(maze, 42.6, 0));
     const hedges = mazeBoxes(maze);
     let clipped = false;
-    for (let i = 0; i < 60 * 30; i++) {
+    for (let i = 0; i < 60 * 80; i++) {
       t = run(game, players, t, 1 / 60);
       if (hedges.some((h) => sl.m.x > h.minX + 0.05 && sl.m.x < h.maxX - 0.05 && sl.m.z > h.minZ + 0.05 && sl.m.z < h.maxZ - 0.05)) clipped = true;
       if (sideFrame(maze, sl.m.x, sl.m.z).r < 32) break;
@@ -1252,6 +1252,31 @@ describe('Castle (Thủ Thành)', () => {
     p.sim.reset(0, 0, 0);
     t = run(game, players, t, WINCH.upSeconds + 0.5);
     expect(match.castle!.bridges[bridge]).toBe('0');
+  });
+
+  it('swimming in the moat: no attacks for players, no bites for monsters; no jumping out', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MOAT, sidePoint, castleStep, createCastleWorld } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    const water = sidePoint(0, (MOAT.rIn + MOAT.rOut) / 2, 8);
+    p.sim.reset(water.x, water.z, 0);
+    let t = run(game, players, 0, 0.1);
+    const m = g.spawn('SKELETON', t, 50, 0, { x: water.x, z: water.z + 1.2 });
+    const hp = m.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(m.m.hp).toBe(hp); // swimming: no swing
+    t = run(game, players, t, 2);
+    expect(p.state.hp).toBe(100); // the skeleton swims too: no bite
+    // No jumping in the water.
+    const cw = createCastleWorld();
+    const step = castleStep(cw);
+    const s = { x: water.x, y: 0, z: water.z, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true, airJumps: 0 };
+    step(s, { dirX: 0, dirZ: 0, jump: true }, 1 / 60, 0);
+    expect(s.vy).toBeLessThanOrEqual(0);
   });
 
   it('Đêm Cá Mập: the sharks leap at players on the moat banks', async () => {

@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -503,6 +503,7 @@ export class Castle implements ServerMinigame {
   handleSkill(id: string, t: number, aimYaw: number, aimPitch: number): void {
     const p = this.player(id);
     if (!p || p.state.roundState !== 'ACTIVE' || p.state.downed || t < p.state.stunUntil) return;
+    if (swimming(p.sim.state.x, p.sim.state.y, p.sim.state.z, this.cw.bridgeUp)) return;
     const pitch = Math.max(-1.2, Math.min(1.4, Number.isFinite(aimPitch) ? aimPitch : 0));
     this.classes.skill(p, Number.isFinite(aimYaw) ? aimYaw : p.sim.state.yaw, pitch, t);
   }
@@ -510,6 +511,8 @@ export class Castle implements ServerMinigame {
   private attackNow(id: string, t: number, aimYaw?: number, aimPitch?: number): void {
     const p = this.player(id);
     if (!p || p.state.roundState !== 'ACTIVE' || p.state.downed || t < (this.attackReady.get(id) ?? 0)) return;
+    // Swimming in the moat: hands busy.
+    if (swimming(p.sim.state.x, p.sim.state.y, p.sim.state.z, this.cw.bridgeUp)) return;
     const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
     const perks = parsePerks(p.state.perks);
     const w = weaponStats(weapon, p.state.weaponTier, perks);
@@ -1647,7 +1650,8 @@ export class Castle implements ServerMinigame {
     m.kind = kind;
     const boss = isBoss(kind);
     const lane = (this.ctx.rng() * 2 - 1) * (MAP.door - 0.6);
-    const pos = at ?? sidePoint(side, MAP.lairR, boss ? 0 : (this.ctx.rng() * 2 - 1) * MAP.lairSpread);
+    const lairR = parseTerrain(this.state.terrain)[side] === 'MAZE' ? CASTLE_MAZE.lairR : MAP.lairR;
+    const pos = at ?? sidePoint(side, lairR, boss ? 0 : (this.ctx.rng() * 2 - 1) * MAP.lairSpread);
     m.x = pos.x;
     m.z = pos.z;
     m.y = info.fly;
@@ -1791,7 +1795,7 @@ export class Castle implements ServerMinigame {
     }
     const target = gateDown ? sidePoint(b.side, MAP.wallOut - 0.5, 0) : sidePoint(b.side, MAP.wallOut + rad, b.lane);
     // Mê Cung: wind through the hedge rows.
-    if (parseTerrain(this.state.terrain)[b.side] === 'MAZE' && !MONSTERS[b.m.kind as MonsterKind].fly) {
+    if (parseTerrain(this.state.terrain)[b.side] === 'MAZE' && !MONSTERS[b.m.kind as MonsterKind].fly && this.radius(b) <= CASTLE_MAZE.bigRadius) {
       const wp = mazeWaypoint(r, l);
       if (wp) return { ...sidePoint(b.side, wp.r, wp.l), atTarget: false };
     }
@@ -1888,6 +1892,7 @@ export class Castle implements ServerMinigame {
   /** Contact attack on a player next to the monster. */
   private contact(b: MonsterBrain, p: GamePlayer, t: number): void {
     if (t < b.hitReady) return;
+    if (this.monsterSwimming(b)) return; // swimming: can't bite
     const s = p.sim.state;
     const m = b.m;
     if (Math.hypot(s.x - m.x, s.z - m.z) > this.radius(b) + 0.6 || Math.abs(s.y + 0.8 - this.centerY(b)) > 1.6 + this.radius(b)) return;
@@ -1963,7 +1968,7 @@ export class Castle implements ServerMinigame {
       m.state = 'ATTACK';
       m.yaw = Math.atan2(s.x - m.x, s.z - m.z);
     }
-    if (d <= ARCHER_AI.range && t >= (b.shootReady ?? 0)) {
+    if (d <= ARCHER_AI.range && t >= (b.shootReady ?? 0) && !this.monsterSwimming(b)) {
       b.shootReady = t + ARCHER_AI.cooldown * (b.elite === 'FAST' ? 0.6 : 1) * (m.enraged ? ENRAGE.cooldownMul : 1);
       const fy = this.centerY(b) + 0.2;
       const ty = s.y + 1;
@@ -2971,11 +2976,25 @@ export class Castle implements ServerMinigame {
     });
   }
 
+  private inMazeArea(b: MonsterBrain): boolean {
+    const side = sideOf(b.m.x, b.m.z);
+    if (parseTerrain(this.state.terrain)[side] !== 'MAZE') return false;
+    const f = sideFrame(side, b.m.x, b.m.z);
+    return f.r > CASTLE_MAZE.rows[CASTLE_MAZE.rows.length - 1]! - 2 && Math.abs(f.l) < CASTLE_MAZE.half + 2;
+  }
+
+  /** A walking monster in the moat water (not on a bridge) swims and cannot attack. */
+  private monsterSwimming(b: MonsterBrain): boolean {
+    return !MONSTERS[b.m.kind as MonsterKind].fly && !isBoss(b.m.kind) && b.m.y < 0.3 && inMoat(b.m.x, b.m.z, this.cw.bridgeUp);
+  }
+
   /** Hedges and pillars stop walking monsters too (pushed out to the nearest face). */
   private terrainBlock(): void {
     if (this.terrainSolid.length === 0) return;
     for (const b of this.alive()) {
       if (MONSTERS[b.m.kind as MonsterKind].fly || b.m.state === 'BURROW' || b.m.kind === 'GHOST') continue;
+      // Too big for the maze's lanes: titans, yetis and bosses crash straight through the hedges.
+      if (this.radius(b) > CASTLE_MAZE.bigRadius && this.inMazeArea(b)) continue;
       const m = b.m;
       const rad = this.radius(b) * 0.8;
       for (const box of this.terrainSolid) {

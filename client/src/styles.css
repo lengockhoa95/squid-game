@@ -1069,3 +1069,4 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .soul-gauge b { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; color: #fff; text-shadow: 0 1px 2px #000; }
 .soul-gauge.is-full { box-shadow: 0 0 14px #7cf7ff; animation: soul-pulse 0.8s ease-in-out infinite alternate; }
 @keyframes soul-pulse { from { box-shadow: 0 0 6px #7cf7ff; } to { box-shadow: 0 0 18px #7cf7ff; } }
+.castle-swim { position: absolute; left: 50%; top: 42%; transform: translateX(-50%); padding: 6px 16px; border-radius: 999px; background: rgba(20, 90, 150, 0.85); color: #e8f6ff; font-weight: 800; font-size: 14px; pointer-events: none; box-shadow: 0 0 12px rgba(120, 200, 255, 0.6); }
