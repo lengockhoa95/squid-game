@@ -410,7 +410,7 @@ class KenneyBody implements CharacterBody {
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
     const holder = new THREE.Group();
     holder.name = 'fan';
-    holder.position.set(0, 0.5, -0.3);
+    holder.position.set(0, 0.55, -0.32);
     for (let i = 0; i < n; i++) {
       const sw = createWeaponModel('weapon-sword');
       if (!sw) continue;
@@ -419,7 +419,7 @@ class KenneyBody implements CharacterBody {
         if (!mesh.isMesh) return;
         const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
           const c = mt.clone() as THREE.MeshStandardMaterial;
-          if (c.emissive) c.emissive.copy(color).multiplyScalar(0.25 + tier * 0.1);
+          if (c.emissive) c.emissive.copy(color).multiplyScalar(0.35 + tier * 0.1);
           this.weaponMats.push(c);
           return c;
         });
@@ -429,9 +429,14 @@ class KenneyBody implements CharacterBody {
       const a = n === 1 ? 0 : -half + (2 * half * i) / (n - 1);
       const pivot = new THREE.Group();
       pivot.rotation.set(-0.25, 0, a);
-      sw.scale.setScalar(0.95);
+      // Long, slim flying swords (stretched along the blade) with a soft glow.
+      sw.scale.set(1.05, 1.75, 1.05);
       sw.position.y = 0.12;
       pivot.add(sw);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.45 }));
+      glow.scale.set(0.25, 0.9, 1);
+      glow.position.y = 0.55;
+      pivot.add(glow);
       holder.add(pivot);
       this.fan.push(pivot);
       this.fanAway.push(0);

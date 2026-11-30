@@ -1369,6 +1369,20 @@ describe('Castle (Thủ Thành)', () => {
     expect(g.gates.get(p.id)!.level).toBeLessThanOrEqual(Math.max(0, before - 2));
   });
 
+  it('just revived: 3 seconds without taking damage', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as { standUp(p: unknown, hp: number, t: number): void; hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void };
+    const p = players[0]!;
+    g.standUp(p, 50, 10);
+    g.hurt(p, 30, 0, 0, 11, 0, 0);
+    expect(p.state.hp).toBe(50);
+    g.hurt(p, 30, 0, 0, 13.5, 0, 0);
+    expect(p.state.hp).toBeLessThan(50);
+  });
+
   it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { sidePoint, MAP } = await import('@sp/shared');

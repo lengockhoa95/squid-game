@@ -4,6 +4,7 @@ import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
+import { dotTexture } from './WeaponFx.ts';
 
 const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
@@ -56,13 +57,19 @@ export class MysticFx {
         const end = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
         const sword = createWeaponModel('weapon-sword');
         if (!sword) return;
-        sword.scale.setScalar(1.6);
+        sword.scale.set(2.2, 3.4, 2.2); // a long flying blade
         const holder = new THREE.Group();
         holder.add(sword);
         sword.rotation.x = Math.PI / 2; // point along +z of the holder
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: 0x9fe8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }));
+        halo.scale.set(1.2, 1.2, 1);
+        holder.add(halo);
+
         const dist = start.distanceTo(end);
         const out = Math.max(0.12, dist / 40);
         const life = out * 2 + 0.05;
+        const trail = this.w.ribbon(start, start.clone(), 0x9fe8ff, 0.35, life, 1, 'tail');
+        const tail = new THREE.Vector3();
         const tmp = new THREE.Vector3();
         let hit = false;
         fx.custom(holder, life, (_f, _dt, age) => {
@@ -80,8 +87,11 @@ export class MysticFx {
             holder.position.lerpVectors(end, home, f);
             holder.lookAt(home);
           }
-          if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.5, size1: 0.1 });
-        });
+          // A light trail a couple of metres behind the blade.
+          const dir = tail.copy(holder.position).sub(start);
+          trail.set(dir.lengthSq() > 4 ? holder.position.clone().sub(dir.normalize().multiplyScalar(2.2)) : start, holder.position);
+          if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.6, size1: 0.1 });
+        }, () => halo.material.dispose());
         break;
       }
       case 'GATE': {

@@ -35,11 +35,22 @@ export class MonsterFx {
   }
 
   handles(kind: string): boolean {
-    return kind === 'COCOON' || ONE_SHOT.has(kind);
+    return kind === 'COCOON' || kind === 'IFRAME' || ONE_SHOT.has(kind);
   }
+
+  private readonly bubbleGeo = new THREE.SphereGeometry(1.05, 20, 14);
+  private readonly bubbleMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending });
 
   create(e: ElementEffect): THREE.Object3D | null {
     if (ONE_SHOT.has(e.kind)) return new THREE.Group();
+    if (e.kind === 'IFRAME') {
+      // Just revived: a golden bubble (blinks out at the end).
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(this.bubbleGeo, this.bubbleMat);
+      b.position.y = 0.9;
+      g.add(b);
+      return g;
+    }
     if (e.kind !== 'COCOON') return null;
     const g = new THREE.Group();
     const c = new THREE.Mesh(this.cocoonGeo, this.webMat);
@@ -50,6 +61,13 @@ export class MonsterFx {
 
   animate(o: THREE.Object3D, e: ElementEffect, age: number, f: number): boolean {
     if (ONE_SHOT.has(e.kind)) return true;
+    if (e.kind === 'IFRAME') {
+      const p = this.actorPos(e.owner);
+      if (p) o.position.copy(p);
+      o.visible = f < 0.7 || Math.floor(age * 10) % 2 === 0;
+      o.scale.setScalar(1 + Math.sin(age * 6) * 0.04);
+      return true;
+    }
     if (e.kind !== 'COCOON') return false;
     const p = this.actorPos(e.owner);
     if (p) o.position.copy(p);
@@ -228,6 +246,8 @@ export class MonsterFx {
     this.chipGeo.dispose();
     this.webMat.dispose();
     this.cocoonGeo.dispose();
+    this.bubbleGeo.dispose();
+    this.bubbleMat.dispose();
     this.chunkGeo.dispose();
     this.chunkMat.dispose();
   }

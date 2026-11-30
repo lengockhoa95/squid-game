@@ -64,9 +64,9 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   // Găng Nguyên Tố: orbs of your element (more, bigger, wider blasts each tier; a special per element from Truyền thuyết).
   GAUNTLET: { id: 'GAUNTLET', name: 'Găng Nguyên Tố', model: 'proc:gauntlet', damage: 3.4, range: 22, arc: 0, ranged: true, cooldown: 0.7, special: 'ELEMORB' },
   // Phi Kiếm: swords fanned behind the back fly out one by one (3 + tier of them); Kiếm Trận from Truyền thuyết.
-  FLYSWORD: { id: 'FLYSWORD', name: 'Phi Kiếm', model: 'proc:flysword', damage: 2.6, range: 18, arc: 0, ranged: true, cooldown: 0.32, special: 'FLYSWORD' },
+  FLYSWORD: { id: 'FLYSWORD', name: 'Phi Kiếm', model: 'proc:flysword', damage: 3.6, range: 22, arc: 0, ranged: true, cooldown: 0.3, special: 'FLYSWORD' },
   // Phiên Thiên Ấn: a stone seal grows huge and drops from the sky where you aim.
-  SEAL: { id: 'SEAL', name: 'Phiên Thiên Ấn', model: 'proc:seal', damage: 9, range: 20, arc: 0, ranged: true, cooldown: 1.6, special: 'SEAL' },
+  SEAL: { id: 'SEAL', name: 'Phiên Thiên Ấn', model: 'proc:seal', damage: 15, range: 22, arc: 0, ranged: true, cooldown: 1.4, special: 'SEAL' },
   // Phi Tiêu Phân Ảnh: a star that splits into a fan mid-flight (twice from Truyền thuyết).
   SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.9, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
   // Bát Môn Độn Giáp: fists; keep punching to open the eight gates (faster, harder, then giant fist projections).
@@ -288,9 +288,13 @@ export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSB
 /** Găng Nguyên Tố: orbs = 1 + tier; each orb's share of the damage; blast radius by tier. */
 export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerTier: 0.3 } as const;
 /** Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks. */
-export const FLYSWORD_FX = { base: 3, max: 8, pierce: 2, rainEvery: 8, rainSwords: 12, rainRadius: 3.5, rainMul: 0.9 } as const;
+export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2 } as const;
+/** Phi Kiếm: swords thrown per attack by tier (more swords leave the fan at once higher up). */
+export function swordsPerThrow(tier: number): number {
+  return tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+}
 /** Phiên Thiên Ấn: falls after `fall` s; blast radius base + per tier; stun. */
-export const SEAL_FX = { fall: 0.55, radius: 2.2, radiusPerTier: 0.5, stun: 1 } as const;
+export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2, shock: 1.7, shockMul: 0.45 } as const;
 /** Phi Tiêu Phân Ảnh: splits after `splitAt` m into 2 + tier stars (spread), again from Truyền thuyết. */
 /**
  * Bát Môn Độn Giáp: every `hitsPerGate` punches in a row (fewer from Truyền thuyết) opens a gate;

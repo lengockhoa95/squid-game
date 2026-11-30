@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -111,6 +111,8 @@ const PVE = {
 } as const;
 
 const DIE_SECONDS = 1.2;
+/** Seconds of protection after getting back up. */
+const REVIVE_INVULN = 3;
 const DRAGON_CIRCLE = 24;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
@@ -168,6 +170,8 @@ export class Castle implements ServerMinigame {
   /** Phi Kiếm: next sword of the fan / swords thrown; Phiên Thiên Ấn seals falling. */
   private readonly swordIndex = new Map<string, number>();
   private readonly swordCount = new Map<string, number>();
+  /** Just revived: nothing hurts until then. */
+  private readonly invulnUntil = new Map<string, number>();
   /** Bát Môn: gates open per player, punches toward the next, last punch time. */
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
@@ -1376,23 +1380,32 @@ export class Castle implements ServerMinigame {
     if (special === 'FLYSWORD') {
       // The next sword of the fan flies out, piercing a couple of monsters, and comes back.
       const swords = Math.min(FLYSWORD_FX.max, FLYSWORD_FX.base + tier);
-      const n = (this.swordIndex.get(p.id) ?? 0) % swords;
-      this.swordIndex.set(p.id, n + 1);
-      const hit = new Set<MonsterBrain>();
+      // Higher tiers send 2–3 swords at once, fanned slightly.
+      const throws = swordsPerThrow(tier);
       let reach = 0;
-      for (let k = 0; k < FLYSWORD_FX.pierce; k++) {
-        const h = this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range, hit);
-        reach = h.along;
-        if (!h.b) break;
-        hit.add(h.b);
-      }
-      if (hit.size === 0 && dy < -1e-3) reach = Math.min(reach, -eyeY / dy);
-      this.ctx.flash?.('FLYSWORD', p.id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, n, eyeY + dy * reach);
       let first = true;
-      for (const b of hit) {
-        const r = roll();
-        this.damage(b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: first });
-        first = false;
+      for (let j = 0; j < throws; j++) {
+        const n = (this.swordIndex.get(p.id) ?? 0) % swords;
+        this.swordIndex.set(p.id, n + 1);
+        const a = yaw + (j - (throws - 1) / 2) * 0.08;
+        const ddx = Math.sin(a) * cp;
+        const ddz = Math.cos(a) * cp;
+        const hit = new Set<MonsterBrain>();
+        let r0 = 0;
+        for (let k = 0; k < FLYSWORD_FX.pierce; k++) {
+          const h = this.rayHit(s.x, eyeY, s.z, ddx, dy, ddz, w.range, hit);
+          r0 = h.along;
+          if (!h.b) break;
+          hit.add(h.b);
+        }
+        if (hit.size === 0 && dy < -1e-3) r0 = Math.min(r0, -eyeY / dy);
+        reach = Math.max(reach, r0);
+        this.ctx.flash?.('FLYSWORD', p.id, s.x, s.z, s.x + ddx * r0, s.z + ddz * r0, n, eyeY + dy * r0);
+        for (const b of hit) {
+          const r = roll();
+          this.damage(b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: first });
+          first = false;
+        }
       }
       // Kiếm Trận: every few swords, a ring of swords rains down where you aim.
       const count = (this.swordCount.get(p.id) ?? 0) + 1;
@@ -1547,10 +1560,24 @@ export class Castle implements ServerMinigame {
       this.ctx.flash?.('QUAKE', sl.p.id, sl.x, sl.z);
       let first = true;
       for (const b of this.alive()) {
-        if (Math.hypot(b.m.x - sl.x, b.m.z - sl.z) > sl.radius + this.radius(b) || Math.abs(b.m.y - sl.y) > 3) continue;
-        this.damage(b, sl.dmg, sl.p, t, { crit: sl.crit, weapon: first, pierceArmor: true });
-        first = false;
-        b.stunUntil = Math.max(b.stunUntil, t + SEAL_FX.stun * (isBoss(b.m.kind) ? 0.3 : 1));
+        const d = Math.hypot(b.m.x - sl.x, b.m.z - sl.z) - this.radius(b);
+        if (d > sl.radius * SEAL_FX.shock || Math.abs(b.m.y - sl.y) > 3) continue;
+        if (d <= sl.radius) {
+          // Crushed under the seal.
+          this.damage(b, sl.dmg, sl.p, t, { crit: sl.crit, weapon: first, pierceArmor: true });
+          first = false;
+          b.stunUntil = Math.max(b.stunUntil, t + SEAL_FX.stun * (isBoss(b.m.kind) ? 0.3 : 1));
+        } else {
+          // The shockwave around it.
+          this.damage(b, sl.dmg * SEAL_FX.shockMul, sl.p, t, { magic: true });
+          if (!isBoss(b.m.kind)) {
+            const dx = b.m.x - sl.x;
+            const dz = b.m.z - sl.z;
+            const dd = Math.hypot(dx, dz) || 1;
+            b.m.x += (dx / dd) * 1.5;
+            b.m.z += (dz / dd) * 1.5;
+          }
+        }
       }
     }
   }
@@ -3176,7 +3203,7 @@ export class Castle implements ServerMinigame {
 
   private hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void {
     amount *= monsterDamageMul(this.state.wave);
-    if (p.state.downed) return;
+    if (p.state.downed || t < (this.invulnUntil.get(p.id) ?? 0)) return;
     // Khiên Phép soaks damage first.
     if (p.state.shield > 0) {
       const soak = Math.min(p.state.shield, Math.round(amount));
@@ -3233,6 +3260,9 @@ export class Castle implements ServerMinigame {
     p.state.hp = hp;
     p.state.stunUntil = t;
     this.hurtAt.set(p.id, t);
+    // Just back up: a few seconds of protection (a golden bubble shows it).
+    this.invulnUntil.set(p.id, t + REVIVE_INVULN);
+    this.ctx.spawnEffect?.('IFRAME', p.id, p.sim.state.x, p.sim.state.z, REVIVE_INVULN);
   }
 
   private health(dt: number, t: number, active: readonly GamePlayer[]): void {
