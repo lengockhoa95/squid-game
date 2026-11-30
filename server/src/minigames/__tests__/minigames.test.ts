@@ -411,8 +411,8 @@ describe('Castle (Thủ Thành)', () => {
     expect(castleWaveCount(7)).toBe(10); // unknown values fall back to the default
     expect(isBossWave(5) && isBossWave(10) && !isBossWave(4)).toBe(true);
     const { isBoss } = await import('@sp/shared');
-    // Bosses rotate (Vua Slime → Minotaur → Rồng …); the final wave is always the dragon.
-    expect(castleWave(5, 4, 15)[0]!.kind).toBe('SLIME_KING');
+    // Bosses rotate (Cự Nhân → Minotaur → Vua Slime …); the final wave is always the dragon.
+    expect(castleWave(5, 4, 15)[0]!.kind).toBe('COLOSSUS');
     expect(castleWave(10, 4, 15)[0]!.kind).toBe('MINOTAUR');
     expect(castleWave(10, 4, 10)[0]!.kind).toBe('DRAGON');
     expect(castleWave(3, 4).some((s) => isBoss(s.kind))).toBe(false);
@@ -915,6 +915,76 @@ describe('Castle (Thủ Thành)', () => {
     expect(classes.damageMul(p, t)).toBeGreaterThan(full * 1.5);
     p.state.heroClass = 'DEADEYE';
     expect(classes.critBonus(p)).toBeGreaterThan(0);
+  });
+
+  it('Cự Nhân: boss order, nape hits deal x5, it slams players on the wall, the hook climbs its back', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { bossFor, COLOSSUS, MAP, WALL_TOP, sidePoint } = await import('@sp/shared');
+    expect(bossFor(5, 10)).toBe('COLOSSUS');
+    expect(bossFor(10, 10)).toBe('DRAGON');
+    expect([5, 10, 15, 20].map((w) => bossFor(w, 20))).toEqual(['COLOSSUS', 'MINOTAUR', 'SLIME_KING', 'DRAGON']);
+    const { ctx, players } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    type Brain = { m: { x: number; z: number; y: number; yaw: number; hp: number; maxHp: number; state: string } };
+    const g = game as unknown as {
+      spawn(kind: string, t: number, hpMul: number, side: number, at?: { x: number; z: number }): Brain;
+      damage(b: Brain, n: number, by: unknown, t: number, o: { weapon?: boolean }): void;
+    };
+    const [a, b] = players as [typeof players[0], typeof players[0]];
+    // Standing outside the north wall, facing the castle (+z), its back to the north.
+    const spot = sidePoint(0, MAP.wallOut + 2.4, 0);
+    const giant = g.spawn('COLOSSUS', 1, 1, 0, spot);
+    giant.m.yaw = Math.atan2(-spot.x, -spot.z);
+    a.state.weapon = 'SWORD';
+    a.sim.reset(spot.x + 3, spot.z, 0);
+    let hp = giant.m.hp;
+    g.damage(giant, 10, a, 1, { weapon: true });
+    expect(hp - giant.m.hp).toBeCloseTo(10);
+    // Right at the nape: x5.
+    const back = { x: giant.m.x - Math.sin(giant.m.yaw) * 1.2, z: giant.m.z - Math.cos(giant.m.yaw) * 1.2 };
+    a.sim.reset(back.x, back.z, 0);
+    a.sim.state.y = COLOSSUS.height * COLOSSUS.napeUp - 1;
+    hp = giant.m.hp;
+    g.damage(giant, 10, a, 1, { weapon: true });
+    expect(hp - giant.m.hp).toBeCloseTo(10 * COLOSSUS.napeMul);
+    // b on the wall walkway in reach: a telegraphed slam lands on them.
+    const wall = sidePoint(0, (MAP.wallIn + MAP.wallOut) / 2, 1);
+    a.sim.reset(-30, -30, 0);
+    b.sim.reset(wall.x, wall.z, 0);
+    b.sim.state.y = WALL_TOP;
+    const hpB = b.state.hp;
+    let t = run(game, players, 1, COLOSSUS.slamEvery + COLOSSUS.slamWind + 0.5);
+    expect(b.state.hp).toBeLessThan(hpB);
+    // Hook: aim at its body from the ground → pulled up to its back.
+    b.sim.reset(spot.x, spot.z + 10, Math.PI);
+    b.sim.state.y = 0;
+    const by = b.sim.state;
+    const dist = Math.hypot(giant.m.x - by.x, giant.m.z - by.z);
+    game.handleHook(b.id, t, Math.atan2(giant.m.x - by.x, giant.m.z - by.z), Math.atan2(4 - 1.2, dist));
+    expect(b.state.hookUntil).toBeGreaterThan(t);
+    expect(b.state.hookY).toBeGreaterThan(3); // up at its back, under the head
+  });
+
+  it('Hỏa Long: bigger and fiercer — rains telegraphed fireballs while flying', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { DRAGON, MONSTERS } = await import('@sp/shared');
+    expect(MONSTERS.DRAGON.radius).toBeGreaterThan(3);
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as { spawn(kind: string, t: number, hpMul: number, side: number, at?: { x: number; z: number }): unknown; fireballs: unknown[] };
+    g.spawn('DRAGON', 1, 1, 0, { x: 0, z: -25 });
+    const p = players[0]!;
+    p.sim.reset(0, -18, 0);
+    let fired = 0;
+    let t = 1;
+    for (let i = 0; i < 6; i++) {
+      t = run(game, players, t, 0.5);
+      fired = Math.max(fired, g.fireballs.length);
+    }
+    expect(fired).toBeGreaterThan(0);
+    expect(DRAGON.fireballDamage).toBeGreaterThan(0);
   });
 
   it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {

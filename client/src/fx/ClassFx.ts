@@ -14,7 +14,7 @@ export const TORNADO_TINT = [0x7bffb0, 0xff7a2f, 0xbff4ff, 0xfff27a, 0x3a9fff, 0
 /** Effects a class creates as a persistent object (moved / animated every frame). */
 const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL']);
 /** One-shot class flashes (particles only). */
-const ONE_SHOT = new Set(['ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN']);
+const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN']);
 
 /**
  * Visuals for the Thức Tỉnh class passives and R skills: flying element slashes, lightning arcs,
@@ -150,7 +150,7 @@ export class ClassFx {
         break;
       }
       case 'MARK': {
-        o.position.y = 0;
+        o.position.y = e.y;
         o.rotation.y += dt * 1.5;
         const pulse = 0.6 + Math.sin(age * 14) * 0.3;
         (o.children[0] as THREE.Mesh).material instanceof THREE.MeshBasicMaterial && (((o.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse * fade);
@@ -310,6 +310,34 @@ export class ClassFx {
         for (let k = 1; k <= 3; k++) fx.decal('circle_01', 0xffd23f, a.clone().lerp(b, k * 0.04), yaw, Math.PI / 2, 0.4, 2 + k, 0.35);
         fx.sprite({ tex: 'light_01', color: 0xffd23f, pos: a, life: 0.3, size: 3, size1: 0.6 });
         shake(local ? 0.4 : 0.1);
+        break;
+      }
+      case 'NAPE': {
+        // Đánh trúng gáy: a golden burst at the crystal.
+        const c = { x: e.x, y: e.y1, z: e.z };
+        fx.sprite({ tex: 'light_01', color: 0xffe14a, pos: c, life: 0.3, size: 5, size1: 1 });
+        fx.sprite({ tex: 'star_01', color: 0xffffff, pos: c, life: 0.25, size: 3, size1: 0.5, spin: 6 });
+        fx.sparks(c, 0xffd23f, 14, 7);
+        this.w.debris(c, this.shardGeo, this.w.chipMat(0xffe14a), 6, 5, 0.8);
+        shake(local ? 0.25 : 0.06);
+        break;
+      }
+      case 'COLOSSUS_FALL': {
+        // Timber: a line of dust and rubble where it lands.
+        const len = Math.hypot(e.x2 - e.x, e.z2 - e.z);
+        const dir = { x: (e.x2 - e.x) / (len || 1), z: (e.z2 - e.z) / (len || 1) };
+        const dummy = new THREE.Object3D();
+        let done = false;
+        fx.custom(dummy, 1.6, (ff) => {
+          if (ff < 0.55 || done) return;
+          done = true;
+          shake(0.6);
+          for (let k = 0; k <= 8; k++) {
+            const p = { x: e.x + dir.x * len * (k / 8), y: 0.3, z: e.z + dir.z * len * (k / 8) };
+            fx.smoke(p, 2.2, 3);
+            if (k % 2 === 0) this.w.groundHit({ x: p.x, y: 0.05, z: p.z }, 1.4);
+          }
+        });
         break;
       }
       case 'AWAKEN': {

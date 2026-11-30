@@ -25,7 +25,7 @@ const MAX_STEPS_PER_FRAME = 6;
 /** Other players are drawn this far in the past so there are always two snapshots to blend. */
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
-const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 3.6, MINOTAUR: 4.5, SLIME_KING: 2.8 };
+const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
 
@@ -304,14 +304,20 @@ class MatchScene implements GameScene {
       castle.monsters.forEach((m) => {
         if (m.state === 'DIE') return;
         const scale = m.elite === 'GIANT' ? 1.8 : m.elite ? 1.35 : 1;
-        const cy = m.y + ((MONSTER_HEIGHT[m.kind] ?? 1.4) * scale) / 2;
+        let cy = m.y + ((MONSTER_HEIGHT[m.kind] ?? 1.4) * scale) / 2;
+        if (m.kind === 'COLOSSUS') {
+          // Tall body: aim at the point of its axis nearest the camera ray (legs … nape).
+          const h2 = ray.dx * ray.dx + ray.dz * ray.dz;
+          const along = h2 > 1e-6 ? ((m.x - ray.ox) * ray.dx + (m.z - ray.oz) * ray.dz) / h2 : 0;
+          cy = Math.max(m.y + 0.5, Math.min(m.y + 8.8, ray.oy + ray.dy * along));
+        }
         const vx = m.x - ray.ox;
         const vy = cy - ray.oy;
         const vz = m.z - ray.oz;
         const t = vx * ray.dx + vy * ray.dy + vz * ray.dz;
         if (t < camDist * 0.6 || t >= best) return;
         const perp = Math.hypot(vx - ray.dx * t, vy - ray.dy * t, vz - ray.dz * t);
-        if (perp < 0.8 * scale + (m.kind === 'DRAGON' || m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.3)) best = t;
+        if (perp < 0.8 * scale + (m.kind === 'COLOSSUS' ? 2 : m.kind === 'DRAGON' ? 2.6 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.3)) best = t;
       });
     }
     for (const b of this.view?.aimBoxes ?? []) {
@@ -348,11 +354,11 @@ class MatchScene implements GameScene {
         const model = new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials);
         if (kind === 'DRAGON') {
           // Lie the (upright) flying dragon down so there is a back to sit on.
-          model.root.scale.setScalar(0.7);
+          model.root.scale.setScalar(0.42); // the boss model is 6 m: the mount is a small dragon
           const body = model.root.children[0];
           if (body) {
             body.rotation.x = 1.15;
-            body.position.set(0, 1.1, -1.2);
+            body.position.set(0, 1.83, -2); // (1.1, -1.2) at the old 0.7 scale
           }
         }
         this.root.add(model.root);

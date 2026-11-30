@@ -79,7 +79,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -152,7 +152,7 @@ export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
 }
 
-export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING';
+export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -175,25 +175,58 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   ARCHER: { kind: 'ARCHER', hp: 4, speed: 2.6, gateDps: 1, fly: 0, points: 2, radius: 0.5, huntsPlayers: false },
   SHIELD: { kind: 'SHIELD', hp: 10, speed: 2, gateDps: 4, fly: 0, points: 3, radius: 0.7, huntsPlayers: false },
   BOMBER: { kind: 'BOMBER', hp: 2, speed: 4.4, gateDps: 0, fly: 0, points: 2, radius: 0.5, huntsPlayers: false },
-  DRAGON: { kind: 'DRAGON', hp: 70, speed: 4, gateDps: 0, fly: 6, points: 0, radius: 2, huntsPlayers: true },
+  DRAGON: { kind: 'DRAGON', hp: 70, speed: 4.4, gateDps: 0, fly: 8, points: 0, radius: 3.2, huntsPlayers: true },
   MINOTAUR: { kind: 'MINOTAUR', hp: 70, speed: 3.2, gateDps: 6, fly: 0, points: 0, radius: 1.3, huntsPlayers: true },
   SLIME_KING: { kind: 'SLIME_KING', hp: 70, speed: 1.7, gateDps: 8, fly: 0, points: 0, radius: 1.8, huntsPlayers: true },
+  COLOSSUS: { kind: 'COLOSSUS', hp: 70, speed: 1.6, gateDps: 6, fly: 0, points: 0, radius: 2.2, huntsPlayers: true },
 };
 
 /** Bosses (one every BOSS_EVERY waves; the last wave is always the dragon). */
-export const BOSS_KINDS: readonly MonsterKind[] = ['SLIME_KING', 'MINOTAUR', 'DRAGON'];
-export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Rồng', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime' };
-export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 160, MINOTAUR: 150, SLIME_KING: 130 };
+export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'SLIME_KING', 'DRAGON'];
+/** Boss waves before the last one cycle through these; the last wave is always the dragon. */
+export const MID_BOSSES: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'SLIME_KING'];
+export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Hỏa Long', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime', COLOSSUS: 'Cự Nhân' };
+export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 200, MINOTAUR: 150, SLIME_KING: 130, COLOSSUS: 160 };
 
 export function isBoss(kind: string): boolean {
   return (BOSS_KINDS as readonly string[]).includes(kind);
 }
 
-/** Which boss comes on a boss wave: Vua Slime → Minotaur → Rồng → …, and always the dragon last. */
+/** Which boss comes on a boss wave: Cự Nhân → Minotaur → Vua Slime → …, and always the dragon last. */
 export function bossFor(wave: number, waves: number): MonsterKind {
   if (wave >= waves) return 'DRAGON';
-  return BOSS_KINDS[(Math.floor(wave / BOSS_EVERY) - 1) % BOSS_KINDS.length]!;
+  return MID_BOSSES[(Math.floor(wave / BOSS_EVERY) - 1) % MID_BOSSES.length]!;
 }
+
+/**
+ * Cự Nhân: a stone giant taller than the walls. It slams players (even up on the walls) after a
+ * telegraph, stomps around its feet and pounds the gate. Its weak spot is the glowing crystal on the
+ * nape: hits there deal napeMul damage (climb a tower or hook onto its back with T).
+ */
+export const COLOSSUS = {
+  height: 9,
+  /** Nape point (just under the back of its big head): this high up (× height), this far behind the axis (× radius). */
+  napeUp: 0.5,
+  napeBack: 0.95,
+  napeMul: 5,
+  /** Melee / chest distance (m) to the nape that counts as hitting it; ray tolerance for shots. */
+  napeReach: 3.2,
+  napeRay: 1.1,
+  slamEvery: 4,
+  slamWind: 1,
+  slamReach: 13,
+  slamRadius: 3.2,
+  slamDamage: 28,
+  slamKnock: 12,
+  stompEvery: 4,
+  stompRadius: 5,
+  stompDamage: 15,
+  /** Hook onto its back and cling there this long. */
+  clingSeconds: 3,
+  /** Falls forward when it dies, crushing monsters in front. */
+  fallLength: 9,
+  fallDamage: 60,
+} as const;
 
 /** Cung thủ xương: keeps its distance and shoots — players on the walls first. */
 export const ARCHER_AI = { range: 14, minRange: 7, cooldown: 2.2, damage: 10, arrowSpeed: 26 } as const;
@@ -468,15 +501,22 @@ export function weaponStats(weapon: WeaponId, tier: number, perks: Partial<Recor
 
 /** Dragon boss rhythm. */
 export const DRAGON = {
-  hpPerPlayer: 160,
+  hpPerPlayer: 200,
   /** Circles in the air for this long, then lands. */
   flySeconds: 7,
   landSeconds: 6,
   /** Fire breath (while landed): starts this long after landing, lasts breathSeconds. */
   breathDelay: 2,
   breathSeconds: 1.5,
-  breathRange: 8,
-  breathArc: 0.5,
+  breathRange: 12,
+  breathArc: 0.6,
+  /** While flying it rains fireballs on players (telegraphed). */
+  fireballEvery: 1.5,
+  fireballRadius: 3,
+  fireballDamage: 22,
+  /** Landing shockwave. */
+  landRadius: 6,
+  landDamage: 15,
   /** Points for damage dealt to the boss (per hp) and for the final blow. */
   pointsPerHp: 0.3,
   killBonus: 10,
@@ -489,8 +529,8 @@ export const MONSTER_HIT = { knockback: 9, stun: 0.6, cooldown: 1.4 } as const;
 export const PLAYER_HP = {
   max: 100,
   /** Damage by source. */
-  hit: { SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 18, MINOTAUR: 35, SLIME_KING: 25 } as Record<MonsterKind, number>,
-  breath: 30,
+  hit: { SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30 } as Record<MonsterKind, number>,
+  breath: 35,
   shark: 20,
   fall: 25,
   /** Regeneration after `regenDelay` seconds without damage. */

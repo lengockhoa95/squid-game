@@ -1,4 +1,4 @@
-import { MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, parseShop, weaponPrice, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, parseShop, weaponPrice, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
 import type { NPCBot, BotIO, NpcStrategy } from '../../npc/NPCBot.ts';
 import type { Castle } from './Logic.ts';
 
@@ -137,7 +137,16 @@ function inside(x: number, z: number): boolean {
 export function castleWaypoint(x: number, z: number, tx: number, tz: number): { x: number; z: number } {
   const meIn = inside(x, z);
   const goalIn = inside(tx, tz);
-  if (meIn && goalIn) return { x: tx, z: tz };
+  if (meIn && goalIn) {
+    // The keep stands in the middle of the yard: walk around it via its nearest corner.
+    if (!segmentHitsKeep(x, z, tx, tz)) return { x: tx, z: tz };
+    const k = KEEP.lowHalf + 1.6;
+    const corners = [{ x: k, z: k }, { x: -k, z: k }, { x: k, z: -k }, { x: -k, z: -k }];
+    const best = corners
+      .filter((c) => !segmentHitsKeep(x, z, c.x, c.z) && Math.hypot(c.x - x, c.z - z) > 0.6)
+      .sort((a, b) => Math.hypot(a.x - x, a.z - z) + Math.hypot(tx - a.x, tz - a.z) - Math.hypot(b.x - x, b.z - z) - Math.hypot(tx - b.x, tz - b.z))[0];
+    return best ?? { x: tx, z: tz };
+  }
   if (meIn !== goalIn) {
     // Through the gate on the outside point's side.
     const side = meIn ? sideOf(tx, tz) : sideOf(x, z);
@@ -161,6 +170,17 @@ export function castleWaypoint(x: number, z: number, tx: number, tz: number): { 
 function nearDoor(x: number, z: number, side: number): boolean {
   const p = sidePoint(side, (MAP.wallIn + MAP.wallOut) / 2, 0);
   return Math.hypot(p.x - x, p.z - z) < MAP.door;
+}
+
+function segmentHitsKeep(x0: number, z0: number, x1: number, z1: number): boolean {
+  const lim = KEEP.lowHalf + 0.5;
+  for (let k = 1; k < 16; k++) {
+    const f = k / 16;
+    const x = x0 + (x1 - x0) * f;
+    const z = z0 + (z1 - z0) * f;
+    if (Math.abs(x) < lim && Math.abs(z) < lim) return true;
+  }
+  return false;
 }
 
 function segmentHitsCastle(x0: number, z0: number, x1: number, z1: number): boolean {

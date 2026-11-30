@@ -708,6 +708,8 @@ export class ElementEffectsView {
     else if (kind === 'ESLASH' || kind === 'WIND_RING') audio.play('whoosh', 0.1);
     else if (kind === 'SPEAR_DROP' || kind === 'METEOR' || kind === 'DOOMSHOT' || kind === 'BLOOD_BURST') audio.play('rumble', 0.3);
     else if (kind === 'AWAKEN') audio.play('win', 0.2);
+    else if (kind === 'NAPE') audio.play('hitCrit', 0.3);
+    else if (kind === 'COLOSSUS_FALL') audio.play('rumble', 0.5);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

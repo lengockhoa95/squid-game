@@ -4,7 +4,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
-import { MINOTAUR_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
+import { COLOSSUS, MONSTERS } from '@sp/shared';
+import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
 
 /**
  * Quaternius "LowPoly Animated Monsters" (CC0) loaded from FBX once per page, then cloned.
@@ -18,7 +19,7 @@ const FILES: Record<FbxKind, { file: string; height: number }> = {
   SLIME: { file: 'Slime', height: 0.9 },
   SKELETON: { file: 'Skeleton', height: 1.6 },
   BAT: { file: 'Bat', height: 0.9 },
-  DRAGON: { file: 'Dragon', height: 3.6 },
+  DRAGON: { file: 'Dragon', height: 6 },
   // Mounts (Quaternius Farm Animals / Animal Pack Vol.2, CC0).
   HORSE: { file: '../mounts/Horse', height: 1.75 },
   WOLF: { file: '../mounts/Wolf', height: 1.15 },
@@ -85,6 +86,18 @@ export class MonsterModel {
   private readonly baseColors: THREE.Color[] = [];
 
   constructor(kind: MonsterKind | 'HORSE' | 'WOLF', fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
+    if (kind === 'COLOSSUS' && materials) {
+      const body = createNamedBody(materials, COLOSSUS_CHARACTER);
+      if (body) {
+        this.body = body;
+        this.bodySpeed = 1.3;
+        body.group.scale.setScalar(COLOSSUS.height / 1.14);
+        this.root.add(body.group);
+        this.stoneSkin(body.group);
+        this.giantDetails();
+        return;
+      }
+    }
     if (kind === 'MINOTAUR' && materials) {
       const body = createNamedBody(materials, MINOTAUR_CHARACTER);
       if (body) {
@@ -97,10 +110,10 @@ export class MonsterModel {
     // New monster kinds reuse the Quaternius models with their own colours and props.
     const fbx: FbxKind =
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
-        : kind === 'MINOTAUR' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
+        : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind;
     this.kind = fbx;
-    const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : FILES[fbx].height;
+    const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : FILES[fbx].height;
     const loaded = library.get(fbx);
     if (!loaded) {
       // Not loaded (yet / failed): a coloured blob so the game stays playable.
@@ -229,6 +242,61 @@ export class MonsterModel {
   }
 
   private readonly extraGeo: THREE.BufferGeometry[] = [];
+  /** Walk cycle speed for big bodies (the giant strides slowly). */
+  private bodySpeed = 3;
+  /** Cự Nhân's nape crystal (pulses). */
+  private nape: THREE.Mesh | null = null;
+  private time = 0;
+
+  /** Stone skin with a molten glow (own material copies; tint / glow / hit flash work on them). */
+  private stoneSkin(group: THREE.Object3D): void {
+    const stone = new THREE.Color(0x7d6d64);
+    group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
+        const c = mt.clone() as THREE.MeshStandardMaterial;
+        this.ownedMaterials.push(c);
+        // A statue: no painted texture, one stone colour (slightly varied per part).
+        c.map = null;
+        if (c.color) {
+          c.color.copy(stone).offsetHSL(0, 0, (this.tinted.length % 3) * 0.04 - 0.04);
+          this.tinted.push(c as unknown as THREE.MeshPhongMaterial);
+          this.baseColors.push(c.color.clone());
+        }
+        if (c.emissive) c.emissive.setHex(0x2a0c04);
+        c.needsUpdate = true;
+        return c;
+      });
+      mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!;
+      mesh.castShadow = true;
+    });
+  }
+
+  /** Glowing eyes and the weak spot on the nape (a bright crystal with a halo). */
+  private giantDetails(): void {
+    const H = COLOSSUS.height;
+    const r = MONSTERS.COLOSSUS.radius;
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffb020 });
+    const crystalMat = new THREE.MeshBasicMaterial({ color: 0xffe14a });
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xff8a2f, transparent: true, opacity: 0.35, depthWrite: false });
+    this.ownedMaterials.push(eyeMat, crystalMat, haloMat);
+    const eyeGeo = new THREE.SphereGeometry(0.32, 10, 8).scale(1, 0.6, 0.5);
+    const crystalGeo = new THREE.OctahedronGeometry(0.55, 0).scale(1, 1.4, 1);
+    const haloGeo = new THREE.SphereGeometry(1.1, 12, 8);
+    this.extraGeo.push(eyeGeo, crystalGeo, haloGeo);
+    for (const x of [-0.42, 0.42]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(x * 1.7, H * 0.64, r * 1.08);
+      this.root.add(eye);
+    }
+    const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+    crystal.position.set(0, H * COLOSSUS.napeUp, -r * COLOSSUS.napeBack);
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    crystal.add(halo);
+    this.root.add(crystal);
+    this.nape = crystal;
+  }
 
   play(anim: MonsterAnim): void {
     if (this.body) {
@@ -249,8 +317,15 @@ export class MonsterModel {
   update(dt: number): void {
     this.mixer?.update(dt);
     if (this.body) {
-      const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? 3 : 0;
+      const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? this.bodySpeed : 0;
       this.body.animate(dt, speed, true);
+    }
+    if (this.nape) {
+      this.time += dt;
+      const pulse = 1 + Math.sin(this.time * 6) * 0.18;
+      this.nape.scale.setScalar(pulse);
+      this.nape.rotation.y += dt * 1.5;
+      this.nape.visible = this.bodyAnim !== 'die';
     }
   }
 

@@ -21,7 +21,7 @@ import { shake } from '../../core/CameraManager.ts';
 
 const DEG = Math.PI / 180;
 /** Where damage numbers start (above the head). */
-const MONSTER_TOP: Record<string, number> = { SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 4.2, MINOTAUR: 4.8, SLIME_KING: 3.4 };
+const MONSTER_TOP: Record<string, number> = { SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8 };
 /** Elite affix colours. */
 const ELITE_COLOR: Record<string, number> = { FAST: 0xffd23f, ARMOR: 0x9fb3d6, EXPLODE: 0xff5a2f, GIANT: 0xc77dff };
 

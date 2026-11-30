@@ -1,7 +1,7 @@
 import {
   ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
-  SLIME_KING, ULT,
+  SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
   CLASSES, classesReady, gatePoint, isClassId,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
@@ -44,6 +44,12 @@ interface MonsterBrain {
   hopToZ?: number;
   splits?: number;
   hitIds?: Set<string>;
+  // Cự Nhân: the slam it is winding up, when it may stomp next.
+  slam?: { x: number; y: number; z: number; at: number };
+  stompReady?: number;
+  /** Dragon: next fireball, touched down this landing. */
+  fireAt?: number;
+  landed?: boolean;
   // Archer / bomber
   shootReady?: number;
   fuseAt?: number;
@@ -94,7 +100,7 @@ const DIE_SECONDS = 1.2;
 const DRAGON_CIRCLE = 24;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
-  SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 3.6, MINOTAUR: 4.5, SLIME_KING: 2.8,
+  SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
 };
 
 interface Tornado {
@@ -160,6 +166,12 @@ export class Castle implements ServerMinigame {
   private readonly tornadoes: Tornado[] = [];
   private readonly arrows: Arrow[] = [];
   private readonly swings = new Map<string, number>();
+  /** The aim of the attack being resolved (Cự Nhân nape shots). */
+  private aim: { id: string; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } | null = null;
+  /** Players clinging to a giant's back (hooked on). */
+  private readonly clings = new Map<string, { b: MonsterBrain; until: number }>();
+  /** Dragon fireballs on their way down. */
+  private readonly fireballs: Array<{ x: number; y: number; z: number; at: number }> = [];
   private readonly attackReady = new Map<string, number>();
   private readonly hookReady = new Map<string, number>();
   private readonly swapReady = new Map<string, number>();
@@ -277,7 +289,15 @@ export class Castle implements ServerMinigame {
 
   handleAttack(id: string, t: number, aimYaw?: number, aimPitch?: number): void {
     const before = this.attackReady.get(id);
+    const who = this.player(id);
+    if (who) {
+      const ws = who.sim.state;
+      const ay = aimYaw !== undefined && Number.isFinite(aimYaw) ? aimYaw : ws.yaw;
+      const ap = Math.max(-1.2, Math.min(1.4, aimPitch !== undefined && Number.isFinite(aimPitch) ? aimPitch : 0));
+      this.aim = { id, ox: ws.x, oy: ws.y + 1, oz: ws.z, dx: Math.sin(ay) * Math.cos(ap), dy: Math.sin(ap), dz: Math.cos(ay) * Math.cos(ap) };
+    }
     this.attackNow(id, t, aimYaw, aimPitch);
+    this.aim = null;
     const p = this.player(id);
     if (!p || this.attackReady.get(id) === before || this.engineAt(p) >= 0) return;
     const s = p.sim.state;
@@ -361,7 +381,7 @@ export class Castle implements ServerMinigame {
       const hits: Array<{ b: MonsterBrain; along: number }> = [];
       for (const b of this.alive()) {
         const ox = b.m.x - s.x;
-        const oy = this.centerY(b) - eyeY;
+        const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
         const oz = b.m.z - s.z;
         const along = ox * dx + oy * dy + oz * dz;
         if (along < 0 || along > w.range) continue;
@@ -381,7 +401,10 @@ export class Castle implements ServerMinigame {
       return;
     }
     this.ctx.flash?.('SLASH', id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
-    const reachable = (b: MonsterBrain) => Math.abs(this.centerY(b) - (s.y + 0.9)) <= 1.6 + this.radius(b) * 0.5;
+    const reachable = (b: MonsterBrain) =>
+      b.m.kind === 'COLOSSUS'
+        ? s.y + 0.9 >= b.m.y - 1 && s.y + 0.9 <= b.m.y + COLOSSUS.height + 1
+        : Math.abs(this.centerY(b) - (s.y + 0.9)) <= 1.6 + this.radius(b) * 0.5;
     const hitNow = new Set<MonsterBrain>();
     const pierce = perks.PIERCE ?? 0;
     if (pierce > 0) {
@@ -508,7 +531,7 @@ export class Castle implements ServerMinigame {
     const hits: Array<{ b: MonsterBrain; along: number }> = [];
     for (const b of this.alive()) {
       const ox = b.m.x - s.x;
-      const oy = this.centerY(b) - eyeY;
+      const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
       const oz = b.m.z - s.z;
       const along = ox * dx + oy * dy + oz * dz;
       if (along < 0 || along > w.range) continue;
@@ -790,7 +813,7 @@ export class Castle implements ServerMinigame {
       let bestT = range;
       for (const b of this.alive()) {
         const ox = b.m.x - s.x;
-        const oy = this.centerY(b) - eyeY;
+        const oy = this.aimY(b, s.x, eyeY, s.z, dx, dy, dz) - eyeY;
         const oz = b.m.z - s.z;
         const along = ox * dx + oy * dy + oz * dz;
         if (along < 0 || along > bestT) continue;
@@ -881,6 +904,25 @@ export class Castle implements ServerMinigame {
         z: Math.max(b.minZ + 0.45, Math.min(b.maxZ - 0.45, hz)),
       };
     }
+    // Cự Nhân: hook onto its body and climb to its nape.
+    for (const b of this.alive()) {
+      if (b.m.kind !== 'COLOSSUS') continue;
+      const ay = this.aimY(b, ox, oy, oz, dx, dy, dz);
+      const vx = b.m.x - ox;
+      const vy = ay - oy;
+      const vz = b.m.z - oz;
+      const along = vx * dx + vy * dy + vz * dz;
+      if (along < 0 || along > HOOK.range + 6 || along >= best + 0.5) continue;
+      if (Math.hypot(vx - dx * along, vy - dy * along, vz - dz * along) > this.radius(b) + 0.8) continue;
+      const n = this.napePoint(b);
+      const fly = Math.min(1.4, Math.hypot(n.x - s.x, n.y - s.y, n.z - s.z) / 24 + 0.15);
+      this.clings.set(id, { b, until: t + fly + COLOSSUS.clingSeconds });
+      this.updateClings(t);
+      p.state.hookUntil = t + fly;
+      this.hookReady.set(id, t + HOOK.cooldown);
+      this.ctx.flash?.('HOOK', id, ox, oz, n.x, n.z, oy, n.y);
+      return;
+    }
     this.hookReady.set(id, t + (anchor ? HOOK.cooldown : 0.6));
     if (!anchor) {
       const miss = HOOK.range * 0.6;
@@ -962,6 +1004,8 @@ export class Castle implements ServerMinigame {
     this.hazards.updateSharks(dt, t, this.moatPrey(active, t));
     this.updateTornadoes(dt, t);
     this.classes.update(dt, t);
+    this.updateClings(t);
+    this.updateFireballs(t, standing);
     this.elements.update(dt, t, standing);
     this.statusTick(dt, t);
     this.repairGates(dt, t, standing);
@@ -980,6 +1024,7 @@ export class Castle implements ServerMinigame {
       else if (b.m.kind === 'DRAGON') this.dragon(b, standing, dt, t);
       else if (b.m.kind === 'MINOTAUR') this.minotaur(b, standing, dt, t);
       else if (b.m.kind === 'SLIME_KING') this.slimeKing(b, standing, dt, t);
+      else if (b.m.kind === 'COLOSSUS') this.colossus(b, standing, dt, t);
       else if (b.m.kind === 'ARCHER') this.archer(b, standing, dt, t);
       else if (b.m.kind === 'BOMBER') this.bomber(b, dt, t);
       else this.walker(b, standing, dt, t);
@@ -1268,6 +1313,10 @@ export class Castle implements ServerMinigame {
       b.phase = 'FLY';
       b.phaseUntil = t + DRAGON.flySeconds;
       b.angle = Math.atan2(m.z, m.x);
+    } else if (kind === 'COLOSSUS') {
+      b.bossPhase = 'CHASE';
+      b.bossUntil = t + COLOSSUS.slamEvery;
+      b.stompReady = t + COLOSSUS.stompEvery;
     } else if (kind === 'MINOTAUR' || kind === 'SLIME_KING') {
       b.bossPhase = 'CHASE';
       b.bossUntil = t + (kind === 'MINOTAUR' ? MINOTAUR.chaseSeconds : SLIME_KING.hopEvery);
@@ -1289,6 +1338,38 @@ export class Castle implements ServerMinigame {
 
   private centerY(b: MonsterBrain): number {
     return b.m.y + (HEIGHT[b.m.kind as MonsterKind] * this.scale(b)) / 2;
+  }
+
+  /**
+   * Height to aim at on a monster for a ray from (ox, oy, oz) along (dx, dy, dz): its centre, or for
+   * the giant the point on its tall body axis closest to the ray (legs, chest, head all count).
+   */
+  private aimY(b: MonsterBrain, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
+    if (b.m.kind !== 'COLOSSUS') return this.centerY(b);
+    const h2 = dx * dx + dz * dz;
+    const along = h2 > 1e-6 ? ((b.m.x - ox) * dx + (b.m.z - oz) * dz) / h2 : 0;
+    return Math.max(b.m.y + 0.5, Math.min(b.m.y + COLOSSUS.height - 0.3, oy + dy * along));
+  }
+
+  /** Cự Nhân's weak spot: the crystal on the back of its neck. */
+  private napePoint(b: MonsterBrain): { x: number; y: number; z: number } {
+    const back = this.radius(b) * COLOSSUS.napeBack;
+    return { x: b.m.x - Math.sin(b.m.yaw) * back, y: b.m.y + COLOSSUS.height * COLOSSUS.napeUp, z: b.m.z - Math.cos(b.m.yaw) * back };
+  }
+
+  /** Did this weapon hit by `by` land on the nape? (close enough, or a shot aimed through it) */
+  private napeHit(b: MonsterBrain, by: GamePlayer): boolean {
+    const n = this.napePoint(b);
+    const s = by.sim.state;
+    if (Math.hypot(n.x - s.x, n.y - (s.y + 1), n.z - s.z) <= COLOSSUS.napeReach) return true;
+    const ranged = isWeaponId(by.state.weapon) && WEAPONS[by.state.weapon].ranged;
+    const a = this.aim;
+    if (!ranged || !a || a.id !== by.id) return false;
+    const vx = n.x - a.ox;
+    const vy = n.y - a.oy;
+    const vz = n.z - a.oz;
+    const along = vx * a.dx + vy * a.dy + vz * a.dz;
+    return along > 0 && Math.hypot(vx - a.dx * along, vy - a.dy * along, vz - a.dz * along) <= COLOSSUS.napeRay;
   }
 
   private speed(b: MonsterBrain): number {
@@ -1570,7 +1651,25 @@ export class Castle implements ServerMinigame {
       this.moveToward(m, Math.cos(b.angle) * DRAGON_CIRCLE, Math.sin(b.angle) * DRAGON_CIRCLE, this.speed(b) * 1.8, dt);
       m.y += (MONSTERS.DRAGON.fly - m.y) * Math.min(1, dt * 1.5);
       m.state = 'FLY';
+      // Rain of fireballs on players (a red ring shows where).
+      if (t >= (b.fireAt ?? 0)) {
+        b.fireAt = t + DRAGON.fireballEvery * rush;
+        const pool = players.filter((p) => !p.state.downed);
+        const p = pool[Math.floor(this.ctx.rng() * pool.length)];
+        if (p) {
+          const ps = p.sim.state;
+          const travel = Math.max(0.5, Math.hypot(ps.x - m.x, ps.y - m.y, ps.z - m.z) / 34);
+          this.ctx.flash?.('ORB', '', m.x, m.z, ps.x, ps.z, m.y + 1, ps.y + 0.3);
+          const e = this.ctx.spawnEffect?.('MARK', '', ps.x, ps.z, travel);
+          if (e) {
+            e.y = ps.y;
+            e.y2 = DRAGON.fireballRadius;
+          }
+          this.fireballs.push({ x: ps.x, y: ps.y, z: ps.z, at: t + travel });
+        }
+      }
       if (t >= (b.phaseUntil ?? 0)) {
+        b.landed = false;
         b.phase = 'LAND';
         b.phaseUntil = t + DRAGON.landSeconds;
         b.breathAt = t + DRAGON.breathDelay * rush;
@@ -1580,6 +1679,16 @@ export class Castle implements ServerMinigame {
     const prey = this.prey(b, players, 99, false);
     const ground = prey ? Math.max(0, prey.sim.state.y) : 0;
     m.y += (ground - m.y) * Math.min(1, dt * 3);
+    // Touchdown: a shockwave throws everyone near back.
+    if (!b.landed && Math.abs(m.y - ground) < 0.8) {
+      b.landed = true;
+      this.ctx.flash?.('QUAKE', '', m.x, m.z);
+      for (const p of players) {
+        const ps = p.sim.state;
+        if (Math.hypot(ps.x - m.x, ps.z - m.z) > DRAGON.landRadius || Math.abs(ps.y - m.y) > 2) continue;
+        this.hurt(p, DRAGON.landDamage, m.x, m.z, t, 11, 0.6);
+      }
+    }
     if (prey && Math.abs(m.y - ground) < 0.6) {
       const dx = prey.sim.state.x - m.x;
       const dz = prey.sim.state.z - m.z;
@@ -1611,6 +1720,104 @@ export class Castle implements ServerMinigame {
       b.phase = 'FLY';
       b.phaseUntil = t + DRAGON.flySeconds * rush;
       b.angle = Math.atan2(m.z, m.x);
+    }
+  }
+
+  /**
+   * Cự Nhân: walks to its gate (it is far too big for the bridge railings to matter) and pounds it,
+   * slams whoever it can reach — up on the walls too — after a telegraph, and stomps around its feet.
+   */
+  private colossus(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const m = b.m;
+    const rush = m.enraged ? ENRAGE.cooldownMul : 1;
+    // A slam on its way down.
+    if (b.slam) {
+      m.state = 'ATTACK';
+      m.yaw = Math.atan2(b.slam.x - m.x, b.slam.z - m.z);
+      if (t < b.slam.at) return;
+      const sl = b.slam;
+      b.slam = undefined;
+      this.ctx.flash?.('SMASH', '', sl.x, sl.z);
+      this.ctx.flash?.('QUAKE', '', sl.x, sl.z);
+      for (const p of players) {
+        const ps = p.sim.state;
+        if (Math.hypot(ps.x - sl.x, ps.z - sl.z) > COLOSSUS.slamRadius || Math.abs(ps.y - sl.y) > 3) continue;
+        this.hurt(p, COLOSSUS.slamDamage, sl.x, sl.z, t, COLOSSUS.slamKnock, 1);
+      }
+      // Slamming the gate area hurts the gate too.
+      const f = sideFrame(b.side, sl.x, sl.z);
+      if (Math.abs(f.l) < 4 && f.r > MAP.wallIn - 1 && f.r < MAP.wallOut + 4) this.breakGate(b.side, 8);
+      b.bossUntil = t + COLOSSUS.slamEvery * rush;
+      return;
+    }
+    // Stomp: players around its feet are thrown off.
+    const atFeet = players.filter((p) => Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < COLOSSUS.stompRadius && p.sim.state.y < m.y + 1.5);
+    if (atFeet.length > 0 && t >= (b.stompReady ?? 0)) {
+      b.stompReady = t + COLOSSUS.stompEvery * rush;
+      this.ctx.flash?.('QUAKE', '', m.x, m.z);
+      for (const p of atFeet) this.hurt(p, COLOSSUS.stompDamage, m.x, m.z, t, 10, 0.8);
+    }
+    // Wind up a slam on the best target in reach (walls included).
+    if (t >= (b.bossUntil ?? 0)) {
+      let target: GamePlayer | null = null;
+      let best: number = COLOSSUS.slamReach;
+      for (const p of players) {
+        if (p.state.downed || this.clings.has(p.id)) continue;
+        const d = Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z);
+        if (d < best) {
+          best = d;
+          target = p;
+        }
+      }
+      if (target) {
+        const ps = target.sim.state;
+        b.slam = { x: ps.x, y: ps.y, z: ps.z, at: t + COLOSSUS.slamWind * rush };
+        const e = this.ctx.spawnEffect?.('MARK', '', ps.x, ps.z, COLOSSUS.slamWind * rush);
+        if (e) {
+          e.y = ps.y;
+          e.y2 = COLOSSUS.slamRadius;
+        }
+        return;
+      }
+      b.bossUntil = t + 0.5;
+    }
+    const goal = this.objective(b);
+    if (goal.atTarget) this.siege(b, MONSTERS.COLOSSUS.gateDps, dt, t);
+    else {
+      m.state = 'WALK';
+      this.moveToward(m, goal.x, goal.z, this.speed(b), dt);
+    }
+  }
+
+  /** Hooked onto a giant's back: stay there (pulled to the nape) for a few seconds. */
+  private updateClings(t: number): void {
+    for (const [id, c] of this.clings) {
+      const p = this.player(id);
+      if (!p || p.state.downed || c.b.m.state === 'DIE' || t >= c.until) {
+        this.clings.delete(id);
+        continue;
+      }
+      const n = this.napePoint(c.b);
+      const back = 0.9;
+      p.state.hookX = n.x - Math.sin(c.b.m.yaw) * back;
+      p.state.hookY = n.y - 1.2;
+      p.state.hookZ = n.z - Math.cos(c.b.m.yaw) * back;
+      p.state.hookUntil = t + 0.2;
+    }
+  }
+
+  /** Dragon fireballs land: a blast where the ring was. */
+  private updateFireballs(t: number, players: readonly GamePlayer[]): void {
+    for (let i = this.fireballs.length - 1; i >= 0; i--) {
+      const f = this.fireballs[i]!;
+      if (t < f.at) continue;
+      this.fireballs.splice(i, 1);
+      this.ctx.flash?.('POP', '', f.x, f.z, f.x, f.z, 0, DRAGON.fireballRadius);
+      for (const p of players) {
+        const ps = p.sim.state;
+        if (Math.hypot(ps.x - f.x, ps.z - f.z) > DRAGON.fireballRadius || Math.abs(ps.y - f.y) > 2.5) continue;
+        this.hurt(p, DRAGON.fireballDamage, f.x, f.z, t, 9, 0.6);
+      }
     }
   }
 
@@ -1752,6 +1959,12 @@ export class Castle implements ServerMinigame {
     if (b.elite === 'ARMOR' && !opts.pierceArmor) dmg *= ELITE.armorMul;
     if ((b.vulnerableUntil ?? 0) > t) dmg *= 1.3; // Bóng tối 3
     if (this.elements.night) dmg *= 1.3; // Hắc Dạ
+    if (m.kind === 'COLOSSUS' && opts.weapon && this.napeHit(b, by)) {
+      dmg *= COLOSSUS.napeMul;
+      opts = { ...opts, crit: true };
+      const n = this.napePoint(b);
+      this.ctx.flash?.('NAPE', by.id, n.x, n.z, n.x, n.z, n.y, n.y);
+    }
     if (m.kind === 'SHIELD' && opts.fromX !== undefined && opts.fromZ !== undefined && !opts.magic && !opts.ult && !opts.pierceArmor) {
       // Hiệp sĩ khiên: blocks what comes from the front — go around!
       const ax = opts.fromX - m.x;
@@ -1806,6 +2019,19 @@ export class Castle implements ServerMinigame {
     if (isBoss(m.kind)) this.banner(`★ ĐÃ HẠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()}!`, t, 3);
     if (m.kind === 'SLIME_KING') this.spawnMinions(b, 'SLIME', SLIME_KING.deathSplit, t);
     if (m.kind === 'BOMBER' || b.elite === 'EXPLODE') this.explode(b, t, false, by);
+    if (m.kind === 'COLOSSUS') {
+      // Timber! It falls forward and crushes the monsters in front of it.
+      const fx = Math.sin(m.yaw);
+      const fz = Math.cos(m.yaw);
+      this.ctx.flash?.('COLOSSUS_FALL', '', m.x, m.z, m.x + fx * COLOSSUS.fallLength, m.z + fz * COLOSSUS.fallLength);
+      for (const o of this.alive()) {
+        const ox = o.m.x - m.x;
+        const oz = o.m.z - m.z;
+        const along = ox * fx + oz * fz;
+        if (along < 0 || along > COLOSSUS.fallLength || Math.abs(ox * fz - oz * fx) > 2.5 + this.radius(o)) continue;
+        this.damage(o, COLOSSUS.fallDamage, by, t, { magic: true, ult: true });
+      }
+    }
     if (isBoss(m.kind)) {
       this.addPoints(by.id, DRAGON.killBonus);
       this.bossKills++;

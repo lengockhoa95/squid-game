@@ -16,6 +16,8 @@ import { FLIP_SECONDS, flipAngle, type CharacterBody, type Pose } from './Charac
  */
 
 export const MINOTAUR_CHARACTER = 'character-zombie';
+/** Cự Nhân (Thủ Thành boss): a Kenney character scaled up and turned to stone. */
+export const COLOSSUS_CHARACTER = 'character-raider';
 /** Weapon models (Kenney, same folder) held in Thủ Thành. */
 export const WEAPON_MODELS = [
   'weapon-sword', 'weapon-spear', 'weapon-bow', 'weapon-shooter',
@@ -41,7 +43,7 @@ const library = new Map<string, GLTF>();
 const loading = new Map<string, Promise<void>>();
 
 /** Load the given characters (default: one per slot + the minotaur). Resolves false if any failed. */
-export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
+export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, COLOSSUS_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
   const loader = new GLTFLoader();
   const jobs = names.map((name) => {
     if (library.has(name)) return Promise.resolve();
