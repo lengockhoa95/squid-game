@@ -1271,16 +1271,27 @@ describe('Castle (Thủ Thành)', () => {
     game.handleAttack(p.id, t, 0, 0);
     expect(orbs).toBe(1);
     expect(m.m.hp).toBeLessThan(hp);
-    // Truyền thuyết: 4 orbs and a fire patch where they land.
+    // Huyền thoại: 3 orbs.
+    p.state.weaponTier = 2;
+    p.state.bag = 'GAUNTLET:2';
+    orbs = 0;
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(orbs).toBe(3);
+    // Truyền thuyết and up: one giant orb that leaves a sphere hurting whatever stays inside.
     p.state.weaponTier = 3;
     p.state.bag = 'GAUNTLET:3';
     orbs = 0;
     t = run(game, players, t, 1);
-    const before = match.effects.length;
-    (ctx as { spawnEffect?: unknown }).spawnEffect = undefined;
+    m.m.x = 30;
+    m.m.z = 30;
+    (m as unknown as { stunUntil: number }).stunUntil = t + 99;
     game.handleAttack(p.id, t, 0, 0);
-    expect(orbs).toBe(4);
-    void before;
+    expect(orbs).toBe(1);
+    const afterBurst = m.m.hp;
+    t = run(game, players, t, 1.5);
+    expect(m.m.hp).toBeLessThan(afterBurst); // the sphere keeps hurting
+    void match;
   });
 
   it('Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu Phân Ảnh hit; swords cycle the fan, the seal lands later, the star splits', async () => {

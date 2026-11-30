@@ -4,6 +4,9 @@ import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
+/** Giant-orb sphere colours (index = ELEMENT_IDS index + 1; 0 = no element). */
+const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27dff, 0x7bffb0, 0x9b7bff, 0x8a5aff];
+
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
   'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE',
@@ -35,7 +38,7 @@ export class MonsterFx {
   }
 
   handles(kind: string): boolean {
-    return kind === 'COCOON' || kind === 'IFRAME' || ONE_SHOT.has(kind);
+    return kind === 'COCOON' || kind === 'IFRAME' || kind === 'ESPHERE' || ONE_SHOT.has(kind);
   }
 
   private readonly bubbleGeo = new THREE.SphereGeometry(1.05, 20, 14);
@@ -43,6 +46,19 @@ export class MonsterFx {
 
   create(e: ElementEffect): THREE.Object3D | null {
     if (ONE_SHOT.has(e.kind)) return new THREE.Group();
+    if (e.kind === 'ESPHERE') {
+      // Găng Nguyên Tố giant orb: a glowing sphere of the element, a brighter core.
+      const color = SPHERE_COLOR[Math.round(e.y1)] ?? 0xd0b0ff;
+      const g = new THREE.Group();
+      const shell = new THREE.Mesh(this.bubbleGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      shell.name = 'shell';
+      const core = new THREE.Mesh(this.bubbleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+      core.scale.setScalar(0.35);
+      core.name = 'core';
+      g.add(shell, core);
+      g.userData.color = color;
+      return g;
+    }
     if (e.kind === 'IFRAME') {
       // Just revived: a golden bubble (blinks out at the end).
       const g = new THREE.Group();
@@ -61,6 +77,23 @@ export class MonsterFx {
 
   animate(o: THREE.Object3D, e: ElementEffect, age: number, f: number): boolean {
     if (ONE_SHOT.has(e.kind)) return true;
+    if (e.kind === 'ESPHERE') {
+      const r = e.y2 || 3;
+      o.position.set(e.x, e.y, e.z);
+      const grow = Math.min(1, age * 6) * (f > 0.85 ? (1 - f) / 0.15 : 1);
+      const pulse = 1 + Math.sin(age * 7) * 0.04;
+      o.scale.setScalar(Math.max(0.01, r * grow * pulse));
+      o.position.y = e.y + r * 0.4;
+      const core = o.getObjectByName('core');
+      if (core) core.rotation.y += 0.05;
+      // Swirling motes inside.
+      if (Math.random() < 0.6) {
+        const a = Math.random() * Math.PI * 2;
+        const rr = Math.random() * r * 0.9;
+        this.fx.sprite({ tex: 'twirl_01', color: o.userData.color as number, pos: { x: e.x + Math.cos(a) * rr, y: o.position.y + (Math.random() - 0.5) * r, z: e.z + Math.sin(a) * rr }, vel: { x: -Math.sin(a) * 2, y: 0.5, z: Math.cos(a) * 2 }, life: 0.5, size: 0.5, size1: 0.15, spin: 4 });
+      }
+      return true;
+    }
     if (e.kind === 'IFRAME') {
       const p = this.actorPos(e.owner);
       if (p) o.position.copy(p);

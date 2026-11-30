@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -174,6 +174,8 @@ export class Castle implements ServerMinigame {
   private readonly invulnUntil = new Map<string, number>();
   /** Bát Môn: gates open per player, punches toward the next, last punch time. */
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
+  /** Găng Nguyên Tố giant-orb spheres lingering on the field. */
+  private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number }> = [];
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
@@ -1248,6 +1250,10 @@ export class Castle implements ServerMinigame {
     const el = p.state.element;
     const radius = GAUNTLET_FX.radius + GAUNTLET_FX.radiusPerTier * tier;
     const special = tier >= ULT_TIER;
+    if (tier >= GIANT_ORB.fromTier) {
+      this.giantOrb(p, w, roll, yaw, pitch, t);
+      return;
+    }
     for (let k = 0; k < n; k++) {
       const a = yaw + (k - (n - 1) / 2) * GAUNTLET_FX.spread;
       const cp = Math.cos(pitch);
@@ -1275,6 +1281,59 @@ export class Castle implements ServerMinigame {
       if (special && el === 'CLONE') {
         const r = this.ctx.rng() * Math.PI * 2;
         this.orbBlast(p, cx + Math.cos(r) * 1.6, cy, cz + Math.sin(r) * 1.6, radius * 0.7, GAUNTLET_FX.orbMul * 0.6, roll, el, false, t, false);
+      }
+    }
+  }
+
+  /** One giant orb: a big burst, then a lingering sphere that hurts and afflicts monsters inside. */
+  private giantOrb(p: GamePlayer, w: { damage: number; range: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
+    const s = p.sim.state;
+    const eyeY = s.y + 1;
+    const tier = p.state.weaponTier;
+    const el = p.state.element;
+    const cp = Math.cos(pitch);
+    const dx = Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = Math.cos(yaw) * cp;
+    const h = el === 'BLINK' ? { along: w.range } : this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range);
+    let along = h.along;
+    if (dy < -1e-3) along = Math.min(along, -eyeY / dy);
+    const cx = s.x + dx * along;
+    const cz = s.z + dz * along;
+    const cy = Math.max(0.6, eyeY + dy * along);
+    const radius = giantOrbRadius(tier);
+    const seconds = giantOrbSeconds(tier);
+    this.ctx.flash?.('EORB', p.id, s.x, s.z, cx, cz, eyeY, cy);
+    // The burst (with the element's special, like the small orbs at Truyền thuyết).
+    this.orbBlast(p, cx, cy, cz, radius, GIANT_ORB.burstMul, roll, el, true, t, true);
+    const e = this.ctx.spawnEffect?.('ESPHERE', p.id, cx, cz, seconds) ?? null;
+    if (e) {
+      e.y = Math.max(0, cy - radius * 0.4);
+      e.y1 = ELEMENT_IDS.indexOf(el as (typeof ELEMENT_IDS)[number]) + 1;
+      e.y2 = radius;
+    }
+    this.spheres.push({ p, x: cx, y: cy, z: cz, r: radius, until: t + seconds, next: t + GIANT_ORB.every, el, dmg: w.damage * GIANT_ORB.tickMul });
+  }
+
+  /** Giant-orb spheres: every tick, monsters inside are hurt and get the element's status. */
+  private updateSpheres(t: number): void {
+    for (let i = this.spheres.length - 1; i >= 0; i--) {
+      const sp = this.spheres[i]!;
+      if (t >= sp.until) {
+        this.spheres.splice(i, 1);
+        continue;
+      }
+      if (t < sp.next) continue;
+      sp.next = t + GIANT_ORB.every;
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - sp.x, b.m.z - sp.z) > sp.r + this.radius(b) || Math.abs(this.centerY(b) - sp.y) > sp.r + 1) continue;
+        this.damage(b, sp.dmg, sp.p, t, { magic: true });
+        if (b.m.state !== 'DIE' && sp.el) this.classes.applyElement(sp.el === 'CLONE' || sp.el === 'SWAP' || sp.el === 'BLINK' ? 'DARK' : sp.el, b, sp.p, t, sp.x, sp.z);
+        // Gió / Hoán đổi: the sphere pulls monsters toward its middle.
+        if ((sp.el === 'WIND' || sp.el === 'SWAP') && !isBoss(b.m.kind)) {
+          b.m.x += (sp.x - b.m.x) * 0.15;
+          b.m.z += (sp.z - b.m.z) * 0.15;
+        }
       }
     }
   }
@@ -1714,6 +1773,7 @@ export class Castle implements ServerMinigame {
     this.updateTurrets(t);
     this.updateEchoes(t);
     this.updateSeals(t);
+    this.updateSpheres(t);
     this.updateGates(t);
     this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);

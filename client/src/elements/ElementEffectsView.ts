@@ -144,6 +144,13 @@ export class ElementEffectsView {
       d.clone?.tag?.dispose();
       d.clone?.model.dispose();
       this.mountFx.release(d.object);
+      if (d.kind === 'ESPHERE') {
+        // Its own materials (one colour per element).
+        d.object.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh) (mesh.material as THREE.Material).dispose();
+        });
+      }
       this.drawn.delete(id);
     }
     if (this.seen.size > 500) this.seen.clear();
@@ -551,10 +558,21 @@ export class ElementEffectsView {
     switch (e.kind) {
       case 'EORB': {
         // Găng Nguyên Tố: an orb of the owner's element flies to where it bursts.
-        const color = ORB_COLOR[state.players.get(e.owner)?.element ?? ''] ?? 0xd0b0ff;
+        const owner = state.players.get(e.owner);
+        const color = ORB_COLOR[owner?.element ?? ''] ?? 0xd0b0ff;
         const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
         const to = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
-        this.weapons.tracer(from, to, color, 34, 1.2, 0.32);
+        const giant = (owner?.weaponTier ?? 0) >= 3;
+        this.weapons.tracer(from, to, color, giant ? 26 : 34, giant ? 2.4 : 1.2, giant ? 1.1 : 0.32);
+        if (giant) {
+          // The gathered orb: a big glowing ball riding the tracer.
+          const ball = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+          ball.scale.setScalar(2.4);
+          const life = Math.max(0.05, from.distanceTo(to) / 26);
+          this.fx.custom(ball, life, (f) => {
+            ball.position.lerpVectors(from, to, f);
+          }, () => ball.material.dispose());
+        }
         return;
       }
       case 'EBLAST': {

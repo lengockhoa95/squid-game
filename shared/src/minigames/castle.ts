@@ -287,6 +287,17 @@ export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadi
 export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET', 'FLYSWORD', 'SEAL', 'SHURIKEN', 'BATMON'];
 /** Găng Nguyên Tố: orbs = 1 + tier; each orb's share of the damage; blast radius by tier. */
 export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerTier: 0.3 } as const;
+/**
+ * Găng Nguyên Tố from Truyền thuyết: the orbs gather into one giant orb; it bursts and leaves a
+ * sphere of energy there for `seconds` (longer each tier) that hurts and afflicts whatever is inside.
+ */
+export const GIANT_ORB = { fromTier: 3, burstMul: 2.2, radius: 3, radiusPerTier: 0.5, seconds: 2, secondsPerTier: 0.5, every: 0.35, tickMul: 0.5 } as const;
+export function giantOrbSeconds(tier: number): number {
+  return GIANT_ORB.seconds + GIANT_ORB.secondsPerTier * Math.max(0, tier - GIANT_ORB.fromTier);
+}
+export function giantOrbRadius(tier: number): number {
+  return GIANT_ORB.radius + GIANT_ORB.radiusPerTier * Math.max(0, tier - GIANT_ORB.fromTier);
+}
 /** Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks. */
 export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2 } as const;
 /** Phi Kiếm: swords thrown per attack by tier (more swords leave the fan at once higher up). */
