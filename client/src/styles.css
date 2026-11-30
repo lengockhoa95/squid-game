@@ -978,7 +978,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-element-pick .element-glyph { min-width: 28px; width: 28px; height: 28px; font-size: 12px; }
 /* Bottom HUD v2: bag on the right (vertical), perk chips bottom-left above the controls box. */
 .castle-bag { left: auto; right: 12px; bottom: 112px; transform: none; flex-direction: column; align-items: flex-end; gap: 4px; }
-.castle-mount { left: auto; right: 12px; transform: none; bottom: 282px; }
+.castle-mount { left: auto; right: 12px; transform: none; bottom: 236px; }
 .castle-perk-chips { position: absolute; left: 12px; bottom: 176px; max-width: 320px; justify-content: flex-start; pointer-events: none; }
 .castle-defense { justify-content: center; }
 .game-screen:has(.castle-minimap) .hud-players { top: 276px; }
@@ -1034,3 +1034,28 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .shop-goods button { text-align: left; padding: 5px 8px; font-size: 12px; }
 .shop-goods button strong { color: #fff; }
 .shop-goods button small { font-size: 10.5px; opacity: 0.7; font-weight: 500; }
+
+/* Thú cưỡi: badge with the skill cooldown ring; shop rows for owned mounts. */
+.castle-mount { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; background: rgba(16, 14, 28, 0.85); color: #fff; border: 2px solid #ffd23f; text-align: left; }
+.castle-mount.is-off { padding: 4px 12px; }
+.mount-skill { position: relative; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(rgba(0, 0, 0, 0.7) calc(var(--cd, 0) * 360deg), #8a6a10 0); border: 2px solid #ffd23f; flex: none; }
+.mount-skill b { font-size: 10px; color: #ffd23f; letter-spacing: -1px; text-shadow: 0 1px 2px #000; }
+.mount-skill span { position: absolute; bottom: -3px; right: -3px; font-size: 11px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px #000; }
+.castle-mount.is-ready .mount-skill { box-shadow: 0 0 12px #ffd23f; }
+.mount-info { display: flex; flex-direction: column; line-height: 1.15; }
+.mount-info strong { font-size: 13px; color: #ffd23f; }
+.mount-info small { font-size: 11px; font-weight: 600; opacity: 0.9; }
+.shop-mounts { display: flex; flex-direction: column; gap: 5px; }
+.shop-mounts .shop-mount { text-align: left; font-size: 12px; }
+.shop-mount-owned { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 8px; border: 1px solid #7bffb0; background: rgba(123, 255, 176, 0.1); font-size: 12px; }
+.shop-mount-owned.lv2 { border-color: #bfd0e8; }
+.shop-mount-owned.lv3 { border-color: #ffd23f; background: rgba(255, 210, 63, 0.12); }
+.shop-mount-owned .mount-name { font-weight: 800; }
+.shop-mount-owned em { font-style: normal; color: #ffd23f; font-size: 10px; }
+.shop-mount-owned button { padding: 3px 6px; font-size: 11px; }
+.shop-mount-owned button.sell { color: #ffb0a0; }
+.castle-auto-toggle { position: absolute; top: 66px; right: 192px; padding: 5px 12px; font: inherit; border-radius: 999px; border: 2px solid #ff9a7a; background: rgba(16, 14, 28, 0.85); color: #ffcfbf; font-weight: 800; font-size: 13px; pointer-events: auto; cursor: pointer; }
+.castle-auto-toggle.is-on { background: #ff7a59; color: #1a0a04; box-shadow: 0 0 12px #ff7a59; }
+.castle-auto-toggle kbd { font-size: 10px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); }
+.shop-mounts .shop-mount { border: 1px solid #7bffb0; background: rgba(123, 255, 176, 0.12); color: #fff; }
+.shop-mounts .shop-mount:disabled { opacity: 0.5; }

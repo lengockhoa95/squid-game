@@ -4,6 +4,7 @@ import { pushOutOfBodies } from '../sim/bodies.ts';
 import type { CharacterState, MoveIntent } from '../sim/kinematics.ts';
 import type { StepFn } from '../sim/step.ts';
 import { ELEMENT_FX } from './elements.ts';
+import { mountFlies } from '../minigames/castle.ts';
 
 /** Area effects that change movement. Server owns the real list; clients mirror it from the synced state. */
 export interface ElementField {
@@ -95,7 +96,7 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
     tmp.dirX = intent.dirX * mul;
     tmp.dirZ = intent.dirZ * mul;
     tmp.jump = jump;
-    if (status.mount === 'DRAGON') {
+    if (mountFlies(status.mount)) {
       // Flying: jump / down change the flight level instead of jumping.
       const level = s.flyY ?? FLY_HEIGHT;
       if (jump) s.flyY = Math.min(FLY_MAX, level + FLY_STEP);
@@ -121,7 +122,7 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
         s.x += s.vx * dt * (speedMul - 1);
         s.z += s.vz * dt * (speedMul - 1);
       }
-      if (status.mount === 'DRAGON') {
+      if (mountFlies(status.mount)) {
         // On the dragon: Space climbs, C dives (a level each press); glide there, never fall.
         const target = Math.max(FLY_MIN, Math.min(FLY_MAX, s.flyY ?? FLY_HEIGHT));
         s.flyY = target;

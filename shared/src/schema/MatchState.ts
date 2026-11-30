@@ -68,10 +68,12 @@ export const PlayerState = schema(
     classOffer: t.string(),
     skillReady: t.float32(),
     skillUntil: t.float32(),
-    /** Thú cưỡi: owned ("WOLF,DRAGON"), the one ridden now ('' = on foot) and its health. */
+    /** Thú cưỡi: owned with levels ("WOLF:1,DRAGON:3", up to MOUNT_SLOTS), the one ridden now ('' = on foot), its health. */
     mounts: t.string(),
     mount: t.string(),
-    mountHp: t.uint8(),
+    mountHp: t.uint16(),
+    /** Chiêu thú: the mount's skill is ready at (game time). */
+    mountReady: t.float32(),
     /** Thủ Thành: element level 1–5 (the "Nâng Nguyên Tố" card). */
     elementLevel: t.uint8().default(1),
     comboAt: t.float32(),

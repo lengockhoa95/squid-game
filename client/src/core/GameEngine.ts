@@ -219,6 +219,7 @@ export class GameEngine {
 
     this.input.setPointerLockAllowed(this.opts.mouseLook && scene.wantsPointerLock?.() === true);
     scene.update(dt, this.frameInput);
+    if (this.input.attackHeld && scene.combatAim?.()) scene.onAttackHeld?.(this.aimRay());
     const preset = scene.takeCameraPreset?.();
     if (preset) this.camera.applyPreset(preset);
 

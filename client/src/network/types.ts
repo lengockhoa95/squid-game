@@ -45,6 +45,7 @@ export interface NetPlayer {
   readonly weapon: string;
   readonly downed: boolean;
   readonly weaponTier: number;
+  readonly perks: string;
 }
 
 /** What networked scenes/HUDs need from the session — keeps them SDK-agnostic. */

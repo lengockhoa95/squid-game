@@ -1050,6 +1050,127 @@ describe('Castle (Thủ Thành)', () => {
     expect(shots).toBeGreaterThan(0);
   });
 
+  it('mount skills: each mount casts its own skill by itself when monsters are in range (not before)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, MOUNT_IDS } = await import('@sp/shared');
+    for (const id of MOUNT_IDS) {
+      const { ctx, players, match } = makeContext(1);
+      const game = new Castle();
+      game.initialize(ctx);
+      const p = players[0]!;
+      p.state.gold = 500;
+      p.sim.reset(-30, -30, 0);
+      game.handleBuy(p.id, `M_${id}` as never);
+      expect(p.state.mount, id).toBe(id);
+      let t = run(game, players, 0, CASTLE.prepSeconds + 25);
+      // Nothing near: the skill waits.
+      p.sim.reset(-30, -30, 0);
+      t = run(game, players, t, 0.5);
+      expect(p.state.mountReady, id).toBe(0);
+      p.sim.reset(30, 22, 0);
+      const mons = match.castle!.monsters.filter((m) => m.state !== 'DIE' && m.y < 2).slice(0, 4);
+      expect(mons.length, id).toBeGreaterThan(1);
+      mons.forEach((m, i) => {
+        m.x = 30 + (i % 2) - 0.5;
+        m.z = 24.5 + Math.floor(i / 2);
+      });
+      const before = mons.reduce((a, m) => a + m.hp, 0);
+      t = run(game, players, t, 1.5);
+      expect(p.state.mountReady, id).toBeGreaterThan(t - 1.6);
+      const after = mons.reduce((a, m) => a + Math.max(0, m.hp), 0);
+      expect(after, id).toBeLessThan(before);
+    }
+  });
+
+  it('mount upgrades: two levels, each one costs gold, adds health and speed, shown on the ridden mount', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MOUNTS, MOUNT_SELL_FRAC, mountHpMax, mountLevelOf, mountUpgradePrice, mountValue } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.gold = 1000;
+    game.handleBuy(p.id, 'U_WOLF');
+    expect(p.state.gold).toBe(1000); // not owned yet
+    game.handleBuy(p.id, 'M_WOLF');
+    expect(mountLevelOf(p.state.mounts, 'WOLF')).toBe(1);
+    expect(p.state.mountHp).toBe(MOUNTS.WOLF.hp);
+    const speed1 = p.state.moveMul;
+    let gold = p.state.gold;
+    game.handleBuy(p.id, 'U_WOLF');
+    expect(p.state.gold).toBe(gold - mountUpgradePrice('WOLF', 1));
+    expect(mountLevelOf(p.state.mounts, 'WOLF')).toBe(2);
+    expect(p.state.moveMul).toBeGreaterThan(speed1);
+    gold = p.state.gold;
+    game.handleBuy(p.id, 'U_WOLF');
+    expect(p.state.gold).toBe(gold - mountUpgradePrice('WOLF', 2));
+    expect(mountLevelOf(p.state.mounts, 'WOLF')).toBe(3);
+    expect(p.state.mountHp).toBe(mountHpMax('WOLF', 3));
+    expect(mountHpMax('WOLF', 3)).toBeGreaterThan(MOUNTS.WOLF.hp);
+    gold = p.state.gold;
+    game.handleBuy(p.id, 'U_WOLF');
+    expect(p.state.gold).toBe(gold); // already max
+    // Up to 3 mounts; switch between them (each keeps its own health); sell one for room.
+    game.handleBuy(p.id, 'M_HORSE');
+    game.handleBuy(p.id, 'M_BULL');
+    expect(p.state.mount).toBe('BULL');
+    gold = p.state.gold;
+    game.handleBuy(p.id, 'M_EAGLE');
+    expect(p.state.gold).toBe(gold); // full
+    game.handleBuy(p.id, 'R_WOLF');
+    expect(p.state.mount).toBe('WOLF');
+    expect(p.state.moveMul).toBeGreaterThan(MOUNTS.WOLF.speedMul);
+    (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt(p, 20, 0, 0, 1, 0, 0);
+    game.handleBuy(p.id, 'R_HORSE');
+    expect(p.state.mountHp).toBe(MOUNTS.HORSE.hp);
+    game.handleBuy(p.id, 'R_WOLF');
+    expect(p.state.mountHp).toBe(mountHpMax('WOLF', 3) - 20);
+    gold = p.state.gold;
+    game.handleBuy(p.id, 'X_WOLF');
+    expect(p.state.mount).toBe('');
+    expect(p.state.gold).toBe(gold + Math.floor(mountValue('WOLF', 3) * MOUNT_SELL_FRAC));
+    expect(mountLevelOf(p.state.mounts, 'WOLF')).toBe(0);
+    game.handleBuy(p.id, 'M_EAGLE');
+    expect(p.state.mount).toBe('EAGLE');
+    // G gets off and back on the last one.
+    game.handleMount(p.id);
+    expect(p.state.mount).toBe('');
+    game.handleMount(p.id);
+    expect(p.state.mount).toBe('EAGLE');
+  });
+
+  it('Tru Trăng scares monsters away and its spirit wolves bite; the eagle flies', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.gold = 500;
+    game.handleBuy(p.id, 'M_WOLF');
+    let t = run(game, players, 0, CASTLE.prepSeconds + 25);
+    p.sim.reset(30, 22, 0);
+    const mons = match.castle!.monsters.filter((m) => m.state !== 'DIE' && m.y < 2 && m.kind !== 'BOMBER').slice(0, 3);
+    mons.forEach((m, i) => {
+      m.x = 29 + i;
+      m.z = 26;
+    });
+    t = run(game, players, t, 0.1);
+    const d0 = Math.hypot(mons[0]!.x - 30, mons[0]!.z - 22);
+    t = run(game, players, t, 0.5);
+    expect(Math.hypot(mons[0]!.x - 30, mons[0]!.z - 22)).toBeGreaterThan(d0);
+    // The eagle is a flying mount.
+    const q = makeContext(1);
+    const g2 = new Castle();
+    g2.initialize(q.ctx);
+    const e = q.players[0]!;
+    e.state.gold = 500;
+    g2.handleBuy(e.id, 'M_EAGLE');
+    const step = effectStep(g2.step!, createElementField(), e.state, e.id);
+    for (let i = 0; i < 180; i++) step(e.sim.state, { dirX: 0, dirZ: 0, jump: false }, 1 / 60, i / 60);
+    expect(e.sim.state.y).toBeGreaterThan(FLY_HEIGHT - 0.5);
+  });
+
   it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MOUNTS, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');

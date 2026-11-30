@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import type { MonsterKind } from '@sp/shared';
+import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
 import { COLOSSUS, MONSTERS } from '@sp/shared';
@@ -14,7 +14,7 @@ import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, createNamedBody, createWeaponMo
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/monsters/`;
 
-type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON' | 'HORSE' | 'WOLF';
+type FbxKind = 'SLIME' | 'SKELETON' | 'BAT' | 'DRAGON' | 'HORSE' | 'WOLF' | 'BULL' | 'EAGLE';
 const FILES: Record<FbxKind, { file: string; height: number }> = {
   SLIME: { file: 'Slime', height: 0.9 },
   SKELETON: { file: 'Skeleton', height: 1.6 },
@@ -23,6 +23,8 @@ const FILES: Record<FbxKind, { file: string; height: number }> = {
   // Mounts (Quaternius Farm Animals / Animal Pack Vol.2, CC0).
   HORSE: { file: '../mounts/Horse', height: 1.75 },
   WOLF: { file: '../mounts/Wolf', height: 1.15 },
+  BULL: { file: '../mounts/Cow', height: 1.7 },
+  EAGLE: { file: '../mounts/Eagle', height: 3.2 },
 };
 /** Bosses built from other models: Vua Slime = a giant golden slime with a crown. */
 const SLIME_KING_HEIGHT = 2.8;
@@ -35,6 +37,8 @@ const CLIPS: Record<FbxKind, Record<'move' | 'attack' | 'idle' | 'die' | 'breath
   DRAGON: { move: 'Flying', attack: 'Attack', idle: 'Flying', die: 'Death', breath: 'Attack2' },
   HORSE: { move: 'Run', attack: 'Jump', idle: 'Idle', die: 'Death', breath: 'Idle' },
   WOLF: { move: 'Walking', attack: 'Walking', idle: 'Idle', die: 'Idle', breath: 'Idle' },
+  BULL: { move: 'Run', attack: 'Jump', idle: 'Idle', die: 'Death', breath: 'Idle' },
+  EAGLE: { move: 'Flying', attack: 'Flying', idle: 'Flying', die: 'Flying', breath: 'Flying' },
 };
 
 interface Loaded {
@@ -85,7 +89,7 @@ export class MonsterModel {
   private tinted: THREE.MeshPhongMaterial[] = [];
   private readonly baseColors: THREE.Color[] = [];
 
-  constructor(kind: MonsterKind | 'HORSE' | 'WOLF', fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
+  constructor(kind: MonsterKind | MountId, fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
     if (kind === 'COLOSSUS' && materials) {
       const body = createNamedBody(materials, COLOSSUS_CHARACTER);
       if (body) {
@@ -127,6 +131,7 @@ export class MonsterModel {
     model.scale.setScalar((loaded.scale * height) / FILES[fbx].height);
     // The wolf is modelled along x: turn it to face +z like everything else.
     if (fbx === 'WOLF') model.rotation.y = -Math.PI / 2;
+    if (fbx === 'EAGLE') model.rotation.y = Math.PI;
     this.root.add(model);
     this.ownMaterials(model);
     if (kind === 'SLIME_KING') this.crown(model, height);
@@ -164,6 +169,25 @@ export class MonsterModel {
       });
       mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!;
     });
+  }
+
+  /** Extra parts (mount armour, horns, wings…): owned and disposed with the model. */
+  addPart(part: THREE.Object3D, geos: readonly THREE.BufferGeometry[], mats: readonly THREE.Material[]): void {
+    this.root.add(part);
+    this.extraGeo.push(...geos);
+    this.ownedMaterials.push(...mats);
+  }
+
+  /** The loaded model inside root (for measuring); null for fallbacks / Kenney bodies. */
+  get model(): THREE.Object3D | null {
+    return this.mixer ? (this.mixer.getRoot() as THREE.Object3D) : null;
+  }
+
+  /** Make the current tint the new base colour (so elite / hit tints start from it), plus a glow. */
+  recolor(color: number, amount: number, glow = 0, glowAmount = 0): void {
+    this.tint(color, amount);
+    for (let i = 0; i < this.baseColors.length; i++) this.baseColors[i]!.copy(this.tinted[i]!.color);
+    if (glowAmount > 0) this.glow(glow, glowAmount);
   }
 
   /** Shift every colour toward `color` by `amount` (0 = original). */
@@ -314,8 +338,12 @@ export class MonsterModel {
     this.current = anim;
   }
 
+  /** Per-frame hook for extra parts (wing flaps, auras). */
+  onUpdate: ((dt: number) => void) | null = null;
+
   update(dt: number): void {
     this.mixer?.update(dt);
+    this.onUpdate?.(dt);
     if (this.body) {
       const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? this.bodySpeed : 0;
       this.body.animate(dt, speed, true);

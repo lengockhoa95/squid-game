@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -12,6 +12,7 @@ import type { GamePlayer, MinigameContext, RoundOutcome, ServerMinigame } from '
 import { CastleHazards, type MoatPrey } from './Hazards.ts';
 import { CastleElements } from './Elements.ts';
 import { CastleClasses } from './Classes.ts';
+import { CastleMounts } from './Mounts.ts';
 
 interface MonsterBrain {
   m: Monster;
@@ -25,6 +26,10 @@ interface MonsterBrain {
   removeAt: number;
   stunUntil: number;
   confusedUntil: number;
+  /** Tru Trăng: running away from (fearX, fearZ) until fearUntil. */
+  fearUntil?: number;
+  fearX?: number;
+  fearZ?: number;
   wanderYaw: number;
   elite: EliteAffix | '';
   speedMul: number;
@@ -147,6 +152,7 @@ export class Castle implements ServerMinigame {
   private hazards!: CastleHazards;
   private elements!: CastleElements;
   private classes!: CastleClasses;
+  private mountSkills!: CastleMounts;
   private brains: MonsterBrain[] = [];
   private pending: Array<{ at: number; kind: MonsterKind; hpMul: number; side: number }> = [];
   private waves = 10;
@@ -162,6 +168,8 @@ export class Castle implements ServerMinigame {
   private readonly coinExpire = new Map<number, number>();
   private readonly mountReady = new Map<string, number>();
   private readonly lastMount = new Map<string, string>();
+  /** Health left on mounts not ridden right now ("playerId:MOUNT"). */
+  private readonly mountHpLeft = new Map<string, number>();
   private leaderWave = { side: 0, hpMul: 1 };
   private readonly tornadoes: Tornado[] = [];
   private readonly arrows: Arrow[] = [];
@@ -268,6 +276,20 @@ export class Castle implements ServerMinigame {
         this.ctx.flash?.('REPAIR', '', g.x, g.z);
       },
       dropGold: (x, z, value, t) => this.dropGold(x, z, value, t),
+    });
+    this.mountSkills = new CastleMounts({
+      ctx,
+      alive: () => this.alive(),
+      radius: (b) => this.radius(b as MonsterBrain),
+      centerY: (b) => this.centerY(b as MonsterBrain),
+      damage: (b, amount, by, t, opts) => this.damage(b as MonsterBrain, amount, by, t, { ...opts, magic: true }),
+      weaponDamage: (pl) => weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks)).damage,
+      dash: (pl, x, y, z, seconds, t) => {
+        pl.state.hookX = x;
+        pl.state.hookY = y;
+        pl.state.hookZ = z;
+        pl.state.hookUntil = t + seconds;
+      },
     });
     ctx.match.castle = this.state;
     for (const p of ctx.players) {
@@ -584,21 +606,79 @@ export class Castle implements ServerMinigame {
       this.ride(p, '');
       return;
     }
-    const owned = p.state.mounts.split(',').filter(isMountId);
+    const owned = ownedMounts(p.state.mounts).filter((m) => this.mountHpOf(p, m) > 0);
     const want = this.lastMount.get(id);
-    const pick = want && owned.includes(want as never) ? want : owned[0];
+    const pick = want && owned.includes(want as MountId) ? want : owned[0];
     if (pick) this.ride(p, pick);
   }
 
+  /** Health left on an owned mount (one not ridden yet this wave is fresh). */
+  private mountHpOf(p: GamePlayer, id: MountId): number {
+    if (p.state.mount === id) return p.state.mountHp;
+    return this.mountHpLeft.get(`${p.id}:${id}`) ?? mountHpMax(id, mountLevelOf(p.state.mounts, id));
+  }
+
+  /** Get on `mount` ('' = get off). Each mount keeps its own health until the next wave break. */
   private ride(p: GamePlayer, mount: string): void {
+    const cur = p.state.mount;
+    if (isMountId(cur)) this.mountHpLeft.set(`${p.id}:${cur}`, p.state.mountHp);
     if (isMountId(mount)) {
+      const lvl = Math.max(1, mountLevelOf(p.state.mounts, mount));
+      p.state.mountHp = this.mountHpOf(p, mount);
       p.state.mount = mount;
-      p.state.moveMul = MOUNTS[mount].speedMul;
-      if (p.state.mountHp <= 0 || this.lastMount.get(p.id) !== mount) p.state.mountHp = MOUNTS[mount].hp;
+      p.state.moveMul = mountSpeed(mount, lvl);
       this.lastMount.set(p.id, mount);
     } else {
       p.state.mount = '';
       p.state.moveMul = 1;
+    }
+  }
+
+  /** Nâng cấp thú: one level up (new look, more health and damage, stronger skill). */
+  private upgradeMount(p: GamePlayer, id: MountId, pay: (price: number) => boolean): void {
+    const st = p.state;
+    const levels = parseMountLevels(st.mounts);
+    const lvl = levels[id];
+    if (!lvl || lvl >= MOUNT_MAX_LEVEL || !pay(mountUpgradePrice(id, lvl))) return;
+    levels[id] = lvl + 1;
+    st.mounts = formatMounts(levels);
+    this.mountHpLeft.delete(`${p.id}:${id}`); // comes out of the forge at full health
+    if (st.mount === id) {
+      st.moveMul = mountSpeed(id, lvl + 1);
+      st.mountHp = mountHpMax(id, lvl + 1);
+    }
+  }
+
+  /** Thú cưỡi in the shop: M_ buy (up to MOUNT_SLOTS), U_ upgrade, R_ ride this one, X_ sell. */
+  private mountShop(p: GamePlayer, item: string, pay: (price: number) => boolean): void {
+    const st = p.state;
+    const id = item.slice(2);
+    if (!isMountId(id)) return;
+    const levels = parseMountLevels(st.mounts);
+    const owned = id in levels;
+    switch (item[0]) {
+      case 'M':
+        if (owned || Object.keys(levels).length >= MOUNT_SLOTS || !pay(MOUNTS[id].price)) return;
+        levels[id] = 1;
+        st.mounts = formatMounts(levels);
+        this.mountHpLeft.delete(`${p.id}:${id}`);
+        this.ride(p, id);
+        break;
+      case 'U':
+        this.upgradeMount(p, id, pay);
+        break;
+      case 'R':
+        if (owned && st.mount !== id && this.mountHpOf(p, id) > 0) this.ride(p, id);
+        break;
+      case 'X':
+        if (!owned) return;
+        if (st.mount === id) this.ride(p, '');
+        st.gold += Math.floor(mountValue(id, levels[id]!) * MOUNT_SELL_FRAC);
+        delete levels[id];
+        st.mounts = formatMounts(levels);
+        this.mountHpLeft.delete(`${p.id}:${id}`);
+        if (this.lastMount.get(p.id) === id) this.lastMount.delete(p.id);
+        break;
     }
   }
 
@@ -608,34 +688,39 @@ export class Castle implements ServerMinigame {
       const id = p.state.mount;
       if (!isMountId(id) || t < (this.mountReady.get(p.id) ?? 0)) continue;
       const info = MOUNTS[id];
+      const dmg = mountDamage(id, mountLevelOf(p.state.mounts, id));
       const s = p.sim.state;
       if (id === 'HORSE' && Math.hypot(s.vx, s.vz) < 3) continue; // tramples only at a run
       let target: MonsterBrain | null = null;
       let best: number = info.reach;
       for (const b of this.alive()) {
         const d = Math.hypot(b.m.x - s.x, b.m.z - s.z);
-        if (d - this.radius(b) < best && (id === 'DRAGON' || Math.abs(this.centerY(b) - s.y) < 2.5)) {
+        if (d - this.radius(b) < best && (info.fly > 0 || Math.abs(this.centerY(b) - s.y) < 2.5)) {
           best = d - this.radius(b);
           target = b;
         }
       }
       if (!target) continue;
       this.mountReady.set(p.id, t + info.every);
-      if (id === 'DRAGON') {
+      if (id === 'EAGLE') {
+        this.ctx.flash?.('FEATHER', p.id, s.x, s.z, target.m.x, target.m.z, s.y + 0.8, this.centerY(target));
+        this.damage(target, dmg, p, t, { magic: true });
+      } else if (id === 'DRAGON') {
         this.ctx.flash?.('ORB', p.id, s.x, s.z, target.m.x, target.m.z, s.y + 0.5, this.centerY(target));
-        this.damage(target, info.damage, p, t, { magic: true });
+        this.damage(target, dmg, p, t, { magic: true });
         target.burnUntil = t + 3;
         target.burnDps = Math.max(target.burnDps, 1.5);
         target.burnBy = p;
       } else {
-        this.ctx.flash?.(id === 'HORSE' ? 'SMASH' : 'SLASH', p.id, s.x, s.z, target.m.x, target.m.z);
-        this.damage(target, info.damage, p, t, { magic: true });
+        this.ctx.flash?.(id === 'HORSE' || id === 'BULL' ? 'SMASH' : 'SLASH', p.id, s.x, s.z, target.m.x, target.m.z);
+        this.damage(target, dmg, p, t, { magic: true });
         if (!isBoss(target.m.kind)) {
           const dx = target.m.x - s.x;
           const dz = target.m.z - s.z;
           const d = Math.hypot(dx, dz) || 1;
-          target.m.x += (dx / d) * (id === 'HORSE' ? 2.5 : 0.8);
-          target.m.z += (dz / d) * (id === 'HORSE' ? 2.5 : 0.8);
+          const knock = id === 'HORSE' ? 2.5 : id === 'BULL' ? 3 : 0.8;
+          target.m.x += (dx / d) * knock;
+          target.m.z += (dz / d) * knock;
         }
       }
     }
@@ -724,12 +809,8 @@ export class Castle implements ServerMinigame {
       if ((gates[worst] ?? 0) < this.state.gateMax && pay(GOLD.repair)) gates[worst] = Math.min(this.state.gateMax, (gates[worst] ?? 0) + this.state.gateMax * GOLD.repairFrac);
     } else if (item === 'UPGRADE') {
       if (isWeaponId(st.weapon) && st.weapon !== 'FIST' && st.weaponTier < MAX_TIER && pay(GOLD.upgrade)) this.giveWeapon(p, st.weapon, st.weaponTier + 1);
-    } else if (item.startsWith('M_')) {
-      const id = item.slice(2);
-      const owned = st.mounts.split(',').filter((x) => x !== '');
-      if (!isMountId(id) || owned.includes(id) || !pay(MOUNTS[id].price)) return;
-      st.mounts = [...owned, id].join(',');
-      this.ride(p, id);
+    } else if (/^[MURX]_/.test(item)) {
+      this.mountShop(p, item, pay);
     } else if (item in SHOP_EXTRAS) {
       this.buyExtra(p, item as ShopExtra, pay);
     } else if (item === 'SELL') {
@@ -882,7 +963,7 @@ export class Castle implements ServerMinigame {
       for (const p of players) {
         const d = Math.hypot(p.sim.state.x - c.x, p.sim.state.z - c.z);
         // Flying low on the dragon picks coins up too.
-        if (d < bestD && p.sim.state.y < (p.state.mount === 'DRAGON' ? 6 : 3.5)) {
+        if (d < bestD && p.sim.state.y < (mountFlies(p.state.mount) ? 6 : 3.5)) {
           bestD = d;
           best = p;
         }
@@ -1112,6 +1193,7 @@ export class Castle implements ServerMinigame {
     this.updateShells(t);
     this.updateCoins(dt, t, standing);
     this.mountAttacks(t, standing);
+    this.mountSkills.update(dt, t, standing);
     this.updateArrows(dt, t, standing);
     this.readElementField(t);
     for (const b of this.brains) {
@@ -1120,7 +1202,8 @@ export class Castle implements ServerMinigame {
         b.m.state = 'STUN';
         continue;
       }
-      if (t < b.confusedUntil) this.wander(b, dt);
+      if (t < (b.fearUntil ?? 0)) this.flee(b, dt);
+      else if (t < b.confusedUntil) this.wander(b, dt);
       else if (b.m.kind === 'DRAGON') this.dragon(b, standing, dt, t);
       else if (b.m.kind === 'MINOTAUR') this.minotaur(b, standing, dt, t);
       else if (b.m.kind === 'SLIME_KING') this.slimeKing(b, standing, dt, t);
@@ -1307,8 +1390,9 @@ export class Castle implements ServerMinigame {
         p.state.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
       }
       p.state.gold += GOLD.waveBonus;
-      if (isMountId(p.state.mount)) p.state.mountHp = MOUNTS[p.state.mount].hp;
-      else this.lastMount.delete(p.id); // a rested mount comes back at full health
+      // Rested mounts come back at full health.
+      for (const m of ownedMounts(p.state.mounts)) this.mountHpLeft.delete(`${p.id}:${m}`);
+      if (isMountId(p.state.mount)) p.state.mountHp = mountHpMax(p.state.mount, mountLevelOf(p.state.mounts, p.state.mount));
       this.stockShop(p);
       if (p.state.downed) this.standUp(p, PLAYER_HP.reviveHp, t);
       p.state.hp = Math.min(PLAYER_HP.max, p.state.hp + PLAYER_HP.waveHeal);
@@ -1370,6 +1454,7 @@ export class Castle implements ServerMinigame {
     p.state.mounts = '';
     p.state.mount = '';
     p.state.mountHp = 0;
+    p.state.mountReady = 0;
     p.state.elementLevel = 1;
     p.state.moveMul = 1;
   }
@@ -2038,6 +2123,18 @@ export class Castle implements ServerMinigame {
   }
 
   /** Bóng tối: stumble around aimlessly. */
+  /** Tru Trăng: run straight away from the howl. */
+  private flee(b: MonsterBrain, dt: number): void {
+    const m = b.m;
+    const dx = m.x - (b.fearX ?? 0);
+    const dz = m.z - (b.fearZ ?? 0);
+    const d = Math.hypot(dx, dz) || 1;
+    m.x += (dx / d) * this.speed(b) * 1.1 * dt;
+    m.z += (dz / d) * this.speed(b) * 1.1 * dt;
+    m.yaw = Math.atan2(dx, dz);
+    m.state = 'WALK';
+  }
+
   private wander(b: MonsterBrain, dt: number): void {
     const m = b.m;
     b.wanderYaw += Math.sin(m.id * 7.3 + m.x) * 2 * dt;

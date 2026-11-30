@@ -20,7 +20,9 @@ const MAX_TICKS = 60 * 60 * 15; // 15 simulated minutes: a match must end well b
 
 const NON_CAST = new Set(['RESCUE', 'BUMP', 'SLASH', 'SHOT', 'BREATH', 'GATE_HIT', 'QUAKE', 'TORNADO', 'THRUST', 'HOOK', 'MSHOT', 'EXPLODE', 'GATE_BREAK', 'ENRAGE', 'ORB', 'SMASH', 'REPAIR', 'BOULDER', 'FLAME', 'POOL', 'FIELD', 'VORTEX', 'FIREPATCH', 'CLOUD', 'PORTAL', 'NIGHT', 'WAVE', 'PHOENIX',
   // Bosses (Cự Nhân, Hỏa Long) and Thức Tỉnh class skills — not element casts.
-  'MARK', 'NAPE', 'COLOSSUS_FALL', 'POP', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'VOLT_ORB', 'BLOOD_BURST', 'HOLY', 'SHATTER', 'SHOCK', 'METEOR', 'SHADOW', 'ICE_ORB', 'FIRE_ORB', 'DOOMSHOT', 'ANVIL', 'AWAKEN', 'BLINK']);
+  'MARK', 'NAPE', 'COLOSSUS_FALL', 'POP', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'VOLT_ORB', 'BLOOD_BURST', 'HOLY', 'SHATTER', 'SHOCK', 'METEOR', 'SHADOW', 'ICE_ORB', 'FIRE_ORB', 'DOOMSHOT', 'ANVIL', 'AWAKEN', 'BLINK',
+  // Shop items and mount skills.
+  'BALLISTA', 'HOWL', 'SPIRIT_WOLF', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE']);
 export function simulateMatch(
   seed: number,
   difficulties: readonly Difficulty[],

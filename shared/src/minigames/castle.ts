@@ -119,8 +119,8 @@ export const SHOP_EXTRA_IDS = Object.keys(SHOP_EXTRAS) as ShopExtra[];
 export const BAG_SIZE = 4;
 
 /** Thú cưỡi (bought in the shop, G to get on / off). */
-export type MountId = 'HORSE' | 'WOLF' | 'DRAGON';
-export const MOUNT_IDS: readonly MountId[] = ['WOLF', 'HORSE', 'DRAGON'];
+export type MountId = 'HORSE' | 'WOLF' | 'DRAGON' | 'BULL' | 'EAGLE';
+export const MOUNT_IDS: readonly MountId[] = ['WOLF', 'HORSE', 'BULL', 'EAGLE', 'DRAGON'];
 export interface MountInfo {
   id: MountId;
   name: string;
@@ -139,17 +139,104 @@ export interface MountInfo {
 export const MOUNTS: Readonly<Record<MountId, MountInfo>> = {
   WOLF: { id: 'WOLF', name: 'Sói Bạc', price: 35, hp: 90, speedMul: 1.55, fly: 0, seat: 0.75, damage: 2.5, every: 0.8, reach: 1.8 },
   HORSE: { id: 'HORSE', name: 'Ngựa Chiến', price: 40, hp: 120, speedMul: 1.7, fly: 0, seat: 1.15, damage: 3, every: 1, reach: 1.4 },
+  BULL: { id: 'BULL', name: 'Bò Tót', price: 55, hp: 200, speedMul: 1.35, fly: 0, seat: 1.5, damage: 4, every: 1.2, reach: 1.8 },
+  EAGLE: { id: 'EAGLE', name: 'Đại Bàng', price: 70, hp: 100, speedMul: 1.75, fly: 11, seat: 0.3, damage: 2.5, every: 0.9, reach: 11 },
   DRAGON: { id: 'DRAGON', name: 'Rồng Con', price: 90, hp: 150, speedMul: 1.4, fly: 11, seat: 1.05, damage: 3, every: 1.4, reach: 12 },
 };
 export function isMountId(v: unknown): v is MountId {
   return typeof v === 'string' && v in MOUNTS;
 }
+/** Flying mounts: Space climbs, C dives, never fall. */
+export function mountFlies(id: unknown): boolean {
+  return isMountId(id) && MOUNTS[id].fly > 0;
+}
+
+/** Nâng cấp thú: levels 1–3, each one stronger and with a new look (and name). */
+export const MOUNT_MAX_LEVEL = 3;
+export const MOUNT_LEVEL_NAMES: Readonly<Record<MountId, readonly [string, string, string]>> = {
+  WOLF: ['Sói Bạc', 'Sói Chiến', 'Sói Tuyết Thần'],
+  HORSE: ['Ngựa Chiến', 'Chiến Mã Thiết Giáp', 'Thiên Mã Hoàng Kim'],
+  BULL: ['Bò Tót', 'Bò Tót Thiết Giáp', 'Ngưu Ma Dung Nham'],
+  EAGLE: ['Đại Bàng', 'Đại Bàng Chiến', 'Kim Bằng'],
+  DRAGON: ['Rồng Con', 'Rồng Chiến', 'Rồng Lửa Xanh'],
+};
+export const MOUNT_LEVEL = { hp: 0.4, damage: 0.5, speed: 0.06, cooldown: 0.12, scale: 0.1 } as const;
+export function mountName(id: MountId, level: number): string {
+  return MOUNT_LEVEL_NAMES[id][Math.max(1, Math.min(MOUNT_MAX_LEVEL, level)) - 1]!;
+}
+export function mountHpMax(id: MountId, level: number): number {
+  return Math.round(MOUNTS[id].hp * (1 + MOUNT_LEVEL.hp * (Math.max(1, level) - 1)));
+}
+export function mountDamage(id: MountId, level: number): number {
+  return MOUNTS[id].damage * (1 + MOUNT_LEVEL.damage * (Math.max(1, level) - 1));
+}
+export function mountSpeed(id: MountId, level: number): number {
+  return MOUNTS[id].speedMul + MOUNT_LEVEL.speed * (Math.max(1, level) - 1);
+}
+/** Chiêu thú cooldown at this level. */
+export function mountCooldown(id: MountId, level: number): number {
+  return MOUNT_SKILLS[id].cooldown * (1 - MOUNT_LEVEL.cooldown * (Math.max(1, level) - 1));
+}
+/** Price to raise `id` from `level` to level + 1. */
+export function mountUpgradePrice(id: MountId, level: number): number {
+  return Math.round(MOUNTS[id].price * (level <= 1 ? 0.8 : 1.3));
+}
+/** Up to this many mounts owned at once (sell one to buy another). */
+export const MOUNT_SLOTS = 3;
+/** Selling a mount gives back this share of what it cost (price + upgrades). */
+export const MOUNT_SELL_FRAC = 0.5;
+export function mountValue(id: MountId, level: number): number {
+  let v = MOUNTS[id].price;
+  for (let l = 1; l < level; l++) v += mountUpgradePrice(id, l);
+  return v;
+}
+/** Owned mounts in order ("WOLF:2,HORSE:1" → ['WOLF', 'HORSE']). */
+export function ownedMounts(s: string): MountId[] {
+  return Object.keys(parseMountLevels(s)) as MountId[];
+}
+export function mountLevelOf(s: string, id: string): number {
+  return isMountId(id) ? parseMountLevels(s)[id] ?? 0 : 0;
+}
+export function formatMounts(levels: Partial<Record<MountId, number>>): string {
+  return Object.entries(levels).map(([k, v]) => `${k}:${v}`).join(',');
+}
+/** "WOLF:2,HORSE:1" → levels (a bare "WOLF" is level 1). */
+export function parseMountLevels(s: string): Partial<Record<MountId, number>> {
+  const out: Partial<Record<MountId, number>> = {};
+  for (const part of s.split(',')) {
+    const [id, lv] = part.split(':');
+    if (isMountId(id)) out[id] = Math.max(1, Math.min(MOUNT_MAX_LEVEL, Number(lv) || 1));
+  }
+  return out;
+}
+
+/**
+ * Chiêu thú: each mount has a skill on its own cooldown, cast by itself when it is worth it
+ * (`minTargets` monsters in `range`, or any boss).
+ */
+export interface MountSkillInfo { name: string; desc: string; cooldown: number; range: number; minTargets: number }
+export const MOUNT_SKILLS: Readonly<Record<MountId, MountSkillInfo>> = {
+  WOLF: { name: 'Tru Trăng', desc: 'Quái trong 7m hoảng sợ chạy ngược 2 giây, gọi 2 sói ma đánh cùng 5 giây (cấp 3: 3 sói ma)', cooldown: 6, range: 7, minTargets: 2 },
+  HORSE: { name: 'Xung Phong', desc: 'Lao thẳng 8m, húc văng quái trên đường (cấp 3: húc liền 2 lần)', cooldown: 5, range: 8, minTargets: 2 },
+  BULL: { name: 'Địa Chấn Sừng', desc: 'Dậm đất: quái trong 5m mất máu, choáng 1,5 giây (cấp 3: thêm dư chấn 8m)', cooldown: 7, range: 5, minTargets: 3 },
+  EAGLE: { name: 'Bão Lông Vũ', desc: 'Phóng 8 lông vũ sắc vào quái trong 14m, trúng cả quái bay (cấp 3: 14 lông)', cooldown: 6, range: 14, minTargets: 2 },
+  DRAGON: { name: 'Hỏa Tức', desc: 'Phun lửa hình nón 10m về phía quái đông nhất, đốt cháy 3 giây (cấp 3: lửa xanh mạnh hơn)', cooldown: 7, range: 10, minTargets: 2 },
+};
+/** Tuning for the mount skills (scaled by level: × (1 + power·(level − 1))). */
+export const MOUNT_SKILL_FX = {
+  power: 0.4,
+  wolfFear: 2, wolfSpirits: 5, wolfSpiritBite: 3, wolfSpiritEvery: 0.6,
+  horseDash: 8, horseWidth: 1.6, horseDamage: 6, horseKnock: 4,
+  bullRadius: 5, bullDamage: 7, bullStun: 1.5, bullAfterRadius: 8,
+  eagleFeathers: 8, eagleFeathersMax: 14, eagleDamage: 3,
+  dragonArc: 0.6, dragonDamage: 6, dragonBurn: 3,
+} as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
   | 'CARD' | 'ESTONE' | 'REROLL' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX',
   'CARD', 'ESTONE', 'REROLL', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */

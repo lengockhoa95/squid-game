@@ -57,6 +57,8 @@ export interface GameScene {
   onJump(): void;
   /** Combat games: attack along the aim ray (from the camera through the crosshair / cursor). */
   onAttack?(ray: AimRay): void;
+  /** Left button held down (mouse look): called every frame to keep attacking. */
+  onAttackHeld?(ray: AimRay): void;
   /** Thủ Thành: fire the grappling hook along the aim ray. */
   onHook?(ray: AimRay): void;
   /** R: the class skill — 'down' / 'up' (held skills aim while down), 'tap' (touch). */

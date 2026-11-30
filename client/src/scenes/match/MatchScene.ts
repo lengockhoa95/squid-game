@@ -3,8 +3,10 @@ import { combatFeel } from '../../fx/DamageNumbers.ts';
 import { skillAim } from '../../core/CameraManager.ts';
 import type { MatchState } from '@sp/shared/schema';
 import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
+import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
+import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, MOUNTS, isMountId, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -28,6 +30,8 @@ const RENDER_DELAY_MS = 100;
 const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
+/** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
+const AUTO_MS = 110;
 
 interface Actor {
   model: CharacterBody;
@@ -155,6 +159,7 @@ class MatchScene implements GameScene {
       a.model.group.rotation.y = f.yaw;
     }
     this.updateMounts(dt, state);
+    this.autoAttack();
     this.updateCameraTarget();
     if (this.view) {
       this.frame ??= { gameTime, state, focus: this.cameraTarget, localId: this.net.localId };
@@ -224,6 +229,10 @@ class MatchScene implements GameScene {
       this.net.castleMount(); // get on / off the mount
       return;
     }
+    if (code === 'KeyV' && this.combatAim()) {
+      autoFight.toggle();
+      return;
+    }
     if (code === 'Space' && this.local) return; // jump handled by onJump
     const action = this.view.actionForKey(code, this.frame);
     if (action) this.net.sendAction(action);
@@ -256,6 +265,50 @@ class MatchScene implements GameScene {
     if (!aim) return;
     this.faceToward(this.net.localId, aim.yaw); // turn at once, the server confirms with the slash/shot
     combatFeel.lastAttack = performance.now();
+    this.net.sendAttack(aim.yaw, aim.pitch);
+  }
+
+  /** Hold to attack: repeat at most every AUTO_MS (the server keeps the weapon's own pace). */
+  private nextAuto = 0;
+
+  onAttackHeld(ray: AimRay): void {
+    const now = performance.now();
+    if (now < this.nextAuto || elementUi.get().aiming) return;
+    this.nextAuto = now + AUTO_MS;
+    this.onAttack(ray);
+  }
+
+  /** Tự Đánh: hit the nearest monster within the weapon's reach. */
+  private autoAttack(): void {
+    if (!autoFight.on || !this.combatAim()) return;
+    const now = performance.now();
+    if (now < this.nextAuto) return;
+    const state = this.net.getState();
+    const me = this.localPlayer();
+    const pos = this.actors.get(this.net.localId)?.model.group.position;
+    if (!state?.castle || !me || !pos || !me.alive || me.downed || me.roundState !== 'ACTIVE') return;
+    const weapon = isWeaponId(me.weapon) ? me.weapon : 'FIST';
+    const reach = weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range;
+    const chest = pos.y + 1;
+    let best: { yaw: number; pitch: number } | null = null;
+    let bestD = Infinity;
+    state.castle.monsters.forEach((m) => {
+      if (m.state === 'DIE') return;
+      const dx = m.x - pos.x;
+      const dz = m.z - pos.z;
+      const flat = Math.hypot(dx, dz);
+      const r = m.kind === 'COLOSSUS' ? 2.2 : m.kind === 'DRAGON' ? 3 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.5;
+      if (flat - r > reach || flat >= bestD) return;
+      const cy = m.kind === 'COLOSSUS' ? m.y + 4.5 : m.y + (MONSTER_HEIGHT[m.kind] ?? 1.4) / 2;
+      if (!WEAPONS[weapon].ranged && Math.abs(cy - chest) > 3.5 && m.kind !== 'COLOSSUS') return; // melee can't reach a flyer
+      bestD = flat;
+      best = { yaw: Math.atan2(dx, dz), pitch: Math.atan2(cy - chest, Math.max(flat, 0.3)) };
+    });
+    if (!best) return;
+    const aim: { yaw: number; pitch: number } = best;
+    this.nextAuto = now + AUTO_MS;
+    this.faceToward(this.net.localId, aim.yaw);
+    combatFeel.lastAttack = now;
     this.net.sendAttack(aim.yaw, aim.pitch);
   }
 
@@ -336,14 +389,16 @@ class MatchScene implements GameScene {
     return { yaw: Math.atan2(hx, hz), pitch: Math.atan2(ty - (pos.y + chest), Math.hypot(hx, hz) || 1e-3) };
   }
 
-  /** Thú cưỡi: a mount model under each rider (rider lifted onto its back). */
-  private readonly mounts = new Map<string, { kind: string; model: MonsterModel; x: number; z: number }>();
+  /** Thú cưỡi: a mount model under each rider (rider lifted onto its back); its look follows its level. */
+  private readonly mounts = new Map<string, { kind: string; level: number; model: MonsterModel; x: number; z: number }>();
 
   private updateMounts(dt: number, state: MatchState): void {
     for (const [id, a] of this.actors) {
-      const kind = state.players.get(id)?.mount ?? '';
+      const p = state.players.get(id);
+      const kind = p?.mount ?? '';
+      const level = p ? Math.max(1, mountLevelOf(p.mounts, kind)) : 1;
       let m = this.mounts.get(id);
-      if (m && m.kind !== kind) {
+      if (m && (m.kind !== kind || m.level !== level)) {
         m.model.dispose();
         this.mounts.delete(id);
         m = undefined;
@@ -361,8 +416,9 @@ class MatchScene implements GameScene {
             body.position.set(0, 1.83, -2); // (1.1, -1.2) at the old 0.7 scale
           }
         }
+        dressMount(model, kind, level);
         this.root.add(model.root);
-        m = { kind, model, x: a.model.group.position.x, z: a.model.group.position.z };
+        m = { kind, level, model, x: a.model.group.position.x, z: a.model.group.position.z };
         this.mounts.set(id, m);
       }
       const g = a.model.group;
@@ -371,9 +427,9 @@ class MatchScene implements GameScene {
       m.z = g.position.z;
       m.model.root.position.copy(g.position);
       m.model.root.rotation.y = g.rotation.y;
-      m.model.play(kind === 'DRAGON' ? 'move' : speed > 0.8 ? 'move' : 'idle');
-      m.model.update(dt * (kind === 'WOLF' && speed > 0.8 ? 1.8 : 1));
-      g.position.y += MOUNTS[kind].seat;
+      m.model.play(mountFlies(kind) ? 'move' : speed > 0.8 ? 'move' : 'idle');
+      m.model.update(dt * ((kind === 'WOLF' || kind === 'BULL') && speed > 0.8 ? 1.6 : 1));
+      g.position.y += mountSeat(kind, level);
     }
     for (const [id, m] of this.mounts) {
       if (this.actors.has(id)) continue;

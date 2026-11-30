@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
+  GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
+  isMountId, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
 import type { MatchNetAdapter } from '../../network/types.ts';
 import { useAnimationFrame } from '../../ui/match/useAnimationFrame.ts';
+import { autoFight } from './autoFight.ts';
 
 interface BagView {
   gold: number;
@@ -88,12 +90,8 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
       <button type="button" className={`castle-shop-toggle ${shopOpen ? 'is-open' : ''}`} onClick={toggleShop}>
         {shopOpen ? vi.castleShopClose : vi.castleShop} <kbd>B</kbd>
       </button>
-      {v.mount in MOUNTS && (
-        <div className="castle-mount">
-          {MOUNTS[v.mount as keyof typeof MOUNTS].name} ♥ {v.mountHp}/{MOUNTS[v.mount as keyof typeof MOUNTS].hp} · G: {vi.castleDismount}
-        </div>
-      )}
-      {v.mount === '' && v.mounts !== '' && <div className="castle-mount is-off">G: {vi.castleRide}</div>}
+      <AutoFightToggle />
+      <MountBadge net={net} mount={v.mount} mounts={v.mounts} hp={v.mountHp} />
       {bag.length > 0 && (
         <div className="castle-bag">
           {bag.map((b, i) =>
@@ -167,19 +165,73 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             ))}
           </div>
           <h4>{vi.castleShopMounts}</h4>
-          <div className="shop-extras">
+          <div className="shop-mounts">
             {MOUNT_IDS.map((m) => {
-              const owned = v.mounts.split(',').includes(m);
+              const lvl = mountLevelOf(v.mounts, m);
+              const tip = `${MOUNT_SKILLS[m].name}: ${MOUNT_SKILLS[m].desc}`;
+              if (lvl === 0) {
+                const full = ownedMounts(v.mounts).length >= MOUNT_SLOTS;
+                return (
+                  <button key={m} type="button" className="shop-mount" title={full ? vi.castleMountFull : tip} disabled={full || v.gold < MOUNTS[m].price} onClick={() => net.castleBuy(`M_${m}`)}>
+                    <strong>{MOUNTS[m].name}</strong> ◉ {MOUNTS[m].price}
+                  </button>
+                );
+              }
+              const up = lvl < MOUNT_MAX_LEVEL ? mountUpgradePrice(m, lvl) : 0;
               return (
-                <button key={m} type="button" className="shop-mount" disabled={owned || v.gold < MOUNTS[m].price} onClick={() => net.castleBuy(`M_${m}`)}>
-                  {MOUNTS[m].name} {owned ? `· ${vi.castleOwned}` : `◉ ${MOUNTS[m].price}`}
-                </button>
+                <div key={m} className={`shop-mount-owned lv${lvl}`} title={tip}>
+                  <span className="mount-name">{mountName(m, lvl)} <em>{'★'.repeat(lvl)}</em></span>
+                  <button type="button" disabled={v.mount === m} onClick={() => net.castleBuy(`R_${m}`)}>{v.mount === m ? vi.castleMountRiding : vi.castleMountRideBtn}</button>
+                  <button type="button" disabled={up === 0 || v.gold < up} onClick={() => net.castleBuy(`U_${m}`)}>{up ? `${vi.castleMountUpgrade} ◉ ${up}` : vi.castleMountMax}</button>
+                  <button type="button" className="sell" onClick={() => net.castleBuy(`X_${m}`)}>{vi.castleMountSell} +◉ {Math.floor(mountValue(m, lvl) * MOUNT_SELL_FRAC)}</button>
+                </div>
               );
             })}
           </div>
         </div>
       )}
     </>
+  );
+}
+
+/** Tự Đánh on / off (V). */
+function AutoFightToggle() {
+  const [on, setOn] = useState(autoFight.on);
+  useAnimationFrame(() => {
+    if (autoFight.on !== on) setOn(autoFight.on);
+  });
+  return (
+    <button type="button" className={`castle-auto-toggle ${on ? 'is-on' : ''}`} title={vi.castleAutoHint} onClick={() => { autoFight.toggle(); setOn(autoFight.on); }}>
+      {on ? vi.castleAutoOn : vi.castleAutoOff} <kbd>V</kbd>
+    </button>
+  );
+}
+
+/** The ridden mount: name, health, and its skill's cooldown ring (G to get on / off). */
+function MountBadge({ net, mount, mounts, hp }: { net: MatchNetAdapter; mount: string; mounts: string; hp: number }) {
+  const ring = useRef<HTMLDivElement>(null);
+  useAnimationFrame(() => {
+    const state = net.getState();
+    const me = state?.players.get(net.localId);
+    const el = ring.current;
+    if (!state || !me || !el || !isMountId(me.mount)) return;
+    const cd = mountCooldown(me.mount, mountLevelOf(me.mounts, me.mount));
+    const left = Math.max(0, me.mountReady - state.gameTime);
+    el.style.setProperty('--cd', String(Math.min(1, left / cd)));
+    el.parentElement?.classList.toggle('is-ready', left <= 0);
+    const label = el.querySelector('span');
+    if (label) label.textContent = left > 0 ? left.toFixed(0) : '';
+  });
+  if (!isMountId(mount)) return mounts !== '' ? <div className="castle-mount is-off">G: {vi.castleRide}</div> : null;
+  const lvl = Math.max(1, mountLevelOf(mounts, mount));
+  return (
+    <div className="castle-mount" title={`${vi.castleMountSkill}: ${MOUNT_SKILLS[mount].desc}`}>
+      <div className="mount-skill" ref={ring}><b>{'★'.repeat(lvl)}</b><span /></div>
+      <div className="mount-info">
+        <strong>{mountName(mount, lvl)}</strong>
+        <small>♥ {hp}/{mountHpMax(mount, lvl)} · {MOUNT_SKILLS[mount].name} · G: {vi.castleDismount}</small>
+      </div>
+    </div>
   );
 }
 

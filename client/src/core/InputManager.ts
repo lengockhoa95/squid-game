@@ -23,7 +23,7 @@ export const CROSSHAIR_NDC_Y = 0.3;
 
 const GAME_KEYS = new Set([
   ...FORWARD_KEYS, ...BACK_KEYS, ...LEFT_KEYS, ...RIGHT_KEYS,
-  'Space', 'KeyQ', 'KeyE', 'KeyX', 'KeyF', 'KeyR', 'KeyT', 'KeyG', 'KeyC', 'F3', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
+  'Space', 'KeyQ', 'KeyE', 'KeyX', 'KeyF', 'KeyR', 'KeyT', 'KeyG', 'KeyC', 'KeyV', 'F3', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ]);
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -115,6 +115,11 @@ export class InputManager {
     this.reset();
   }
 
+  /** Left button held with the mouse captured (hold to keep attacking). */
+  get attackHeld(): boolean {
+    return this.locked && this.leftDown;
+  }
+
   private anyDown(codes: readonly string[]): boolean {
     for (const c of codes) if (this.keys.has(c)) return true;
     return false;
@@ -141,7 +146,10 @@ export class InputManager {
     if (!this.enabled || !onView) return;
     if (this.locked) {
       // Mouse look: left click acts at the crosshair (screen centre), right click cancels aiming.
-      if (e.button === 0) this.handlers.onGroundPoint(0, CROSSHAIR_NDC_Y);
+      if (e.button === 0) {
+        this.leftDown = true; // held: keeps attacking (GameEngine)
+        this.handlers.onGroundPoint(0, CROSSHAIR_NDC_Y);
+      }
       else if (e.button === 2) this.handlers.onStop();
       return;
     }
