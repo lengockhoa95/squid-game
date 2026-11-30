@@ -5,6 +5,7 @@ import { fxTexture, type Particles } from './Particles.ts';
 import { WeaponFx, dotTexture } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
+import { kitPiece } from '../minigames/Castle/castleKit.ts';
 
 /** Element colours in ELEMENT_IDS order (EARTH, WATER, THUNDER, WIND, FIRE, SWAP, CLONE, BLINK, DARK). */
 const ELEMENT_COLORS = [0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27dff, 0x7bffb0, 0x9b7bff, 0x8a5aff];
@@ -12,7 +13,7 @@ const ELEMENT_COLORS = [0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27d
 export const TORNADO_TINT = [0x7bffb0, 0xff7a2f, 0xbff4ff, 0xfff27a, 0x3a9fff, 0xdff8ff, 0xc9a27e, 0x8a5aff];
 
 /** Effects a class creates as a persistent object (moved / animated every frame). */
-const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL']);
+const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
 /** One-shot class flashes (particles only). */
 const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN']);
 
@@ -55,6 +56,16 @@ export class ClassFx {
     const r = e.y2 || 1;
     const basic = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
     switch (e.kind) {
+      case 'BALLISTA': {
+        // Tháp Pháo: the Kenney castle-kit ballista.
+        const model = kitPiece('siege-ballista', 1.3);
+        if (model) {
+          model.name = 'ballista';
+          g.add(model);
+        }
+        this.fx.sprite({ tex: 'magic_01', color: 0xffd23f, pos: { x: e.x, y: e.y + 0.5, z: e.z }, life: 0.5, size: 3, size1: 0.5, spin: 3 });
+        break;
+      }
       case 'VOLT_ORB':
       case 'ICE_ORB':
       case 'FIRE_ORB': {
@@ -114,6 +125,14 @@ export class ClassFx {
     const fade = f > 0.9 ? (1 - f) / 0.1 : Math.min(1, age * 4);
     o.position.set(e.x, e.y, e.z);
     switch (e.kind) {
+      case 'BALLISTA': {
+        // Turns smoothly toward its target (the server sets yaw when it shoots).
+        const want = e.yaw + Math.PI / 2;
+        const d = Math.atan2(Math.sin(want - o.rotation.y), Math.cos(want - o.rotation.y));
+        o.rotation.y += d * Math.min(1, dt * 10);
+        if (f > 0.9) o.scale.setScalar(Math.max(0.01, fade));
+        break;
+      }
       case 'VOLT_ORB': {
         o.position.y = 1.4 + Math.sin(age * 5) * 0.15;
         o.scale.setScalar((1 + Math.sin(age * 22) * 0.08) * fade);

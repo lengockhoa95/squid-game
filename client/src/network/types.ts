@@ -26,6 +26,10 @@ export interface NetPlayer {
   readonly elementReadyAt: number;
   /** Thức Tỉnh class and its R skill timing (Thủ Thành). */
   readonly heroClass: string;
+  /** Thú cưỡi being ridden ('' = on foot). */
+  readonly mount: string;
+  /** Khiên Phép left (Thủ Thành). */
+  readonly shield: number;
   readonly skillReady: number;
   readonly skillUntil: number;
   readonly stunUntil: number;

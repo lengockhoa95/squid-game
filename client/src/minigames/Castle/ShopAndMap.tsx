@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  GOLD, MAP, MOAT, MOUNTS, MOUNT_IDS, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
+  GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -154,6 +154,20 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>
             <button type="button" disabled={v.gold < GOLD.repair} onClick={() => net.castleBuy('REPAIR')}>{vi.castleRepair} ◉ {GOLD.repair}</button>
             <button type="button" disabled={v.gold < GOLD.upgrade || !held || held === 'FIST' || v.tier >= 3} onClick={() => net.castleBuy('UPGRADE')}>{vi.castleUpgrade} ◉ {GOLD.upgrade}</button>
+            <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
+              {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
+            </button>
+          </div>
+          <h4>{vi.castleShopItems}</h4>
+          <div className="shop-extras shop-goods">
+            {SHOP_EXTRA_IDS.map((id) => (
+              <button key={id} type="button" title={SHOP_EXTRAS[id].desc} disabled={v.gold < SHOP_EXTRAS[id].price} onClick={() => net.castleBuy(id)}>
+                <strong>{SHOP_EXTRAS[id].name}</strong> ◉ {SHOP_EXTRAS[id].price}
+              </button>
+            ))}
+          </div>
+          <h4>{vi.castleShopMounts}</h4>
+          <div className="shop-extras">
             {MOUNT_IDS.map((m) => {
               const owned = v.mounts.split(',').includes(m);
               return (
@@ -162,9 +176,6 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                 </button>
               );
             })}
-            <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
-              {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
-            </button>
           </div>
         </div>
       )}

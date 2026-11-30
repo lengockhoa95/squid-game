@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 
-export type Pose = 'normal' | 'fallen' | 'cheer';
+/** 'ride': sitting on a mount (Thủ Thành). */
+export type Pose = 'normal' | 'fallen' | 'cheer' | 'ride';
 
 /**
  * A character's visual body: position/rotation live on `group`; the body animates itself from

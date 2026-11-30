@@ -38,6 +38,11 @@ export function loadCastleKit(): Promise<boolean> {
   return loading;
 }
 
+/** One loaded kit piece (e.g. the Tháp Pháo ballista), or null before the kit loads. */
+export function kitPiece(name: 'siege-ballista' | 'siege-catapult', scale: number): THREE.Object3D | null {
+  return piece(name, 0, 0, 0, scale);
+}
+
 /** Wall tile size (m). */
 const TILE = 2;
 

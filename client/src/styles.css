@@ -1026,3 +1026,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-shop h3 { display: flex; align-items: center; justify-content: space-between; }
 .shop-close { border: none; background: rgba(255, 255, 255, 0.12); color: #fff; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 14px; }
 .shop-close:hover { background: rgba(255, 90, 60, 0.6); }
+/* Shop sections: items (with a one-line description) and mounts. */
+.castle-shop h4 { margin: 10px 0 4px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #ffd23f; opacity: 0.8; }
+.castle-shop { max-height: calc(100vh - 330px); overflow-y: auto; }
+.castle-shop .shop-item { padding: 6px 8px; }
+.shop-goods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.shop-goods button { text-align: left; padding: 5px 8px; font-size: 12px; }
+.shop-goods button strong { color: #fff; }
+.shop-goods button small { font-size: 10.5px; opacity: 0.7; font-weight: 500; }

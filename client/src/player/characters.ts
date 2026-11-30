@@ -32,6 +32,8 @@ const BASE = `${import.meta.env.BASE_URL ?? '/'}models/kenney/`;
 /** Kenney characters are ~0.67 m tall; scale them to our character size. */
 const SCALE = 1.7;
 const CROSSFADE = 0.15;
+/** Sitting on a mount: legs astride, hands forward ("drive" clip). */
+const RIDE_CLIP: Clip = 'drive';
 const ATTACK_SECONDS = 0.4;
 /** Pivot height for somersaults (about the middle of the body). */
 const FLIP_PIVOT = 0.55;
@@ -90,7 +92,7 @@ export function createNamedBody(materials: MaterialLibrary, name: string): Chara
   return gltf ? new KenneyBody(gltf, materials) : null;
 }
 
-type Clip = 'idle' | 'walk' | 'sprint' | 'jump' | 'die' | 'emote-yes' | 'attack-melee-right' | 'holding-right-shoot';
+type Clip = 'idle' | 'walk' | 'sprint' | 'jump' | 'die' | 'emote-yes' | 'attack-melee-right' | 'holding-right-shoot' | 'sit' | 'drive';
 
 /** A clone of a loaded weapon model (null if not loaded). */
 export function createWeaponModel(model: string): THREE.Object3D | null {
@@ -163,7 +165,7 @@ class KenneyBody implements CharacterBody {
     this.mixer = new THREE.AnimationMixer(this.inner);
     const holdArm = gltf.animations.find((a) => a.name === 'holding-right')?.tracks.find((tr) => tr.name === `${this.armR.name}.quaternion`);
     if (holdArm && holdArm.values.length >= 4) this.armHold.fromArray(holdArm.values as unknown as number[], 0);
-    for (const name of ['idle', 'walk', 'sprint', 'jump', 'die', 'emote-yes', 'attack-melee-right', 'holding-right-shoot'] as const) {
+    for (const name of ['idle', 'walk', 'sprint', 'jump', 'die', 'emote-yes', 'attack-melee-right', 'holding-right-shoot', 'sit', 'drive'] as const) {
       const clip = gltf.animations.find((a) => a.name === name);
       if (!clip) continue;
       const action = this.mixer.clipAction(clip);
@@ -182,6 +184,7 @@ class KenneyBody implements CharacterBody {
     if (this.pose === 'fallen') clip = 'die';
     else if (this.pose === 'cheer') clip = 'emote-yes';
     else if (this.attackT >= 0) clip = this.attackClip;
+    else if (this.pose === 'ride') clip = RIDE_CLIP;
     else if (!grounded) clip = 'jump';
     else if (horizontalSpeed > 4.8) clip = 'sprint';
     else if (horizontalSpeed > 0.4) clip = 'walk';
@@ -191,7 +194,7 @@ class KenneyBody implements CharacterBody {
     if (walk && clip === 'walk') walk.timeScale = Math.max(0.6, horizontalSpeed / 3);
     this.mixer.update(dt);
     // Carrying a weapon: the right arm stays raised forward (except while swinging / shooting).
-    if (this.weapon && this.attackT < 0 && this.pose === 'normal') this.armR.quaternion.copy(this.armHold);
+    if (this.weapon && this.attackT < 0 && (this.pose === 'normal' || this.pose === 'ride')) this.armR.quaternion.copy(this.armHold);
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
     if (this.trail && this.weapon) {

@@ -94,6 +94,28 @@ export const GOLD = {
   upgrade: 25,
   sellFrac: 0.5,
 } as const;
+
+/** Extra shop items (bought any time): price + tuning. */
+export const SHOP_EXTRAS = {
+  /** Thẻ Kỹ Năng: an extra card pick right now. */
+  CARD: { price: 60, name: 'Thẻ Kỹ Năng', desc: 'Chọn thêm 1 thẻ ngay bây giờ' },
+  /** Đá Nguyên Tố: element +1 level. */
+  ESTONE: { price: 50, name: 'Đá Nguyên Tố', desc: 'Nguyên tố +1 bậc' },
+  /** Đổi Hàng: new weapon offers. */
+  REROLL: { price: 8, name: 'Đổi Hàng', desc: 'Làm mới 4 vũ khí đang bán' },
+  /** Gia Cố Cổng: every gate gets more max health (and heals by as much). */
+  FORTIFY: { price: 40, name: 'Gia Cố Cổng', desc: '+25 máu tối đa cho cả 4 cổng', amount: 25 },
+  /** Tháp Pháo: a ballista where you stand, shooting the nearest monster. */
+  TURRET: { price: 45, name: 'Tháp Pháo', desc: 'Đặt máy bắn tên tự động tại chỗ (40 giây)', seconds: 40, range: 14, every: 0.7, damage: 3 },
+  /** Khiên Phép: absorbs damage until broken. */
+  SHIELD: { price: 25, name: 'Khiên Phép', desc: 'Khiên chặn 40 sát thương', amount: 40 },
+  /** Bình Nộ: rage full (ultimate ready). */
+  RAGE: { price: 30, name: 'Bình Nộ', desc: 'Nạp đầy Nộ: tung tuyệt chiêu ngay' },
+  /** Cứu Thương: full heal + every downed teammate stands up. */
+  MEDIC: { price: 30, name: 'Cứu Thương', desc: 'Hồi đầy máu, dựng dậy cả đội đang gục' },
+} as const;
+export type ShopExtra = keyof typeof SHOP_EXTRAS;
+export const SHOP_EXTRA_IDS = Object.keys(SHOP_EXTRAS) as ShopExtra[];
 export const BAG_SIZE = 4;
 
 /** Thú cưỡi (bought in the shop, G to get on / off). */
@@ -124,8 +146,12 @@ export function isMountId(v: unknown): v is MountId {
 }
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX';
-export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX'];
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+  | 'CARD' | 'ESTONE' | 'REROLL' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
+export const SHOP_ITEMS: readonly ShopItem[] = [
+  'W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'CARD', 'ESTONE', 'REROLL', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
+];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
 export function parsePending(s: string): { weapon: WeaponId; tier: number; from: 'S' | 'P'; ref: number } | null {
   const [w, t, src] = s.split(':');

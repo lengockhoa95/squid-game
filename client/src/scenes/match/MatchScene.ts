@@ -384,6 +384,28 @@ class MatchScene implements GameScene {
 
   private mountFallback: THREE.Material | null = null;
 
+  /** Khiên Phép: a soft bubble around players who still have a shield. */
+  private readonly shieldGeo = new THREE.SphereGeometry(1.15, 20, 14);
+  private readonly shieldMat = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.22, depthWrite: false });
+  private readonly shields = new Map<string, THREE.Mesh>();
+
+  private updateShield(p: NetPlayer, actor: Actor): void {
+    let bubble = this.shields.get(p.id);
+    if ((p.shield ?? 0) <= 0) {
+      if (bubble) bubble.visible = false;
+      return;
+    }
+    if (!bubble || bubble.parent !== actor.model.group) {
+      bubble?.removeFromParent();
+      bubble = new THREE.Mesh(this.shieldGeo, this.shieldMat);
+      bubble.position.y = 0.85;
+      actor.model.group.add(bubble);
+      this.shields.set(p.id, bubble);
+    }
+    bubble.visible = true;
+    bubble.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.03);
+  }
+
   /** Show a character facing its attack direction for a moment (attacks can go any way). */
   private faceToward(id: string, yaw: number): void {
     this.facing.set(id, { yaw, until: performance.now() + FACE_ATTACK_MS });
@@ -417,6 +439,8 @@ class MatchScene implements GameScene {
   }
 
   dispose(): void {
+    this.shieldGeo.dispose();
+    this.shieldMat.dispose();
     this.unsubscribe();
     elementUi.set({ aiming: false });
     this.effects.dispose();
@@ -536,7 +560,9 @@ class MatchScene implements GameScene {
       actor.model.group.visible = this.participants.has(p.id);
       const pose: Pose =
         p.roundState === 'OUT' || p.downed ? 'fallen' : p.roundState === 'FINISHED' || (phase === 'MATCH_END' && p.id === winnerId) ? 'cheer' : 'normal';
-      actor.model.setPose(pose);
+      // On a mount: sit (not stand) on its back.
+      actor.model.setPose(pose === 'normal' && isMountId(p.mount) ? 'ride' : pose);
+      this.updateShield(p, actor);
       // Somersault on the mid-air jump (the local player flips from its own prediction instead).
       if (p.airJumps > actor.airJumps && !(p.id === this.net.localId && this.local)) actor.model.flip();
       actor.airJumps = p.airJumps;

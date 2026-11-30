@@ -987,6 +987,69 @@ describe('Castle (Thủ Thành)', () => {
     expect(DRAGON.fireballDamage).toBeGreaterThan(0);
   });
 
+  it('shop extras: card pick, element stone, reroll, fortify, turret, shield, rage, medic', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { SHOP_EXTRAS, CASTLE } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    const [p, q] = players as [typeof players[0], typeof players[0]];
+    p.state.gold = 1000;
+    const gold = () => p.state.gold;
+    let g0 = gold();
+    game.handleBuy(p.id, 'CARD');
+    expect(p.state.perkOffer.split(',').length).toBe(3);
+    expect(gold()).toBe(g0 - SHOP_EXTRAS.CARD.price);
+    g0 = gold();
+    game.handleBuy(p.id, 'CARD'); // a pick is already waiting: not sold
+    expect(gold()).toBe(g0);
+    p.state.element = 'FIRE';
+    p.state.elementLevel = 2;
+    game.handleBuy(p.id, 'ESTONE');
+    expect(p.state.elementLevel).toBe(3);
+    const shop = p.state.shop;
+    let changed = false;
+    for (let i = 0; i < 5 && !changed; i++) {
+      game.handleBuy(p.id, 'REROLL');
+      changed = p.state.shop !== shop;
+    }
+    expect(changed).toBe(true);
+    const gateMax = match.castle!.gateMax;
+    game.handleBuy(p.id, 'FORTIFY');
+    expect(match.castle!.gateMax).toBe(gateMax + SHOP_EXTRAS.FORTIFY.amount);
+    expect(match.castle!.gates[0]).toBe(gateMax + SHOP_EXTRAS.FORTIFY.amount);
+    game.handleBuy(p.id, 'SHIELD');
+    expect(p.state.shield).toBe(SHOP_EXTRAS.SHIELD.amount);
+    const hurt = (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt.bind(game);
+    hurt(p, 30, 0, 0, 1, 0, 0);
+    expect(p.state.hp).toBe(100);
+    expect(p.state.shield).toBe(SHOP_EXTRAS.SHIELD.amount - 30);
+    hurt(p, 30, 0, 0, 2, 0, 0);
+    expect(p.state.shield).toBe(0);
+    expect(p.state.hp).toBe(80);
+    game.handleBuy(p.id, 'RAGE');
+    expect(p.state.rage).toBe(1);
+    hurt(q, 999, 0, 0, 3, 0, 0);
+    expect(q.state.downed).toBe(true);
+    game.handleBuy(p.id, 'MEDIC');
+    expect(q.state.downed).toBe(false);
+    expect(p.state.hp).toBe(100);
+    // Tháp Pháo shoots monsters in range.
+    let t = run(game, players, 3, CASTLE.prepSeconds + 12);
+    const m = match.castle!.monsters.find((x) => x.state !== 'DIE' && x.y < 2)!;
+    p.sim.reset(m.x + 3, m.z, 0);
+    let shots = 0;
+    (ctx as { flash?: (kind: string, owner: string) => null }).flash = (kind, owner) => {
+      if (kind === 'SHOT' && owner === '') shots++;
+      return null;
+    };
+    game.handleBuy(p.id, 'TURRET');
+    p.sim.reset(-30, -30, 0);
+    q.sim.reset(-32, -30, 0);
+    t = run(game, players, t, 1.5);
+    expect(shots).toBeGreaterThan(0);
+  });
+
   it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MOUNTS, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');

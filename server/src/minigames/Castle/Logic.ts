@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, classesReady, gatePoint, isClassId,
+  CLASSES, SHOP_EXTRAS, classesReady, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -170,6 +170,8 @@ export class Castle implements ServerMinigame {
   private aim: { id: string; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number } | null = null;
   /** Players clinging to a giant's back (hooked on). */
   private readonly clings = new Map<string, { b: MonsterBrain; until: number }>();
+  /** Tháp Pháo ballistas. */
+  private readonly turrets: Array<{ owner: GamePlayer; x: number; y: number; z: number; until: number; next: number; e: import('@sp/shared/schema').ElementEffect | null }> = [];
   /** Dragon fireballs on their way down. */
   private readonly fireballs: Array<{ x: number; y: number; z: number; at: number }> = [];
   private readonly attackReady = new Map<string, number>();
@@ -728,6 +730,8 @@ export class Castle implements ServerMinigame {
       if (!isMountId(id) || owned.includes(id) || !pay(MOUNTS[id].price)) return;
       st.mounts = [...owned, id].join(',');
       this.ride(p, id);
+    } else if (item in SHOP_EXTRAS) {
+      this.buyExtra(p, item as ShopExtra, pay);
     } else if (item === 'SELL') {
       if (isWeaponId(st.weapon) && st.weapon !== 'FIST') {
         st.gold += Math.floor(weaponPrice(st.weapon, st.weaponTier) * GOLD.sellFrac);
@@ -745,6 +749,101 @@ export class Castle implements ServerMinigame {
       if (this.offerWeapon(p, offer.weapon, offer.tier, `S${slot}`) === 'pending') return;
       pay(weaponPrice(offer.weapon, offer.tier));
       st.shop = offers.map((o, i) => (o && i !== slot ? `${o.weapon}:${o.tier}` : '-')).join(',');
+    }
+  }
+
+  /** The extra shop items (cards, element stone, turret, shield …). */
+  private buyExtra(p: GamePlayer, item: ShopExtra, pay: (n: number) => boolean): void {
+    const st = p.state;
+    const price = SHOP_EXTRAS[item].price;
+    const t = this.elapsed;
+    switch (item) {
+      case 'CARD':
+        if (st.perkOffer !== '' || st.classOffer !== '' || !pay(price)) return;
+        st.perkOffer = this.dealPerks(p).join(',');
+        if (st.heroClass === '') {
+          const ready = classesReady(parsePerks(st.perks), st.elementLevel, PERK_MAX);
+          st.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
+        }
+        return;
+      case 'ESTONE':
+        if (st.element === '' || st.elementLevel >= ELEMENT_MAX_LEVEL || !pay(price)) return;
+        st.elementLevel++;
+        return;
+      case 'REROLL':
+        if (pay(price)) this.stockShop(p);
+        return;
+      case 'FORTIFY': {
+        if (!pay(price)) return;
+        const add = SHOP_EXTRAS.FORTIFY.amount;
+        this.state.gateMax += add;
+        for (let i = 0; i < 4; i++) if ((this.state.gates[i] ?? 0) > 0) this.state.gates[i] = (this.state.gates[i] ?? 0) + add;
+        for (let i = 0; i < 4; i++) {
+          const g = sidePoint(i, MAP.wallOut, 0);
+          this.ctx.flash?.('REPAIR', p.id, g.x, g.z);
+        }
+        return;
+      }
+      case 'TURRET': {
+        if (!pay(price)) return;
+        const s = p.sim.state;
+        const info = SHOP_EXTRAS.TURRET;
+        const e = this.ctx.spawnEffect?.('BALLISTA', p.id, s.x, s.z, info.seconds) ?? null;
+        if (e) {
+          e.y = s.y;
+          e.yaw = s.yaw;
+        }
+        this.turrets.push({ owner: p, x: s.x, y: s.y, z: s.z, until: t + info.seconds, next: t + 0.5, e });
+        return;
+      }
+      case 'SHIELD':
+        if (st.shield >= SHOP_EXTRAS.SHIELD.amount || !pay(price)) return;
+        st.shield = SHOP_EXTRAS.SHIELD.amount;
+        return;
+      case 'RAGE':
+        if (st.rage >= 1 || !pay(price)) return;
+        st.rage = 1;
+        return;
+      case 'MEDIC': {
+        const anyone = this.ctx.players.some((o) => o.state.downed && o.state.roundState === 'ACTIVE');
+        if ((st.hp >= PLAYER_HP.max && !anyone) || !pay(price)) return;
+        st.hp = PLAYER_HP.max;
+        for (const o of this.ctx.players) {
+          if (!o.state.downed || o.state.roundState !== 'ACTIVE') continue;
+          this.standUp(o, PLAYER_HP.max, t);
+          this.ctx.tryRescue?.(o.id);
+          this.ctx.flash?.('RESCUE', o.id, o.sim.state.x, o.sim.state.z);
+        }
+        return;
+      }
+    }
+  }
+
+  /** Tháp Pháo: each ballista shoots the nearest monster in range. */
+  private updateTurrets(t: number): void {
+    const info = SHOP_EXTRAS.TURRET;
+    for (let i = this.turrets.length - 1; i >= 0; i--) {
+      const tu = this.turrets[i]!;
+      if (t >= tu.until) {
+        this.turrets.splice(i, 1);
+        continue;
+      }
+      if (t < tu.next) continue;
+      let best: MonsterBrain | null = null;
+      let bestD: number = info.range;
+      for (const b of this.alive()) {
+        const d = Math.hypot(b.m.x - tu.x, b.m.z - tu.z);
+        if (d < bestD + this.radius(b)) {
+          bestD = d;
+          best = b;
+        }
+      }
+      if (!best) continue;
+      tu.next = t + info.every;
+      const yaw = Math.atan2(best.m.x - tu.x, best.m.z - tu.z);
+      if (tu.e) tu.e.yaw = yaw;
+      this.ctx.flash?.('SHOT', '', tu.x + Math.sin(yaw) * 0.8, tu.z + Math.cos(yaw) * 0.8, best.m.x, best.m.z, tu.y + 1, this.centerY(best));
+      this.damage(best, info.damage * (1 + this.state.wave * 0.15), tu.owner, t, { magic: true });
     }
   }
 
@@ -1005,6 +1104,7 @@ export class Castle implements ServerMinigame {
     this.updateTornadoes(dt, t);
     this.classes.update(dt, t);
     this.updateClings(t);
+    this.updateTurrets(t);
     this.updateFireballs(t, standing);
     this.elements.update(dt, t, standing);
     this.statusTick(dt, t);
@@ -1263,6 +1363,7 @@ export class Castle implements ServerMinigame {
     p.state.bag = '';
     p.state.pendingWeapon = '';
     p.state.heroClass = '';
+    p.state.shield = 0;
     p.state.classOffer = '';
     p.state.skillReady = 0;
     p.state.skillUntil = 0;
@@ -2336,6 +2437,14 @@ export class Castle implements ServerMinigame {
 
   private hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void {
     if (p.state.downed) return;
+    // Khiên Phép soaks damage first.
+    if (p.state.shield > 0) {
+      const soak = Math.min(p.state.shield, Math.round(amount));
+      p.state.shield -= soak;
+      amount -= soak;
+      if (p.state.shield <= 0) this.ctx.flash?.('SHATTER', p.id, p.sim.state.x, p.sim.state.z);
+      if (amount <= 0) return;
+    }
     // Riding: the mount takes the hit; when it gives out, you are thrown off.
     if (p.state.mount) {
       p.state.mountHp = Math.max(0, p.state.mountHp - Math.round(amount));

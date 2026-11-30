@@ -63,6 +63,8 @@ export const PlayerState = schema(
     pendingWeapon: t.string(),
     /** Thức Tỉnh: awakened class ('' = none), the class card on offer, R skill ready at / active until (game time). */
     heroClass: t.string(),
+    /** Khiên Phép: damage it still absorbs. */
+    shield: t.uint8(),
     classOffer: t.string(),
     skillReady: t.float32(),
     skillUntil: t.float32(),
