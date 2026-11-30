@@ -38,7 +38,7 @@ const FILES: Record<FbxKind, { file: string; height: number; glb?: boolean; tex?
   SPIDER: { file: 'Spider', height: 1, glb: true },
 };
 /** Heights of kinds that share a model at another size. */
-const SIZE: Partial<Record<string, number>> = { SPIDERLING: 0.5 };
+const SIZE: Partial<Record<string, number>> = { SPIDERLING: 0.5, WOLF: 1.2, WOLF_ALPHA: 1.75 };
 /** Bosses built from other models: Vua Slime = a giant golden slime with a crown. */
 const SLIME_KING_HEIGHT = 2.8;
 
@@ -132,7 +132,7 @@ export class MonsterModel {
   private tinted: THREE.MeshPhongMaterial[] = [];
   private readonly baseColors: THREE.Color[] = [];
 
-  constructor(kind: MonsterKind | MountId, fallbackMaterial: THREE.Material, materials?: MaterialLibrary) {
+  constructor(kind: MonsterKind | MountId, fallbackMaterial: THREE.Material, materials?: MaterialLibrary, opts: { mount?: boolean } = {}) {
     if (kind === 'COLOSSUS' && materials) {
       const body = createNamedBody(materials, COLOSSUS_CHARACTER);
       if (body) {
@@ -172,6 +172,7 @@ export class MonsterModel {
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind === 'SPIDERLING' ? 'SPIDER'
+            : kind === 'WOLF_ALPHA' ? 'WOLF'
             : kind === 'TITAN_S' || kind === 'TITAN_L' ? 'SKELETON' // fallback if the Kenney body is missing
               : kind;
     this.kind = fbx;
@@ -200,6 +201,9 @@ export class MonsterModel {
     if (kind === 'THROWER') this.boulder(height);
     if (kind === 'SKULL') this.skullBomb();
     if (kind === 'SPIDERLING') this.recolor(0x8a4ad6, 0.35);
+    // Đêm Sói: grey wild wolves; the alpha is near-black with a red glow.
+    if (kind === 'WOLF' && !opts.mount) this.recolor(0x4a4a58, 0.45);
+    if (kind === 'WOLF_ALPHA') this.recolor(0x1a1a22, 0.8, 0xff2a1a, 0.18);
     if (kind === 'GHOST') this.recolor(0xdff4ff, 0.3, 0x6a9aff, 0.25);
     this.mixer = new THREE.AnimationMixer(model);
     for (const anim of ['move', 'attack', 'idle', 'die', 'breath'] as const) {

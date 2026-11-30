@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -115,7 +115,7 @@ const DRAGON_CIRCLE = 24;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5,
+  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7,
 };
 
 interface Tornado {
@@ -165,6 +165,9 @@ export class Castle implements ServerMinigame {
   /** Thần Thoại echo attacks waiting to fire; true while one replays. */
   private readonly echoes: Array<{ id: string; at: number; yaw: number; pitch: number }> = [];
   private echoing = false;
+  /** This match's order of wave themes; Đêm Xác Sống on now. */
+  private themeOrder: number[] = [];
+  private undeadWave = false;
   /** Phản đòn: next time thorns may hurt each player. */
   private readonly thornsAt = new Map<string, number>();
   private mountSkills!: CastleMounts;
@@ -230,6 +233,7 @@ export class Castle implements ServerMinigame {
     this.state.keep = CASTLE.keepHp;
     this.state.keepMax = CASTLE.keepHp;
     this.waves = castleWaveCount(ctx.match.castleWaves);
+    this.themeOrder = shuffleThemes(ctx.rng);
     this.timeLimit = castleTimeLimit(this.waves);
     this.state.waves = this.waves;
     this.state.wave = 0;
@@ -1475,7 +1479,8 @@ export class Castle implements ServerMinigame {
       const list: Array<{ kind: MonsterKind; hpMul: number; side: number }> = [];
       let k = 0;
       let boss: MonsterKind | null = null;
-      for (const sp of castleWave(st.wave, this.ctx.players.length, this.waves)) {
+      this.undeadWave = waveTheme(st.wave, this.themeOrder)?.undead === true;
+      for (const sp of castleWave(st.wave, this.ctx.players.length, this.waves, this.themeOrder)) {
         if (isBoss(sp.kind)) boss = sp.kind;
         for (let i = 0; i < sp.count; i++) {
           const side = isBoss(sp.kind) || this.ctx.rng() < 0.75 ? main[k++ % main.length]! : Math.floor(this.ctx.rng() * 4);
@@ -1500,8 +1505,8 @@ export class Castle implements ServerMinigame {
       });
       this.leaderAt = boss ? 0 : at + 1;
       this.leaderWave = { side: main[0]!, hpMul: list[0]?.hpMul ?? 1 };
-      const theme = waveTheme(st.wave)?.name;
-      st.night = nightSky(st.wave);
+      const theme = waveTheme(st.wave, this.themeOrder)?.name;
+      st.night = nightSky(st.wave, this.themeOrder);
       this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : theme ? `ĐỢT ${st.wave}: ${theme} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
       return;
     }
@@ -1640,10 +1645,12 @@ export class Castle implements ServerMinigame {
     m.elite = elite;
     m.state = kind === 'DRAGON' ? 'FLY' : 'WALK';
     this.state.monsters.push(m);
+    const undead = this.undeadWave && (kind === 'SKELETON' || kind === 'ARCHER' || kind === 'SHIELD');
     const b: MonsterBrain = {
       m, side, lane, inside: false, hitReady: t + 1, removeAt: 0, stunUntil: 0, confusedUntil: 0, wanderYaw: 0,
       elite, speedMul: elite === 'FAST' ? ELITE.fastMul : 1, shootReady: t + 1 + this.ctx.rng(),
       frostStacks: 0, frostUntil: 0, frostMul: 1, burnUntil: 0, burnDps: 0,
+      ...(undead ? { sp: { undead: 1 } } : {}),
     };
     if (kind === 'DRAGON') {
       b.phase = 'FLY';
@@ -1723,7 +1730,8 @@ export class Castle implements ServerMinigame {
 
   private speed(b: MonsterBrain): number {
     const frost = this.elapsed < b.frostUntil ? b.frostMul : 1;
-    return MONSTERS[b.m.kind as MonsterKind].speed * b.speedMul * frost * (b.m.enraged ? ENRAGE.speedMul : 1);
+    const howl = (b.sp?.howl ?? 0) > this.elapsed ? WOLF_PACK.howlMul : 1;
+    return MONSTERS[b.m.kind as MonsterKind].speed * b.speedMul * frost * howl * (b.m.enraged ? ENRAGE.speedMul : 1);
   }
 
   /** Can a ground monster reach this player (not up on a wall / tower)? */
@@ -2424,10 +2432,11 @@ export class Castle implements ServerMinigame {
     }
     if (m.hp > 0) return;
     // Bất khuất: gets back up once.
-    if (b.elite === 'UNDYING' && !b.sp?.revived) {
+    // Đêm Xác Sống: the dead get back up too (after a moment on the ground).
+    if ((b.elite === 'UNDYING' || b.sp?.undead) && !b.sp?.revived) {
       b.sp = { ...(b.sp ?? {}), revived: 1 };
-      m.hp = Math.round(m.maxHp * ELITE_FX.undyingHp);
-      b.stunUntil = t + 0.8;
+      m.hp = Math.round(m.maxHp * (b.sp.undead ? WOLF_PACK.undeadHp : ELITE_FX.undyingHp));
+      b.stunUntil = t + (b.sp.undead ? WOLF_PACK.undeadDelay : 0.8);
       this.ctx.flash?.('UNDYING', '', m.x, m.z);
       return;
     }

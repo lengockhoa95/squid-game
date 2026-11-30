@@ -8,7 +8,7 @@ type V3 = THREE.Vector3Like;
 /** Per-kind "blood" colour for hit debris. */
 const DEBRIS: Record<string, number> = {
   SLIME: 0x6fe05a, SLIME_KING: 0x6fe05a, SKELETON: 0xf2ead8, ARCHER: 0xf2ead8, SHIELD: 0xb8bcc8,
-  BAT: 0x9a5ad6, COLOSSUS: 0x8a7a6a, BOMBER: 0xff9a3f, DRAGON: 0xff6a2f, MINOTAUR: 0xc0392b, WASP: 0xffd23f, SKULL: 0xd8d0b0, GHOST: 0xbfe0ff, SPIDER: 0x5a3a6a, SPIDERLING: 0x7a4ad6, THROWER: 0x8a6a48, SHAMAN: 0xb03a3a, MOLE: 0xc0503a, YETI: 0x3a8aa0,
+  BAT: 0x9a5ad6, COLOSSUS: 0x8a7a6a, BOMBER: 0xff9a3f, DRAGON: 0xff6a2f, MINOTAUR: 0xc0392b, WASP: 0xffd23f, SKULL: 0xd8d0b0, GHOST: 0xbfe0ff, SPIDER: 0x5a3a6a, SPIDERLING: 0x7a4ad6, THROWER: 0x8a6a48, SHAMAN: 0xb03a3a, MOLE: 0xc0503a, YETI: 0x3a8aa0, WOLF: 0x8a8a96, WOLF_ALPHA: 0x3a3a44, TITAN_S: 0xd98a6a, TITAN_L: 0xd98a6a,
 };
 
 const _x = new THREE.Vector3();

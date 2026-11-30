@@ -79,7 +79,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -285,7 +285,7 @@ export function isWeaponId(v: unknown): v is WeaponId {
 }
 
 export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
-  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L';
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -332,7 +332,11 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   // Đêm Titan: small titans run in packs and grab players; big ones stomp and pound the gate.
   TITAN_S: { kind: 'TITAN_S', hp: 18, speed: 3.6, gateDps: 4, fly: 0, points: 5, radius: 0.9, huntsPlayers: true },
   TITAN_L: { kind: 'TITAN_L', hp: 60, speed: 1.4, gateDps: 11, fly: 0, points: 10, radius: 1.7, huntsPlayers: false },
+  // Đêm Sói: wolves hunt in packs; the alpha's howl speeds them up, its death sends them running.
+  WOLF: { kind: 'WOLF', hp: 4, speed: 4.6, gateDps: 2, fly: 0, points: 2, radius: 0.55, huntsPlayers: true },
+  WOLF_ALPHA: { kind: 'WOLF_ALPHA', hp: 22, speed: 4, gateDps: 4, fly: 0, points: 8, radius: 0.9, huntsPlayers: true },
 };
+export const WOLF_PACK = { howlEvery: 8, howlRange: 16, howlMul: 1.45, howlSeconds: 4, fleeRange: 20, fleeSeconds: 4, undeadHp: 0.5, undeadDelay: 1.6 } as const;
 /** Titans (and Cự Nhân): a weak spot on the nape; hits there deal `mul` damage. */
 export const NAPE: Readonly<Partial<Record<MonsterKind, { height: number; mul: number; reach: number; ray: number }>>> = {
   COLOSSUS: { height: 9, mul: 5, reach: 3.2, ray: 1.1 },
@@ -345,7 +349,7 @@ export const TITAN = {
 } as const;
 /** Names shown for the new special monsters (wave banners, tooltips). */
 export const MONSTER_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = {
-  TITAN_S: 'Titan Nhỏ', TITAN_L: 'Titan Lớn', WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
+  TITAN_S: 'Titan Nhỏ', TITAN_L: 'Titan Lớn', WOLF: 'Sói Hoang', WOLF_ALPHA: 'Sói Đầu Đàn', WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
 };
 /** Special monster tuning. */
 export const SPECIALS = {
@@ -497,6 +501,8 @@ export interface WaveTheme {
   /** Night falls (dark, foggy) for this wave, with its own sky colour. */
   night?: boolean;
   sky?: number;
+  /** Đêm Xác Sống: the dead (skeletons, archers, shields) get back up once. */
+  undead?: boolean;
   /** Monsters per player (scaled by wave / stage). */
   mix: ReadonlyArray<readonly [MonsterKind, number]>;
 }
@@ -510,23 +516,36 @@ export const WAVE_THEMES: readonly WaveTheme[] = [
   { name: '🌙 ĐÊM TITAN!', night: true, sky: 0x3a0c0c, mix: [['TITAN_S', 1.1], ['TITAN_L', 0.3], ['SKELETON', 0.8], ['ARCHER', 0.4]] },
   { name: '🪨 ĐỢT CÔNG THÀNH!', mix: [['YETI', 0.35], ['THROWER', 0.45], ['SHIELD', 0.8], ['BOMBER', 0.6], ['SKELETON', 1], ['SHAMAN', 0.3]] },
   { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
+  { name: '🐺 ĐÊM SÓI!', night: true, sky: 0x1c2c4e, mix: [['WOLF', 1.8], ['WOLF_ALPHA', 0.12], ['SKELETON', 0.6], ['ARCHER', 0.3]] },
+  { name: '💀 ĐÊM XÁC SỐNG!', night: true, sky: 0x0f2a1a, undead: true, mix: [['SKELETON', 1.8], ['ARCHER', 0.7], ['SHIELD', 0.5], ['GHOST', 0.3], ['SHAMAN', 0.2]] },
 ];
+/** Themes of the first two waves stay put (easy start); the rest are shuffled per match. */
+export const FIXED_THEMES = 2;
+/** A theme order for one match: 0, 1, then the others shuffled with `rng`. */
+export function shuffleThemes(rng: () => number): number[] {
+  const rest = WAVE_THEMES.map((_, i) => i).slice(FIXED_THEMES);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [rest[i], rest[j]] = [rest[j]!, rest[i]!];
+  }
+  return [...Array.from({ length: FIXED_THEMES }, (_, i) => i), ...rest];
+}
 
 /** The night sky of `wave` (0 = day). */
-export function nightSky(wave: number): number {
-  const th = waveTheme(wave);
+export function nightSky(wave: number, order?: readonly number[]): number {
+  const th = waveTheme(wave, order);
   return th?.night ? th.sky ?? 0x0e1426 : 0;
 }
 
 /** Which theme a (non-boss) wave uses: the n-th non-boss wave → WAVE_THEMES[n % length]. */
-export function waveTheme(wave: number): WaveTheme | null {
+export function waveTheme(wave: number, order?: readonly number[]): WaveTheme | null {
   if (isBossWave(wave) || wave < 1) return null;
-  const n = wave - 1 - Math.floor(wave / BOSS_EVERY);
-  return WAVE_THEMES[n % WAVE_THEMES.length]!;
+  const n = (wave - 1 - Math.floor(wave / BOSS_EVERY)) % WAVE_THEMES.length;
+  return WAVE_THEMES[order?.[n] ?? n]!;
 }
 
 /** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */
-export function castleWave(wave: number, players: number, waves = 99): WaveSpawn[] {
+export function castleWave(wave: number, players: number, waves = 99, order?: readonly number[]): WaveSpawn[] {
   const stage = Math.floor((wave - 1) / BOSS_EVERY); // 0 for waves 1–5, 1 for 6–10…
   const hpMul = 1 + (wave - 1) * 0.25 + stage * 0.4;
   const n = Math.max(1, players);
@@ -537,7 +556,7 @@ export function castleWave(wave: number, players: number, waves = 99): WaveSpawn
     if (stage > 0) out.push({ kind: 'BAT', count: count(0.5 + stage * 0.25), hpMul }, { kind: 'WASP', count: count(0.6), hpMul });
     return out;
   }
-  const theme = waveTheme(wave)!;
+  const theme = waveTheme(wave, order)!;
   const out = theme.mix.map(([kind, per]) => ({ kind, count: count(per), hpMul }));
   // Later laps add a bit of everything else.
   if (stage >= 2) out.push({ kind: 'SHAMAN', count: count(0.2), hpMul }, { kind: 'SKULL', count: count(0.3), hpMul });
@@ -785,7 +804,7 @@ export const PLAYER_HP = {
   /** Damage by source. */
   hit: {
     SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
-    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28,
+    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28, WOLF: 9, WOLF_ALPHA: 18,
   } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,

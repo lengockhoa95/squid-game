@@ -1,4 +1,4 @@
-import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 import type { MonsterBrain } from './Logic.ts';
@@ -69,6 +69,7 @@ export class CastleSpecials {
       case 'SHAMAN': this.shaman(b, players, dt, t); return true;
       case 'MOLE': return this.mole(b, dt, t);
       case 'TITAN_S': this.titanSmall(b, players, dt, t); return true;
+      case 'WOLF_ALPHA': this.alphaHowl(b, t); return false; // howls, otherwise a normal hunter
       case 'TITAN_L': this.titanLarge(b, players, dt, t); return true;
       default: return false;
     }
@@ -91,6 +92,17 @@ export class CastleSpecials {
 
   /** A monster just died. */
   onDeath(b: MonsterBrain, t: number): void {
+    if (b.m.kind === 'WOLF_ALPHA') {
+      // The pack loses heart and runs.
+      this.host.ctx.flash?.('HOWL', '', b.m.x, b.m.z, b.m.x, b.m.z, 0, WOLF_PACK.fleeRange * 0.5);
+      for (const o of this.host.alive()) {
+        if (o.m.kind !== 'WOLF' || Math.hypot(o.m.x - b.m.x, o.m.z - b.m.z) > WOLF_PACK.fleeRange) continue;
+        o.fearUntil = t + WOLF_PACK.fleeSeconds;
+        o.fearX = b.m.x;
+        o.fearZ = b.m.z;
+      }
+      return;
+    }
     if (b.m.kind !== 'SPIDER') return;
     for (let i = 0; i < SP.spiderlings; i++) {
       const a = (i / SP.spiderlings) * Math.PI * 2;
@@ -171,6 +183,18 @@ export class CastleSpecials {
   }
 
   // --- kinds -----------------------------------------------------------------------------------
+
+  /** Sói Đầu Đàn: howls now and then — the pack around it runs faster for a while. */
+  private alphaHowl(b: MonsterBrain, t: number): void {
+    b.sp!.howlAt ??= t + 2;
+    if (t < b.sp!.howlAt) return;
+    b.sp!.howlAt = t + WOLF_PACK.howlEvery;
+    this.host.ctx.flash?.('HOWL', '', b.m.x, b.m.z, b.m.x, b.m.z, 0, WOLF_PACK.howlRange * 0.5);
+    for (const o of this.host.alive()) {
+      if ((o.m.kind !== 'WOLF' && o !== b) || Math.hypot(o.m.x - b.m.x, o.m.z - b.m.z) > WOLF_PACK.howlRange) continue;
+      o.sp = { ...(o.sp ?? {}), howl: t + WOLF_PACK.howlSeconds };
+    }
+  }
 
   /** Titan Nhỏ: runs at players in packs, grabs one, lifts and throws them far. */
   private titanSmall(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {

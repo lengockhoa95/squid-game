@@ -28,7 +28,7 @@ const MAX_STEPS_PER_FRAME = 6;
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
 const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5 };
+  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.2, WOLF_ALPHA: 1.75 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
@@ -407,7 +407,7 @@ class MatchScene implements GameScene {
       if (!isMountId(kind)) continue;
       if (!m) {
         void loadMonsters();
-        const model = new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials);
+        const model = new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials, { mount: true });
         if (kind === 'DRAGON') {
           // Lie the (upright) flying dragon down so there is a back to sit on.
           model.root.scale.setScalar(0.42); // the boss model is 6 m: the mount is a small dragon

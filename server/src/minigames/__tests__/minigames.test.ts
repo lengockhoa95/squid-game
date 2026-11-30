@@ -658,6 +658,10 @@ describe('Castle (Thủ Thành)', () => {
     sh.m.yaw = 0; // facing +z (toward the castle from the north)
     const hp = sh.m.hp;
     p.sim.state.y = 0;
+    // (Wasps may have stung the watcher: stand them back up.)
+    p.state.downed = false;
+    p.state.hp = 100;
+    p.state.stunUntil = 0;
     p.sim.reset(sh.m.x, sh.m.z + 1.5, Math.PI);
     t += 1;
     game.handleAttack(p.id, t, Math.PI, 0);
@@ -1057,7 +1061,7 @@ describe('Castle (Thủ Thành)', () => {
   it('wave themes: the waves bring the new monsters, with themed banners; about 30% more monsters', async () => {
     const { castleWave, waveTheme, MONSTER_NAMES } = await import('@sp/shared');
     const seen = new Set<string>();
-    for (let w = 1; w <= 10; w++) for (const x of castleWave(w, 2, 10)) seen.add(x.kind);
+    for (let w = 1; w <= 15; w++) for (const x of castleWave(w, 2, 15)) seen.add(x.kind);
     for (const k of Object.keys(MONSTER_NAMES)) if (k !== 'SPIDERLING') expect(seen.has(k), k).toBe(true);
     expect(waveTheme(3)?.name).toContain('ONG');
     expect(waveTheme(5)).toBeNull();
@@ -1179,6 +1183,37 @@ describe('Castle (Thủ Thành)', () => {
     expect(target.burnUntil).toBeGreaterThan(t);
   });
 
+  it('themes are shuffled per match (first two fixed); Đêm Sói: the alpha howls, its death scatters the pack; Đêm Xác Sống: skeletons get back up once', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { shuffleThemes, createRng, FIXED_THEMES, WAVE_THEMES, WOLF_PACK } = await import('@sp/shared');
+    const a = shuffleThemes(createRng(1));
+    const b = shuffleThemes(createRng(2));
+    expect(a.slice(0, FIXED_THEMES)).toEqual([0, 1]);
+    expect([...a].sort((x, y) => x - y)).toEqual(WAVE_THEMES.map((_, i) => i));
+    expect(a.join()).not.toBe(b.join());
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o?: object): void; undeadWave: boolean };
+    const p = players[0]!;
+    p.sim.reset(-30, -30, 0);
+    let t = run(game, players, 0, 0.1);
+    const alpha = g.spawn('WOLF_ALPHA', t, 1, 2, { x: 30, z: 30 });
+    const wolf = g.spawn('WOLF', t, 1, 2, { x: 31, z: 30 }) as unknown as { sp?: { howl?: number }; fearUntil?: number };
+    t = run(game, players, t, 2.2);
+    expect(wolf.sp?.howl ?? 0).toBeGreaterThan(t);
+    g.damage(alpha, 9999, p, t);
+    expect(wolf.fearUntil ?? 0).toBeGreaterThan(t + WOLF_PACK.fleeSeconds - 0.1);
+    // Xác sống.
+    g.undeadWave = true;
+    const sk = g.spawn('SKELETON', t, 1, 1, { x: 40, z: 0 });
+    g.damage(sk, 9999, p, t);
+    expect(sk.m.state).not.toBe('DIE');
+    expect(sk.m.hp).toBeGreaterThan(0);
+    g.damage(sk, 9999, p, t);
+    expect(sk.m.state).toBe('DIE');
+  });
+
   it('Đêm Titan: small titans grab and throw players, big ones stomp; titan napes take ×3; night falls', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { NAPE, waveTheme, WAVE_THEMES } = await import('@sp/shared');
@@ -1207,7 +1242,7 @@ describe('Castle (Thủ Thành)', () => {
     g.damage(big, 10, p, t, { weapon: true });
     expect(h0 - big.m.hp).toBeCloseTo(30, 0);
     const night = WAVE_THEMES.findIndex((x) => x.night && x.name.includes('TITAN'));
-    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(2);
+    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(4);
     expect(night).toBeGreaterThanOrEqual(0);
     let w = 1;
     while (waveTheme(w) !== WAVE_THEMES[night]) w++;
