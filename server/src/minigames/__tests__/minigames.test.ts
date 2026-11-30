@@ -1206,7 +1206,8 @@ describe('Castle (Thủ Thành)', () => {
     const h0 = big.m.hp;
     g.damage(big, 10, p, t, { weapon: true });
     expect(h0 - big.m.hp).toBeCloseTo(30, 0);
-    const night = WAVE_THEMES.findIndex((x) => x.night);
+    const night = WAVE_THEMES.findIndex((x) => x.night && x.name.includes('TITAN'));
+    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(2);
     expect(night).toBeGreaterThanOrEqual(0);
     let w = 1;
     while (waveTheme(w) !== WAVE_THEMES[night]) w++;
