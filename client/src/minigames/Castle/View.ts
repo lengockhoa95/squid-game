@@ -23,10 +23,13 @@ const DEG = Math.PI / 180;
 /** Where damage numbers start (above the head). */
 const MONSTER_TOP: Record<string, number> = {
   SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8,
-  WASP: 0.9, SKULL: 1.4, GHOST: 1.9, SPIDER: 1.2, SPIDERLING: 0.7, THROWER: 4.2, SHAMAN: 2.4, MOLE: 1.1, YETI: 3.4,
+  WASP: 0.9, SKULL: 1.4, GHOST: 1.9, SPIDER: 1.2, SPIDERLING: 0.7, THROWER: 4.2, SHAMAN: 2.4, MOLE: 1.1, YETI: 3.4, TITAN_S: 3.9, TITAN_L: 8.2,
 };
 /** Elite affix colours. */
-const ELITE_COLOR: Record<string, number> = { FAST: 0xffd23f, ARMOR: 0x9fb3d6, EXPLODE: 0xff5a2f, GIANT: 0xc77dff };
+const ELITE_COLOR: Record<string, number> = {
+  FAST: 0xffd23f, ARMOR: 0x9fb3d6, EXPLODE: 0xff5a2f, GIANT: 0xc77dff,
+  REGEN: 0x5aff8a, THORNS: 0xff8a3a, CLOAK: 0x8a7bff, SPLIT: 0x3affe0, UNDYING: 0xff2a4a,
+};
 
 interface MonsterEntity {
   /** Positioned holder (HP bar lives here, unrotated); the model inside it turns with the monster. */
@@ -93,6 +96,9 @@ class CastleView implements MinigameView {
   private readonly coinMat: THREE.Material;
   private readonly fallbackMat: THREE.Material;
   private readonly hpBgMat: THREE.SpriteMaterial;
+  private readonly scene: THREE.Scene;
+  /** Đêm Titan: 0 = day … 1 = full night (eased). */
+  private nightK = 0;
   private readonly wardGeo = new THREE.SphereGeometry(1, 16, 12);
   private readonly wardMat = new THREE.MeshBasicMaterial({ color: 0xb07dff, transparent: true, opacity: 0.25, depthWrite: false });
   private readonly hpFgMat: THREE.SpriteMaterial;
@@ -110,6 +116,7 @@ class CastleView implements MinigameView {
 
   constructor(root: THREE.Object3D, scene: THREE.Scene, ctx: SceneContext, res: ResourceTracker) {
     this.root = root;
+    this.scene = scene;
     setSky(scene, 0x8ec5ff, 40, 120);
     this.lights = new StageLights(root, 22);
     const m = ctx.materials;
@@ -217,6 +224,14 @@ class CastleView implements MinigameView {
         applyPitTiles(this.cw, castle.tiles);
       }
       this.hazards.update(dt, castle);
+      // Night themes: the sky darkens, fog closes in, lights dim.
+      const want = castle.night ? 1 : 0;
+      if (Math.abs(want - this.nightK) > 0.001) {
+        this.nightK += Math.sign(want - this.nightK) * Math.min(Math.abs(want - this.nightK), dt * 0.5);
+        const sky = new THREE.Color(0x8ec5ff).lerp(new THREE.Color(0x0e1426), this.nightK);
+        setSky(this.scene, sky.getHex(), 40 - 26 * this.nightK, 120 - 62 * this.nightK);
+        this.lights.setLevel(1 - 0.6 * this.nightK);
+      }
       this.updateBars(dt, frame.state);
       // Gates shake when badly damaged and vanish when broken.
       this.kitGates.forEach((g, i) => {
@@ -266,6 +281,7 @@ class CastleView implements MinigameView {
         }
         // Hồn Ma: see-through until it shows itself to attack.
         if (e.kind === 'GHOST') e.model.setOpacity(mon.state === 'ATTACK' || mon.state === 'DIE' ? 0.95 : 0.3);
+        else if (mon.elite === 'CLOAK') e.model.setOpacity(mon.fx === 'C' ? 0.18 : 1);
         // Pháp Sư's ward: a violet bubble.
         const warded = mon.fx === 'W';
         if (warded && !e.ward) {

@@ -28,7 +28,7 @@ const MAX_STEPS_PER_FRAME = 6;
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
 const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3 };
+  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
@@ -298,9 +298,9 @@ class MatchScene implements GameScene {
       const dx = m.x - pos.x;
       const dz = m.z - pos.z;
       const flat = Math.hypot(dx, dz);
-      const r = m.kind === 'COLOSSUS' ? 2.2 : m.kind === 'DRAGON' ? 3 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.5;
+      const r = m.kind === 'COLOSSUS' ? 2.2 : m.kind === 'TITAN_L' ? 1.7 : m.kind === 'TITAN_S' ? 0.9 : m.kind === 'DRAGON' ? 3 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.5;
       if (flat - r > reach || flat >= bestD) return;
-      const cy = m.kind === 'COLOSSUS' ? m.y + 4.5 : m.y + (MONSTER_HEIGHT[m.kind] ?? 1.4) / 2;
+      const cy = m.kind === 'COLOSSUS' || m.kind === 'TITAN_L' ? m.y + (MONSTER_HEIGHT[m.kind] ?? 9) * 0.5 : m.y + (MONSTER_HEIGHT[m.kind] ?? 1.4) / 2;
       if (!WEAPONS[weapon].ranged && Math.abs(cy - chest) > 3.5 && m.kind !== 'COLOSSUS') return; // melee can't reach a flyer
       bestD = flat;
       best = { yaw: Math.atan2(dx, dz), pitch: Math.atan2(cy - chest, Math.max(flat, 0.3)) };
@@ -359,11 +359,11 @@ class MatchScene implements GameScene {
         if (m.state === 'DIE') return;
         const scale = m.elite === 'GIANT' ? 1.8 : m.elite ? 1.35 : 1;
         let cy = m.y + ((MONSTER_HEIGHT[m.kind] ?? 1.4) * scale) / 2;
-        if (m.kind === 'COLOSSUS') {
+        if (m.kind === 'COLOSSUS' || m.kind === 'TITAN_L') {
           // Tall body: aim at the point of its axis nearest the camera ray (legs … nape).
           const h2 = ray.dx * ray.dx + ray.dz * ray.dz;
           const along = h2 > 1e-6 ? ((m.x - ray.ox) * ray.dx + (m.z - ray.oz) * ray.dz) / h2 : 0;
-          cy = Math.max(m.y + 0.5, Math.min(m.y + 8.8, ray.oy + ray.dy * along));
+          cy = Math.max(m.y + 0.5, Math.min(m.y + (MONSTER_HEIGHT[m.kind] ?? 9) * scale - 0.2, ray.oy + ray.dy * along));
         }
         const vx = m.x - ray.ox;
         const vy = cy - ray.oy;
@@ -371,7 +371,7 @@ class MatchScene implements GameScene {
         const t = vx * ray.dx + vy * ray.dy + vz * ray.dz;
         if (t < camDist * 0.6 || t >= best) return;
         const perp = Math.hypot(vx - ray.dx * t, vy - ray.dy * t, vz - ray.dz * t);
-        if (perp < 0.8 * scale + (m.kind === 'COLOSSUS' ? 2 : m.kind === 'DRAGON' ? 2.6 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.3)) best = t;
+        if (perp < 0.8 * scale + (m.kind === 'COLOSSUS' || m.kind === 'TITAN_L' ? 2 : m.kind === 'TITAN_S' ? 1 : m.kind === 'DRAGON' ? 2.6 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.3)) best = t;
       });
     }
     for (const b of this.view?.aimBoxes ?? []) {

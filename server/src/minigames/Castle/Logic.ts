@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -115,7 +115,7 @@ const DRAGON_CIRCLE = 24;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3,
+  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5,
 };
 
 interface Tornado {
@@ -165,6 +165,8 @@ export class Castle implements ServerMinigame {
   /** Thần Thoại echo attacks waiting to fire; true while one replays. */
   private readonly echoes: Array<{ id: string; at: number; yaw: number; pitch: number }> = [];
   private echoing = false;
+  /** Phản đòn: next time thorns may hurt each player. */
+  private readonly thornsAt = new Map<string, number>();
   private mountSkills!: CastleMounts;
   private specials!: CastleSpecials;
   private brains: MonsterBrain[] = [];
@@ -560,8 +562,8 @@ export class Castle implements ServerMinigame {
     }
     this.ctx.flash?.('SLASH', id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
     const reachable = (b: MonsterBrain) =>
-      b.m.kind === 'COLOSSUS'
-        ? s.y + 0.9 >= b.m.y - 1 && s.y + 0.9 <= b.m.y + COLOSSUS.height + 1
+      NAPE[b.m.kind as MonsterKind] && b.m.kind !== 'TITAN_S'
+        ? s.y + 0.9 >= b.m.y - 1 && s.y + 0.9 <= b.m.y + NAPE[b.m.kind as MonsterKind]!.height + 1
         : Math.abs(this.centerY(b) - (s.y + 0.9)) <= 1.6 + this.radius(b) * 0.5;
     const hitNow = new Set<MonsterBrain>();
     const pierce = perks.PIERCE ?? 0;
@@ -1224,7 +1226,7 @@ export class Castle implements ServerMinigame {
     }
     // Cự Nhân: hook onto its body and climb to its nape.
     for (const b of this.alive()) {
-      if (b.m.kind !== 'COLOSSUS') continue;
+      if (b.m.kind !== 'COLOSSUS' && b.m.kind !== 'TITAN_L') continue;
       const ay = this.aimY(b, ox, oy, oz, dx, dy, dz);
       const vx = b.m.x - ox;
       const vy = ay - oy;
@@ -1499,6 +1501,7 @@ export class Castle implements ServerMinigame {
       this.leaderAt = boss ? 0 : at + 1;
       this.leaderWave = { side: main[0]!, hpMul: list[0]?.hpMul ?? 1 };
       const theme = waveTheme(st.wave)?.name;
+      st.night = waveTheme(st.wave)?.night === true;
       this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : theme ? `ĐỢT ${st.wave}: ${theme} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
       return;
     }
@@ -1521,6 +1524,7 @@ export class Castle implements ServerMinigame {
     }
     this.mode = 'BREAK';
     st.breakUntil = t + CASTLE.breakSeconds;
+    st.night = false;
     st.sides = '';
     this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);
@@ -1628,7 +1632,8 @@ export class Castle implements ServerMinigame {
     let elite: EliteAffix | '' = '';
     if (!boss && !at && this.ctx.rng() < eliteChance(this.state.wave)) elite = ELITE_AFFIXES[Math.floor(this.ctx.rng() * ELITE_AFFIXES.length)]!;
     const bossHp = BOSS_HP_PER_PLAYER[kind];
-    let hp = (bossHp ? bossHp * this.ctx.players.length : info.hp) * hpMul;
+    const adapt = this.adaptive();
+    let hp = (bossHp ? bossHp * this.ctx.players.length : info.hp) * hpMul * (bossHp ? 1 + (adapt - 1) / 2 : adapt);
     if (elite) hp *= ELITE.hpMul * (elite === 'GIANT' ? ELITE.giantHpMul : 1);
     m.maxHp = Math.round(hp);
     m.hp = m.maxHp;
@@ -1657,6 +1662,16 @@ export class Castle implements ServerMinigame {
     return b;
   }
 
+  /** Quái thích nghi: health multiplier from the team's power (weapon tiers, cards, classes). */
+  private adaptive(): number {
+    const team = this.ctx.players.filter((p) => p.state.roundState === 'ACTIVE');
+    return adaptiveHpMul(team.map((p) => ({
+      tier: p.state.weaponTier,
+      cards: Object.values(parsePerks(p.state.perks)).reduce((a, n) => a + (n ?? 0), 0),
+      awakened: p.state.heroClass !== '',
+    })));
+  }
+
   // --- monster helpers ---------------------------------------------------------------------------
 
   private scale(b: MonsterBrain): number {
@@ -1676,23 +1691,26 @@ export class Castle implements ServerMinigame {
    * the giant the point on its tall body axis closest to the ray (legs, chest, head all count).
    */
   private aimY(b: MonsterBrain, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
-    if (b.m.kind !== 'COLOSSUS') return this.centerY(b);
+    const nape = NAPE[b.m.kind as MonsterKind];
+    if (!nape || b.m.kind === 'TITAN_S') return this.centerY(b);
     const h2 = dx * dx + dz * dz;
     const along = h2 > 1e-6 ? ((b.m.x - ox) * dx + (b.m.z - oz) * dz) / h2 : 0;
-    return Math.max(b.m.y + 0.5, Math.min(b.m.y + COLOSSUS.height - 0.3, oy + dy * along));
+    return Math.max(b.m.y + 0.5, Math.min(b.m.y + nape.height * this.scale(b) - 0.3, oy + dy * along));
   }
 
   /** Cự Nhân's weak spot: the crystal on the back of its neck. */
   private napePoint(b: MonsterBrain): { x: number; y: number; z: number } {
     const back = this.radius(b) * COLOSSUS.napeBack;
-    return { x: b.m.x - Math.sin(b.m.yaw) * back, y: b.m.y + COLOSSUS.height * COLOSSUS.napeUp, z: b.m.z - Math.cos(b.m.yaw) * back };
+    const h = (NAPE[b.m.kind as MonsterKind]?.height ?? COLOSSUS.height) * this.scale(b);
+    return { x: b.m.x - Math.sin(b.m.yaw) * back, y: b.m.y + h * COLOSSUS.napeUp, z: b.m.z - Math.cos(b.m.yaw) * back };
   }
 
   /** Did this weapon hit by `by` land on the nape? (close enough, or a shot aimed through it) */
   private napeHit(b: MonsterBrain, by: GamePlayer): boolean {
     const n = this.napePoint(b);
     const s = by.sim.state;
-    if (Math.hypot(n.x - s.x, n.y - (s.y + 1), n.z - s.z) <= COLOSSUS.napeReach) return true;
+    const nape = NAPE[b.m.kind as MonsterKind] ?? NAPE.COLOSSUS!;
+    if (Math.hypot(n.x - s.x, n.y - (s.y + 1), n.z - s.z) <= nape.reach) return true;
     const ranged = isWeaponId(by.state.weapon) && WEAPONS[by.state.weapon].ranged;
     const a = this.aim;
     if (!ranged || !a || a.id !== by.id) return false;
@@ -1700,7 +1718,7 @@ export class Castle implements ServerMinigame {
     const vy = n.y - a.oy;
     const vz = n.z - a.oz;
     const along = vx * a.dx + vy * a.dy + vz * a.dz;
-    return along > 0 && Math.hypot(vx - a.dx * along, vy - a.dy * along, vz - a.dz * along) <= COLOSSUS.napeRay;
+    return along > 0 && Math.hypot(vx - a.dx * along, vy - a.dy * along, vz - a.dz * along) <= nape.ray;
   }
 
   private speed(b: MonsterBrain): number {
@@ -2081,6 +2099,41 @@ export class Castle implements ServerMinigame {
       b.bossUntil = t + COLOSSUS.slamEvery * rush;
       return;
     }
+    // Đá văng: a kick sends whoever stands at its feet flying.
+    if (t >= (b.sp?.kick ?? 0)) {
+      const kicked = players.filter((p) => !p.state.downed && !this.clings.has(p.id) && Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < COLOSSUS.kickRadius && p.sim.state.y < m.y + 1.5);
+      if (kicked.length > 0) {
+        b.sp = { ...(b.sp ?? {}), kick: t + COLOSSUS.kickEvery * rush };
+        m.state = 'ATTACK';
+        this.ctx.flash?.('KICK', '', m.x, m.z, kicked[0]!.sim.state.x, kicked[0]!.sim.state.z);
+        for (const p of kicked) {
+          this.hurt(p, COLOSSUS.kickDamage, m.x, m.z, t, COLOSSUS.kickKnock, 1);
+          p.sim.state.vy = COLOSSUS.kickLift;
+          p.sim.state.grounded = false;
+        }
+        return;
+      }
+    }
+    // Boulder volleys at players (on the walls too); enraged, it also rips off wall chunks for the gate.
+    if (t >= (b.sp?.volley ?? t + 2)) {
+      b.sp = { ...(b.sp ?? {}), volley: t + COLOSSUS.volleyEvery * rush };
+      const top = m.y + COLOSSUS.height * 0.9;
+      const targets = players.filter((p) => !p.state.downed && Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < 34);
+      const rocks = m.enraged ? COLOSSUS.volleyRocks : COLOSSUS.volleyRocks - 1;
+      for (let k = 0; k < rocks && targets.length > 0; k++) {
+        const p = targets[k % targets.length]!;
+        const ps = p.sim.state;
+        const spread = k === 0 ? 0 : 2.5;
+        const a = this.ctx.rng() * Math.PI * 2;
+        this.specials.throwRock(m.x, m.z, top, ps.x + Math.cos(a) * spread, ps.y, ps.z + Math.sin(a) * spread, b.side, t, 1.2 + k * 0.25, { gate: 0, damage: 14 });
+      }
+      if (targets.length > 0) m.state = 'ATTACK';
+    } else if (b.sp?.volley === undefined) b.sp = { ...(b.sp ?? {}), volley: t + 2 };
+    if (m.enraged && t >= (b.sp?.chunk ?? 0)) {
+      b.sp = { ...(b.sp ?? {}), chunk: t + COLOSSUS.chunkEvery };
+      const g = sidePoint(b.side, MAP.wallOut, 0);
+      this.specials.throwRock(m.x, m.z, m.y + COLOSSUS.height, g.x, 0, g.z, b.side, t, 1.6, { radius: COLOSSUS.chunkRadius, damage: COLOSSUS.chunkDamage, gate: COLOSSUS.chunkGateDamage, kind: 'CHUNK_THROW' });
+    }
     // Stomp: players around its feet are thrown off.
     const atFeet = players.filter((p) => Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < COLOSSUS.stompRadius && p.sim.state.y < m.y + 1.5);
     if (atFeet.length > 0 && t >= (b.stompReady ?? 0)) {
@@ -2267,6 +2320,16 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Phân thân: an elite splits into smaller (plain) copies of itself. */
+  private splitInto(b: MonsterBrain, t: number): void {
+    for (let i = 0; i < ELITE_FX.splitCount; i++) {
+      const a = (i / ELITE_FX.splitCount) * Math.PI * 2 + 0.6;
+      const c = this.spawn(b.m.kind as MonsterKind, t, 1, b.side, { x: b.m.x + Math.cos(a) * 1.4, z: b.m.z + Math.sin(a) * 1.4 });
+      c.inside = b.inside;
+      c.m.maxHp = c.m.hp = Math.max(1, Math.round(b.m.maxHp * ELITE_FX.splitHp));
+    }
+  }
+
   /** Bóng tối: stumble around aimlessly. */
   /** Tru Trăng: run straight away from the howl. */
   private flee(b: MonsterBrain, dt: number): void {
@@ -2302,12 +2365,13 @@ export class Castle implements ServerMinigame {
     if (b.elite === 'ARMOR' && !opts.pierceArmor) dmg *= ELITE.armorMul;
     if ((b.vulnerableUntil ?? 0) > t) dmg *= 1.3; // Bóng tối 3
     if (this.elements.night) dmg *= 1.3; // Hắc Dạ
-    if (m.kind === 'COLOSSUS' && opts.weapon && this.napeHit(b, by)) {
-      dmg *= COLOSSUS.napeMul;
+    if (NAPE[m.kind as MonsterKind] && opts.weapon && this.napeHit(b, by)) {
+      dmg *= NAPE[m.kind as MonsterKind]!.mul;
       opts = { ...opts, crit: true };
       const n = this.napePoint(b);
       this.ctx.flash?.('NAPE', by.id, n.x, n.z, n.x, n.z, n.y, n.y);
     }
+    if (b.elite === 'CLOAK' && (b.sp?.cloak ?? 0) > t && !opts.ult) dmg *= ELITE_FX.cloakMul;
     dmg *= this.specials.damageMul(b, t, opts.fromX !== undefined && opts.fromZ !== undefined ? { x: opts.fromX, z: opts.fromZ } : undefined, opts.ult === true);
     if (dmg <= 0) return;
     // Pháp Sư Hắc Ám's ward soaks damage first.
@@ -2331,6 +2395,12 @@ export class Castle implements ServerMinigame {
     m.hitAt = t;
     m.crit = opts.crit === true;
     if (!opts.ult) by.state.rage = Math.min(1, by.state.rage + dealt / RAGE_DAMAGE);
+    if (opts.weapon && b.elite === 'THORNS' && t >= (this.thornsAt.get(by.id) ?? 0)) {
+      // Phản đòn: part of the hit comes back.
+      this.thornsAt.set(by.id, t + 0.4);
+      this.ctx.flash?.('THORNS', by.id, m.x, m.z, by.sim.state.x, by.sim.state.z);
+      this.hurt(by, Math.min(ELITE_FX.thornsMax, Math.max(1, dealt * ELITE_FX.thorns)), m.x, m.z, t, 0, 0);
+    }
     if (opts.weapon) {
       this.cardEffects(b, by, dealt, t);
       this.gemHit(b, by, dealt, t);
@@ -2353,6 +2423,14 @@ export class Castle implements ServerMinigame {
       this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : 'SKELETON', ENRAGE.minions, t);
     }
     if (m.hp > 0) return;
+    // Bất khuất: gets back up once.
+    if (b.elite === 'UNDYING' && !b.sp?.revived) {
+      b.sp = { ...(b.sp ?? {}), revived: 1 };
+      m.hp = Math.round(m.maxHp * ELITE_FX.undyingHp);
+      b.stunUntil = t + 0.8;
+      this.ctx.flash?.('UNDYING', '', m.x, m.z);
+      return;
+    }
     m.state = 'DIE';
     m.fx = '';
     b.removeAt = t + DIE_SECONDS;
@@ -2383,6 +2461,7 @@ export class Castle implements ServerMinigame {
     if (b.leader) this.banner(`★ ĐÃ HẠ THỦ LĨNH! ★`, t, 2);
     if (isBoss(m.kind)) this.banner(`★ ĐÃ HẠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()}!`, t, 3);
     if (m.kind === 'SLIME_KING') this.spawnMinions(b, 'SLIME', SLIME_KING.deathSplit, t);
+    if (b.elite === 'SPLIT') this.splitInto(b, t);
     if (m.kind === 'BOMBER' || b.elite === 'EXPLODE') this.explode(b, t, false, by);
     if (m.kind === 'COLOSSUS') {
       // Timber! It falls forward and crushes the monsters in front of it.
@@ -2472,11 +2551,19 @@ export class Castle implements ServerMinigame {
       if (t < b.burnUntil && b.burnBy) this.damage(b, b.burnDps * dt, b.burnBy, t, { magic: true });
       else b.burnDps = 0;
       if (b.m.state === 'DIE') continue;
+      if (b.elite === 'REGEN' && b.m.hp < b.m.maxHp) b.m.hp = Math.min(b.m.maxHp, b.m.hp + b.m.maxHp * ELITE_FX.regen * dt);
+      if (b.elite === 'CLOAK') {
+        b.sp ??= {};
+        if (t >= (b.sp.cloakNext ?? 0)) {
+          b.sp.cloakNext = t + ELITE_FX.cloakEvery;
+          b.sp.cloak = t + ELITE_FX.cloakFor;
+        }
+      }
       const poisoned = t < (b.poisonUntil ?? 0) && b.poisonBy;
       if (poisoned) this.damage(b, GEM_FX.poisonDps * (b.poisonStacks ?? 1) * dt * (1 + this.state.wave * 0.1), b.poisonBy!, t, { magic: true });
       else b.poisonStacks = 0;
       if (b.m.state === 'DIE') continue;
-      b.m.fx = (b.ward ?? 0) > 0 ? 'W' : t < b.stunUntil && b.frostUntil > t ? 'F' : t < b.burnUntil ? 'B' : poisoned ? 'P' : t < b.frostUntil ? 'S' : '';
+      b.m.fx = b.elite === 'CLOAK' && (b.sp?.cloak ?? 0) > t ? 'C' : (b.ward ?? 0) > 0 ? 'W' : t < b.stunUntil && b.frostUntil > t ? 'F' : t < b.burnUntil ? 'B' : poisoned ? 'P' : t < b.frostUntil ? 'S' : '';
     }
   }
 
@@ -2705,6 +2792,7 @@ export class Castle implements ServerMinigame {
   // --- health ----------------------------------------------------------------------------------
 
   private hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void {
+    amount *= monsterDamageMul(this.state.wave);
     if (p.state.downed) return;
     // Khiên Phép soaks damage first.
     if (p.state.shield > 0) {

@@ -5,8 +5,17 @@ import type { QualityPreset } from '@sp/shared';
 export class StageLights {
   private readonly sun: THREE.DirectionalLight;
 
+  private readonly hemi: THREE.HemisphereLight;
+
+  /** Night: dim the lights (1 = day). */
+  setLevel(k: number): void {
+    this.hemi.intensity = 1.8 * k;
+    this.sun.intensity = 2.2 * k;
+  }
+
   constructor(root: THREE.Object3D, range = 20, sky = 0xdff3ff, ground = 0x6b5a7a) {
-    root.add(new THREE.HemisphereLight(sky, ground, 1.8));
+    this.hemi = new THREE.HemisphereLight(sky, ground, 1.8);
+    root.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
     const cam = this.sun.shadow.camera;
     cam.left = -range;

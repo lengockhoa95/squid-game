@@ -200,6 +200,8 @@ export const CastleState = schema(
     banner: t.string(),
     bannerUntil: t.float32(),
     lastStand: t.boolean(),
+    /** Đêm Titan (and other night themes): dark and foggy this wave. */
+    night: t.boolean(),
     /** Current wave (1-based; 0 = before the first) and total waves. */
     wave: t.uint8(),
     waves: t.uint8(),

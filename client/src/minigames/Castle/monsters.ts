@@ -5,8 +5,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
-import { COLOSSUS, MONSTERS } from '@sp/shared';
-import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
+import { COLOSSUS, MONSTERS, NAPE } from '@sp/shared';
+import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, TITAN_L_CHARACTER, TITAN_S_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
 
 /**
  * Quaternius "LowPoly Animated Monsters" (CC0) loaded from FBX once per page, then cloned.
@@ -141,7 +141,20 @@ export class MonsterModel {
         body.group.scale.setScalar(COLOSSUS.height / 1.14);
         this.root.add(body.group);
         this.stoneSkin(body.group);
-        this.giantDetails();
+        this.giantDetails(COLOSSUS.height, MONSTERS.COLOSSUS.radius, 0xffe14a);
+        return;
+      }
+    }
+    if ((kind === 'TITAN_S' || kind === 'TITAN_L') && materials) {
+      const body = createNamedBody(materials, kind === 'TITAN_S' ? TITAN_S_CHARACTER : TITAN_L_CHARACTER);
+      if (body) {
+        const h = NAPE[kind]!.height;
+        this.body = body;
+        this.bodySpeed = kind === 'TITAN_S' ? 5 : 1.6;
+        body.group.scale.setScalar(h / 1.14);
+        this.root.add(body.group);
+        this.fleshSkin(body.group);
+        this.giantDetails(h, MONSTERS[kind].radius, 0xff4a2a, kind === 'TITAN_L' ? 0.71 : 0.66);
         return;
       }
     }
@@ -159,7 +172,8 @@ export class MonsterModel {
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind === 'SPIDERLING' ? 'SPIDER'
-            : kind;
+            : kind === 'TITAN_S' || kind === 'TITAN_L' ? 'SKELETON' // fallback if the Kenney body is missing
+              : kind;
     this.kind = fbx;
     const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : SIZE[kind] ?? FILES[fbx].height;
     const loaded = library.get(fbx);
@@ -399,21 +413,45 @@ export class MonsterModel {
     });
   }
 
+  /** Titans: flushed, slightly glowing skin (own material copies). */
+  private fleshSkin(group: THREE.Object3D): void {
+    const flesh = new THREE.Color(0xd98a6a);
+    group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
+        const c = mt.clone() as THREE.MeshStandardMaterial;
+        this.ownedMaterials.push(c);
+        // One flushed skin colour, slightly varied per part (no painted clothes: a titan).
+        c.map = null;
+        c.needsUpdate = true;
+        if (c.color) {
+          c.color.copy(flesh).offsetHSL(0, 0, (this.tinted.length % 3) * 0.035 - 0.035);
+          this.tinted.push(c as unknown as THREE.MeshPhongMaterial);
+          this.baseColors.push(c.color.clone());
+        }
+        if (c.emissive) c.emissive.setHex(0x2a0806);
+        return c;
+      });
+      mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!;
+      mesh.castShadow = true;
+    });
+  }
+
   /** Glowing eyes and the weak spot on the nape (a bright crystal with a halo). */
-  private giantDetails(): void {
-    const H = COLOSSUS.height;
-    const r = MONSTERS.COLOSSUS.radius;
+  private giantDetails(H: number, r: number, crystalColor: number, eyeY = 0.64): void {
+    const k = H / COLOSSUS.height;
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffb020 });
-    const crystalMat = new THREE.MeshBasicMaterial({ color: 0xffe14a });
+    const crystalMat = new THREE.MeshBasicMaterial({ color: crystalColor });
     const haloMat = new THREE.MeshBasicMaterial({ color: 0xff8a2f, transparent: true, opacity: 0.35, depthWrite: false });
     this.ownedMaterials.push(eyeMat, crystalMat, haloMat);
-    const eyeGeo = new THREE.SphereGeometry(0.32, 10, 8).scale(1, 0.6, 0.5);
-    const crystalGeo = new THREE.OctahedronGeometry(0.55, 0).scale(1, 1.4, 1);
-    const haloGeo = new THREE.SphereGeometry(1.1, 12, 8);
+    const eyeGeo = new THREE.SphereGeometry(0.32 * k, 10, 8).scale(1, 0.6, 0.5);
+    const crystalGeo = new THREE.OctahedronGeometry(0.55 * Math.max(0.6, k), 0).scale(1, 1.4, 1);
+    const haloGeo = new THREE.SphereGeometry(1.1 * Math.max(0.6, k), 12, 8);
     this.extraGeo.push(eyeGeo, crystalGeo, haloGeo);
     for (const x of [-0.42, 0.42]) {
       const eye = new THREE.Mesh(eyeGeo, eyeMat);
-      eye.position.set(x * 1.7, H * 0.64, r * 1.08);
+      eye.position.set(x * 1.7 * k, H * eyeY, r * 1.08);
       this.root.add(eye);
     }
     const crystal = new THREE.Mesh(crystalGeo, crystalMat);

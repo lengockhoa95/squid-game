@@ -737,6 +737,9 @@ export class ElementEffectsView {
     else if (kind === 'SOUL_BURST') audio.play('rumble', 0.4);
     else if (kind === 'HEAL_PULSE') audio.play('cast', 0.1);
     else if (kind === 'COCOON') audio.play('hit', 0.15);
+    else if (kind === 'KICK' || kind === 'CHUNK_THROW') audio.play('rumble', 0.35);
+    else if (kind === 'GRAB' || kind === 'TITAN_THROW' || kind === 'THORNS') audio.play('hit', 0.15);
+    else if (kind === 'UNDYING') audio.play('cast', 0.2);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

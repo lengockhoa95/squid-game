@@ -4,7 +4,10 @@ import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
-const ONE_SHOT = new Set(['ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST']);
+const ONE_SHOT = new Set([
+  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
+  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW',
+]);
 
 /**
  * Special monsters and mythic weapons: boulders, skull bombs, spider webs (and the cocoon on a
@@ -20,6 +23,8 @@ export class MonsterFx {
   private readonly bombMat = new THREE.MeshLambertMaterial({ color: 0x222228 });
   private readonly chipGeo = new THREE.TetrahedronGeometry(0.15, 0);
   private readonly webMat = new THREE.MeshBasicMaterial({ color: 0xf4f4ff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, wireframe: true });
+  private readonly chunkGeo = new THREE.BoxGeometry(2.2, 1.6, 1.2);
+  private readonly chunkMat = new THREE.MeshLambertMaterial({ color: 0xc9a27e, flatShading: true });
   private readonly cocoonGeo = new THREE.SphereGeometry(0.62, 10, 8).scale(1, 1.45, 1);
   /** Where a player is drawn (the cocoon follows them). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
@@ -79,6 +84,60 @@ export class MonsterFx {
         fx.smoke(c, 2, 5);
         const me = this.actorPos(localId);
         shake(me && Math.hypot(me.x - e.x, me.z - e.z) < 12 ? 0.3 : 0.08);
+        break;
+      }
+      case 'CHUNK_THROW': {
+        // Cự Nhân (enraged) rips off a block of wall and hurls it at the gate.
+        const from = new THREE.Vector3(e.x, e.y1 || 9, e.z);
+        const to = new THREE.Vector3(e.x2, (e.y2 || 0) + 0.8, e.z2);
+        fx.decal('circle_01', 0xff3b2f, { x: e.x2, y: (e.y2 || 0) + 0.08, z: e.z2 }, 0, 0, 5, 9, 1.6, false, 0.8);
+        const chunk = new THREE.Mesh(this.chunkGeo, this.chunkMat);
+        fx.lob(chunk, from, to, 1.6, 8);
+        const dummy = new THREE.Object3D();
+        fx.custom(dummy, 1.6, () => {
+          chunk.rotation.x += 0.08;
+          chunk.rotation.y += 0.05;
+        });
+        break;
+      }
+      case 'KICK': {
+        // Đá văng: a sweep of dust from its foot toward the victim.
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        fx.arc({ x: e.x, y: 0.6, z: e.z }, yaw, 1.5, 4.5, 0.9, 0, 0xffe0b0, 0.35);
+        for (let k = 0; k < 10; k++) {
+          const a = yaw + (Math.random() - 0.5) * 1.4;
+          fx.sprite({ tex: 'smoke_01', color: 0xb09a7a, pos: { x: e.x + Math.sin(a) * 1.5, y: 0.4, z: e.z + Math.cos(a) * 1.5 }, vel: { x: Math.sin(a) * 9, y: 2, z: Math.cos(a) * 9 }, life: 0.5, size: 0.8, size1: 1.8, additive: false, opacity: 0.7 });
+        }
+        const me = this.actorPos(localId);
+        if (me && Math.hypot(me.x - e.x2, me.z - e.z2) < 2) shake(0.5);
+        break;
+      }
+      case 'GRAB': {
+        fx.sprite({ tex: 'star_01', color: 0xff9a7a, pos: { x: e.x2, y: 1.6, z: e.z2 }, life: 0.35, size: 2, size1: 0.6 });
+        if (e.owner === localId) shake(0.25);
+        break;
+      }
+      case 'TITAN_THROW': {
+        const a = new THREE.Vector3(e.x, e.y1 || 3, e.z);
+        const b = new THREE.Vector3(e.x2, e.y2 || 0.5, e.z2);
+        this.w.ribbon(a, b, 0xffd0b0, 0.5, 0.45, 1, 'tail');
+        if (e.owner === localId) shake(0.4);
+        break;
+      }
+      case 'THORNS': {
+        // Phản đòn: orange spikes fly back at the attacker.
+        const a = new THREE.Vector3(e.x, 1, e.z);
+        const b = new THREE.Vector3(e.x2, 1, e.z2);
+        this.w.tracer(a, b, 0xff8a3a, 30, 0.8, 0.1);
+        fx.sparks(a, 0xff8a3a, 5, 3);
+        break;
+      }
+      case 'UNDYING': {
+        // Bất khuất: a red flare as it gets back up.
+        const c = { x: e.x, y: 1, z: e.z };
+        fx.sprite({ tex: 'light_01', color: 0xff2a4a, pos: c, life: 0.6, size: 1, size1: 4 });
+        fx.decal('magic_01', 0xff2a4a, { x: e.x, y: 0.08, z: e.z }, 0, 0, 0.5, 3, 0.8, true, 0.8);
+        for (let k = 0; k < 8; k++) fx.sprite({ tex: 'flame_01', color: 0xff4a5a, pos: { x: e.x + (Math.random() - 0.5), y: 0.3, z: e.z + (Math.random() - 0.5) }, vel: { x: 0, y: 3, z: 0 }, life: 0.6, size: 0.6, size1: 0.1 });
         break;
       }
       case 'BOMB_DROP': {
@@ -150,5 +209,7 @@ export class MonsterFx {
     this.chipGeo.dispose();
     this.webMat.dispose();
     this.cocoonGeo.dispose();
+    this.chunkGeo.dispose();
+    this.chunkMat.dispose();
   }
 }

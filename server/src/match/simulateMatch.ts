@@ -24,7 +24,8 @@ const NON_CAST = new Set(['RESCUE', 'BUMP', 'SLASH', 'SHOT', 'BREATH', 'GATE_HIT
   // Shop items and mount skills.
   'BALLISTA', 'HOWL', 'SPIRIT_WOLF', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE',
   // Special monsters, mythic weapons.
-  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'COCOON', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST']);
+  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'COCOON', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
+  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW']);
 export function simulateMatch(
   seed: number,
   difficulties: readonly Difficulty[],

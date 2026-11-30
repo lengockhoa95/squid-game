@@ -18,6 +18,9 @@ import { FLIP_SECONDS, flipAngle, type CharacterBody, type Pose } from './Charac
 export const MINOTAUR_CHARACTER = 'character-zombie';
 /** Cự Nhân (Thủ Thành boss): a Kenney character scaled up and turned to stone. */
 export const COLOSSUS_CHARACTER = 'character-raider';
+/** Đêm Titan: small and big titans (original look: plain Kenney figures with flushed skin and glowing eyes). */
+export const TITAN_S_CHARACTER = 'character-male-d';
+export const TITAN_L_CHARACTER = 'character-male-g';
 /** Weapon models (Kenney, same folder) held in Thủ Thành. */
 export const WEAPON_MODELS = [
   'weapon-sword', 'weapon-spear', 'weapon-bow', 'weapon-shooter',
@@ -45,7 +48,7 @@ const library = new Map<string, GLTF>();
 const loading = new Map<string, Promise<void>>();
 
 /** Load the given characters (default: one per slot + the minotaur). Resolves false if any failed. */
-export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, COLOSSUS_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
+export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, COLOSSUS_CHARACTER, TITAN_S_CHARACTER, TITAN_L_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
   const loader = new GLTFLoader();
   const jobs = names.map((name) => {
     if (library.has(name)) return Promise.resolve();
@@ -92,7 +95,8 @@ export function createNamedBody(materials: MaterialLibrary, name: string): Chara
   return gltf ? new KenneyBody(gltf, materials) : null;
 }
 
-type Clip = 'idle' | 'walk' | 'sprint' | 'jump' | 'die' | 'emote-yes' | 'attack-melee-right' | 'holding-right-shoot' | 'sit' | 'drive';
+type Clip = 'idle' | 'walk' | 'sprint' | 'jump' | 'die' | 'emote-yes' | 'attack-melee-right' | 'holding-right-shoot' | 'sit' | 'drive'
+  | 'attack-melee-left' | 'holding-left-shoot';
 
 /** A clone of a loaded weapon model (null if not loaded). */
 export function createWeaponModel(model: string): THREE.Object3D | null {
@@ -143,9 +147,9 @@ class KenneyBody implements CharacterBody {
   private weaponGlow: THREE.Sprite | null = null;
   private weaponTop = 0.3;
   private trail: SwingTrail | null = null;
-  /** Thần Thoại: the weapon's red ghost twin floating at the shoulder. */
-  private twin: THREE.Object3D | null = null;
-  private twinMat: THREE.Material | null = null;
+  /** Thần Thoại and up: a second copy of the weapon in the left hand (attacks alternate hands). */
+  private weaponL: THREE.Object3D | null = null;
+  private leftNext = false;
   private twinT = 0;
   /** Hồn Khí: souls gathered (bigger weapon, orbiting soul lights). */
   private souls = 0;
@@ -155,6 +159,7 @@ class KenneyBody implements CharacterBody {
   private readonly tmpTip = new THREE.Vector3();
   /** Right arm held forward (first frame of the "holding-right" clip): used while carrying a weapon. */
   private readonly armHold = new THREE.Quaternion();
+  private readonly armHoldL = new THREE.Quaternion();
   private weaponName = '';
 
   constructor(gltf: GLTF, materials: MaterialLibrary) {
@@ -173,7 +178,9 @@ class KenneyBody implements CharacterBody {
     this.mixer = new THREE.AnimationMixer(this.inner);
     const holdArm = gltf.animations.find((a) => a.name === 'holding-right')?.tracks.find((tr) => tr.name === `${this.armR.name}.quaternion`);
     if (holdArm && holdArm.values.length >= 4) this.armHold.fromArray(holdArm.values as unknown as number[], 0);
-    for (const name of ['idle', 'walk', 'sprint', 'jump', 'die', 'emote-yes', 'attack-melee-right', 'holding-right-shoot', 'sit', 'drive'] as const) {
+    const holdArmL = gltf.animations.find((a) => a.name === 'holding-left')?.tracks.find((tr) => tr.name === `${this.armL.name}.quaternion`);
+    if (holdArmL && holdArmL.values.length >= 4) this.armHoldL.fromArray(holdArmL.values as unknown as number[], 0);
+    for (const name of ['idle', 'walk', 'sprint', 'jump', 'die', 'emote-yes', 'attack-melee-right', 'holding-right-shoot', 'sit', 'drive', 'attack-melee-left', 'holding-left-shoot'] as const) {
       const clip = gltf.animations.find((a) => a.name === name);
       if (!clip) continue;
       const action = this.mixer.clipAction(clip);
@@ -203,20 +210,16 @@ class KenneyBody implements CharacterBody {
     this.mixer.update(dt);
     // Carrying a weapon: the right arm stays raised forward (except while swinging / shooting).
     if (this.weapon && this.attackT < 0 && (this.pose === 'normal' || this.pose === 'ride')) this.armR.quaternion.copy(this.armHold);
+    // The left hand too while dual-wielding (except while that hand swings).
+    if (this.weaponL && (this.attackT < 0 || !this.attackClip.includes('left')) && (this.pose === 'normal' || this.pose === 'ride')) this.armL.quaternion.copy(this.armHoldL);
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
-    if (this.twin) {
-      // Hovers by the shoulder; swings when you attack.
-      this.twinT += dt;
-      const swing = this.attackT >= 0 ? Math.sin(Math.min(1, this.attackT / ATTACK_SECONDS) * Math.PI) * 1.6 : 0;
-      this.twin.position.set(-0.62, 1.25 + Math.sin(this.twinT * 2.4) * 0.08, -0.15);
-      this.twin.rotation.set(-0.35 - swing, 0, 0.25 + Math.sin(this.twinT * 1.7) * 0.1);
-    }
+    this.twinT += dt;
     this.soulSprites.forEach((sp, i) => {
       const a = this.twinT * 3 + (i / this.soulSprites.length) * Math.PI * 2;
       sp.position.set(Math.cos(a) * 0.35, this.weaponTop * (0.5 + 0.3 * Math.sin(a * 1.3)), Math.sin(a) * 0.35);
     });
-    if (!this.twin && this.soulSprites.length > 0) this.twinT += dt;
+
     if (this.trail && this.weapon) {
       // The trail lives in world space (added to the scene root on first use).
       if (!this.trail.mesh.parent) {
@@ -272,7 +275,7 @@ class KenneyBody implements CharacterBody {
     const q = this.armHold.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, g.rotY ?? 0, 0)));
     this.weapon.scale.setScalar(g.scale);
     this.weaponScale = g.scale;
-    if (tier >= 4) this.addTwin(model, g.scale);
+    if (tier >= 4) this.addLeft(model, g, tier);
     if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
@@ -285,7 +288,7 @@ class KenneyBody implements CharacterBody {
   private glowWeapon(weapon: THREE.Object3D, tier: number): void {
     if (tier <= 0) return;
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
-    const strength = [0, 0.3, 0.5, 0.85, 1, 1.1][tier] ?? 1.1;
+    const strength = [0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75;
     weapon.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -305,18 +308,29 @@ class KenneyBody implements CharacterBody {
     if (tier >= 3) this.trail = new SwingTrail(tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff3b4f : 0xffd23f);
   }
 
-  /** Thần Thoại: a see-through red copy of the weapon at the shoulder. */
-  private addTwin(model: string, scale: number): void {
-    const twin = createWeaponModel(model);
-    if (!twin) return;
-    this.twinMat = new THREE.MeshBasicMaterial({ color: 0xff3b4f, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
-    twin.traverse((o) => {
+  /** Thần Thoại and up: the same weapon in the left hand, glowing like the right one. */
+  private addLeft(model: string, g: { rotX: number; rotY?: number; gripY: number; scale: number }, tier: number): void {
+    const left = createWeaponModel(model);
+    if (!left) return;
+    const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
+    left.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh) mesh.material = this.twinMat!;
+      if (!mesh.isMesh) return;
+      const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
+        const c = mt.clone() as THREE.MeshStandardMaterial;
+        if (c.emissive) c.emissive.copy(color).multiplyScalar(tier >= 5 ? 0.75 : 0.7);
+        this.weaponMats.push(c);
+        return c;
+      });
+      mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!;
     });
-    twin.scale.setScalar(scale * 1.1);
-    this.group.add(twin);
-    this.twin = twin;
+    const q = this.armHoldL.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, -(g.rotY ?? 0), 0)));
+    left.scale.setScalar(g.scale);
+    left.quaternion.copy(q);
+    // The left arm rests out along +x; its fist is ~0.25 out.
+    left.position.set(0.25, 0, 0).sub(new THREE.Vector3(0, g.gripY * g.scale, 0).applyQuaternion(q));
+    this.armL.add(left);
+    this.weaponL = left;
   }
 
   /** Hồn Khí: the weapon grows with its souls; soul lights circle it. */
@@ -326,11 +340,13 @@ class KenneyBody implements CharacterBody {
     if (!this.weapon || !this.weaponName.endsWith('|5')) return;
     const k = Math.min(1, n / 25);
     this.weapon.scale.setScalar(this.weaponScale * (1 + 0.35 * k));
-    const want = Math.ceil(k * 6);
+    this.weaponL?.scale.setScalar(this.weaponScale * (1 + 0.35 * k));
+    const want = Math.ceil(k * 6) * (this.weaponL ? 2 : 1);
     while (this.soulSprites.length < want) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: 0x7cf7ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       sp.scale.setScalar(0.22);
-      this.weapon.add(sp);
+      // Both hands' weapons get souls.
+      (this.weaponL && this.soulSprites.length % 2 === 1 ? this.weaponL : this.weapon).add(sp);
       this.soulSprites.push(sp);
     }
     while (this.soulSprites.length > want) {
@@ -341,10 +357,9 @@ class KenneyBody implements CharacterBody {
   }
 
   private clearMythic(): void {
-    this.twin?.removeFromParent();
-    this.twin = null;
-    this.twinMat?.dispose();
-    this.twinMat = null;
+    this.weaponL?.removeFromParent();
+    this.weaponL = null;
+    this.leftNext = false;
     for (const sp of this.soulSprites) {
       sp.removeFromParent();
       sp.material.dispose();
@@ -353,7 +368,10 @@ class KenneyBody implements CharacterBody {
   }
 
   attack(ranged: boolean): void {
-    this.attackClip = ranged ? 'holding-right-shoot' : 'attack-melee-right';
+    // Dual-wielding: right, left, right…
+    const left = this.weaponL !== null && this.leftNext;
+    this.leftNext = this.weaponL !== null && !this.leftNext;
+    this.attackClip = ranged ? (left ? 'holding-left-shoot' : 'holding-right-shoot') : left ? 'attack-melee-left' : 'attack-melee-right';
     this.attackT = 0;
     this.current = null; // restart the clip even if it is already playing
   }

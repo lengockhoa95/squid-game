@@ -1179,6 +1179,85 @@ describe('Castle (Thủ Thành)', () => {
     expect(target.burnUntil).toBeGreaterThan(t);
   });
 
+  it('Đêm Titan: small titans grab and throw players, big ones stomp; titan napes take ×3; night falls', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { NAPE, waveTheme, WAVE_THEMES } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o?: object): void };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    let t = run(game, players, 0, 0.1);
+    g.spawn('TITAN_S', t, 1, 2, { x: 30, z: 25 });
+    for (let k = 0; k < 60 && !(p.state.stunUntil > t); k++) t = run(game, players, t, 1 / 60);
+    expect(p.state.stunUntil).toBeGreaterThan(t);
+    t = run(game, players, t, 0.2);
+    expect(p.state.hookY).toBeGreaterThan(2); // held up in front of its face
+    t = run(game, players, t, 0.6);
+    expect(p.state.hookY).toBeLessThan(1); // thrown…
+    expect(Math.hypot(p.state.hookX - 30, p.state.hookZ - 25)).toBeGreaterThan(6); // …far
+    // Big titan: a hit at the nape (standing right there) is ×3.
+    const big = g.spawn('TITAN_L', t, 10, 0, { x: -30, z: -30 });
+    big.m.yaw = 0;
+    const n = { x: -30, y: NAPE.TITAN_L!.height * 0.5, z: -30 - 1.7 * 0.95 };
+    p.sim.reset(n.x, n.z - 0.5, 0);
+    p.sim.state.y = n.y - 1;
+    const h0 = big.m.hp;
+    g.damage(big, 10, p, t, { weapon: true });
+    expect(h0 - big.m.hp).toBeCloseTo(30, 0);
+    const night = WAVE_THEMES.findIndex((x) => x.night);
+    expect(night).toBeGreaterThanOrEqual(0);
+    let w = 1;
+    while (waveTheme(w) !== WAVE_THEMES[night]) w++;
+    expect(waveTheme(w)?.name).toContain('TITAN');
+  });
+
+  it('Cự Nhân kicks players at its feet flying and throws boulder volleys; monsters hit harder each wave; adaptive health; new elites', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { monsterDamageMul, adaptiveHpMul, ELITE_FX } = await import('@sp/shared');
+    expect(monsterDamageMul(1)).toBe(1);
+    expect(monsterDamageMul(11)).toBeCloseTo(1.8, 5);
+    expect(adaptiveHpMul([{ tier: 0, cards: 0, awakened: false }])).toBe(1);
+    expect(adaptiveHpMul([{ tier: 5, cards: 20, awakened: true }])).toBe(1.5);
+    const { ctx, players, match } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o?: object): void };
+    const [p, q] = players as [typeof players[number], typeof players[number]];
+    let t = run(game, players, 0, 0.1);
+    const boss = g.spawn('COLOSSUS', t, 1, 2, { x: 0, z: 40 });
+    p.sim.reset(0, 38, 0);
+    q.sim.reset(12, 40, 0);
+    let rocks = 0;
+    let kicks = 0;
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      if (kind === 'ROCK_THROW') rocks++;
+      if (kind === 'KICK') kicks++;
+      return null;
+    };
+    t = run(game, players, t, 0.2);
+    expect(kicks).toBe(1);
+    expect(p.state.hp).toBeLessThan(100);
+    t = run(game, players, t, 3);
+    expect(rocks).toBeGreaterThanOrEqual(2);
+    void boss;
+    // Bất khuất: back up once.
+    const u = g.spawn('SKELETON', t, 1, 1, { x: 40, z: 0 }) as unknown as { m: { hp: number; maxHp: number; state: string }; elite: string };
+    u.elite = 'UNDYING';
+    g.damage(u, 999, p, t);
+    expect(u.m.state).not.toBe('DIE');
+    expect(u.m.hp).toBe(Math.round(u.m.maxHp * ELITE_FX.undyingHp));
+    g.damage(u, 999, p, t);
+    expect(u.m.state).toBe('DIE');
+    // Phân thân: splits in two.
+    const before = match.castle!.monsters.length;
+    const sp = g.spawn('SLIME', t, 1, 1, { x: 40, z: 5 }) as unknown as { elite: string };
+    sp.elite = 'SPLIT';
+    g.damage(sp, 999, p, t);
+    expect(match.castle!.monsters.length).toBe(before + 1 + ELITE_FX.splitCount);
+  });
+
   it('mount skills: each mount casts its own skill by itself when monsters are in range (not before)', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { CASTLE, MOUNT_IDS } = await import('@sp/shared');

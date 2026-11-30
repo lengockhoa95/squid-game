@@ -79,7 +79,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -285,7 +285,7 @@ export function isWeaponId(v: unknown): v is WeaponId {
 }
 
 export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
-  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI';
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -329,10 +329,23 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   MOLE: { kind: 'MOLE', hp: 6, speed: 3, gateDps: 3, fly: 0, points: 3, radius: 0.6, huntsPlayers: false },
   // Yeti Húc Thành: huge, slow, rams the gate hard; hits from the front barely hurt.
   YETI: { kind: 'YETI', hp: 40, speed: 1.5, gateDps: 9, fly: 0, points: 8, radius: 1.2, huntsPlayers: false },
+  // Đêm Titan: small titans run in packs and grab players; big ones stomp and pound the gate.
+  TITAN_S: { kind: 'TITAN_S', hp: 18, speed: 3.6, gateDps: 4, fly: 0, points: 5, radius: 0.9, huntsPlayers: true },
+  TITAN_L: { kind: 'TITAN_L', hp: 60, speed: 1.4, gateDps: 11, fly: 0, points: 10, radius: 1.7, huntsPlayers: false },
 };
+/** Titans (and Cự Nhân): a weak spot on the nape; hits there deal `mul` damage. */
+export const NAPE: Readonly<Partial<Record<MonsterKind, { height: number; mul: number; reach: number; ray: number }>>> = {
+  COLOSSUS: { height: 9, mul: 5, reach: 3.2, ray: 1.1 },
+  TITAN_L: { height: 7.5, mul: 3, reach: 2.8, ray: 0.9 },
+  TITAN_S: { height: 3.5, mul: 3, reach: 1.6, ray: 0.6 },
+};
+export const TITAN = {
+  grabEvery: 5, grabReach: 1.8, liftSeconds: 0.7, throwDist: 10, throwDamage: 16,
+  stompEvery: 5, stompRadius: 4.5, stompDamage: 18, stompKnock: 12,
+} as const;
 /** Names shown for the new special monsters (wave banners, tooltips). */
 export const MONSTER_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = {
-  WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
+  TITAN_S: 'Titan Nhỏ', TITAN_L: 'Titan Lớn', WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
 };
 /** Special monster tuning. */
 export const SPECIALS = {
@@ -391,6 +404,18 @@ export const COLOSSUS = {
   /** Falls forward when it dies, crushing monsters in front. */
   fallLength: 9,
   fallDamage: 60,
+  /** Boulder volleys at players (enraged: faster), a kick that sends players flying, wall chunks when enraged. */
+  volleyEvery: 5.5,
+  volleyRocks: 3,
+  kickEvery: 4.5,
+  kickRadius: 3.8,
+  kickDamage: 15,
+  kickKnock: 22,
+  kickLift: 12,
+  chunkEvery: 10,
+  chunkRadius: 4.5,
+  chunkDamage: 26,
+  chunkGateDamage: 15,
 } as const;
 
 /** Cung thủ xương: keeps its distance and shoots — players on the walls first. */
@@ -401,9 +426,28 @@ export const SHIELD_AI = { frontArc: 1.0, frontMul: 0.2 } as const;
 export const BOMBER_AI = { gateDamage: 18, radius: 3.5, playerDamage: 25, monsterDamage: 6, fuse: 0.6 } as const;
 
 /** Quái tinh anh: bigger and tougher with an affix; more frequent in later waves. */
-export type EliteAffix = 'FAST' | 'ARMOR' | 'EXPLODE' | 'GIANT';
-export const ELITE_AFFIXES: readonly EliteAffix[] = ['FAST', 'ARMOR', 'EXPLODE', 'GIANT'];
-export const ELITE_NAMES: Readonly<Record<EliteAffix, string>> = { FAST: 'Tốc biến', ARMOR: 'Giáp sắt', EXPLODE: 'Nổ tung', GIANT: 'Khổng lồ' };
+export type EliteAffix = 'FAST' | 'ARMOR' | 'EXPLODE' | 'GIANT' | 'REGEN' | 'THORNS' | 'CLOAK' | 'SPLIT' | 'UNDYING';
+export const ELITE_AFFIXES: readonly EliteAffix[] = ['FAST', 'ARMOR', 'EXPLODE', 'GIANT', 'REGEN', 'THORNS', 'CLOAK', 'SPLIT', 'UNDYING'];
+export const ELITE_NAMES: Readonly<Record<EliteAffix, string>> = {
+  FAST: 'Tốc biến', ARMOR: 'Giáp sắt', EXPLODE: 'Nổ tung', GIANT: 'Khổng lồ',
+  REGEN: 'Hồi máu', THORNS: 'Phản đòn', CLOAK: 'Tàng hình', SPLIT: 'Phân thân', UNDYING: 'Bất khuất',
+};
+/** New elite affixes: regen per second (× max hp), thorns share, cloak timing, split copies, revive health. */
+export const ELITE_FX = { regen: 0.03, thorns: 0.15, thornsMax: 12, cloakEvery: 6, cloakFor: 2.2, cloakMul: 0.3, splitCount: 2, splitHp: 0.35, undyingHp: 0.4 } as const;
+
+/** Monsters hit harder each wave (+8% per wave after the first). */
+export function monsterDamageMul(wave: number): number {
+  return 1 + 0.08 * Math.max(0, wave - 1);
+}
+/**
+ * Quái thích nghi: a stronger team (better weapons, more cards, awakened classes) faces tougher
+ * monsters. `power` per player: tier × 0.1 + cards × 0.025 + 0.15 if awakened; health × (1 + avg), ≤ ×1.5 (bosses get half of it).
+ */
+export function adaptiveHpMul(players: ReadonlyArray<{ tier: number; cards: number; awakened: boolean }>): number {
+  if (players.length === 0) return 1;
+  const avg = players.reduce((a, p) => a + p.tier * 0.1 + p.cards * 0.025 + (p.awakened ? 0.15 : 0), 0) / players.length;
+  return Math.min(1.5, 1 + avg);
+}
 export const ELITE = { hpMul: 2.5, pointsMul: 3, fastMul: 1.6, armorMul: 0.55, giantHpMul: 2, explodeRadius: 3, explodeDamage: 20 } as const;
 export function eliteChance(wave: number): number {
   return Math.min(0.25, 0.03 + wave * 0.012);
@@ -450,6 +494,8 @@ export interface WaveSpawn {
  */
 export interface WaveTheme {
   name: string;
+  /** Night falls (dark, foggy) for this wave. */
+  night?: boolean;
   /** Monsters per player (scaled by wave / stage). */
   mix: ReadonlyArray<readonly [MonsterKind, number]>;
 }
@@ -460,6 +506,7 @@ export const WAVE_THEMES: readonly WaveTheme[] = [
   { name: '', mix: [['SKELETON', 1.2], ['SHIELD', 0.6], ['SHAMAN', 0.35], ['MOLE', 0.6], ['THROWER', 0.2], ['BOMBER', 0.4]] },
   { name: '💀 BẦU TRỜI ĐẦU LÂU!', mix: [['SLIME', 1.4], ['BOMBER', 0.6], ['SKULL', 0.9], ['BAT', 1], ['ARCHER', 0.6]] },
   { name: '👻 ĐÊM HỒN MA!', mix: [['GHOST', 0.9], ['SKULL', 0.5], ['BAT', 1.2], ['SKELETON', 1], ['SHAMAN', 0.3]] },
+  { name: '🌙 ĐÊM TITAN!', night: true, mix: [['TITAN_S', 1.1], ['TITAN_L', 0.3], ['SKELETON', 0.8], ['ARCHER', 0.4]] },
   { name: '🪨 ĐỢT CÔNG THÀNH!', mix: [['YETI', 0.35], ['THROWER', 0.45], ['SHIELD', 0.8], ['BOMBER', 0.6], ['SKELETON', 1], ['SHAMAN', 0.3]] },
   { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
 ];
@@ -731,7 +778,7 @@ export const PLAYER_HP = {
   /** Damage by source. */
   hit: {
     SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
-    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26,
+    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28,
   } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,

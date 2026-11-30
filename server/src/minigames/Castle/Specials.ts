@@ -1,4 +1,4 @@
-import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 import type { MonsterBrain } from './Logic.ts';
@@ -29,6 +29,17 @@ interface Shot {
   z: number;
   side: number;
   at: number;
+  /** Bigger rocks (Cự Nhân's volleys / wall chunks). */
+  radius?: number;
+  damage?: number;
+  gate?: number;
+}
+
+/** Titan Nhỏ: a player held up, then thrown. */
+interface Grab {
+  p: GamePlayer;
+  by: MonsterBrain;
+  throwAt: number;
 }
 
 /**
@@ -40,6 +51,7 @@ export class CastleSpecials {
   private readonly shots: Shot[] = [];
   /** Wasp poison on players: ticks left and the next tick time. */
   private readonly poison = new Map<GamePlayer, { left: number; next: number; x: number; z: number }>();
+  private readonly grabs: Grab[] = [];
 
   constructor(host: SpecialHost) {
     this.host = host;
@@ -56,6 +68,8 @@ export class CastleSpecials {
       case 'THROWER': this.thrower(b, players, dt, t); return true;
       case 'SHAMAN': this.shaman(b, players, dt, t); return true;
       case 'MOLE': return this.mole(b, dt, t);
+      case 'TITAN_S': this.titanSmall(b, players, dt, t); return true;
+      case 'TITAN_L': this.titanLarge(b, players, dt, t); return true;
       default: return false;
     }
   }
@@ -93,16 +107,45 @@ export class CastleSpecials {
       if (t < s.at) continue;
       this.shots.splice(i, 1);
       const rock = s.kind === 'ROCK';
-      const r = rock ? SP.rockRadius : SP.skullBombRadius;
+      const r = s.radius ?? (rock ? SP.rockRadius : SP.skullBombRadius);
       h.ctx.flash?.(rock ? 'ROCK_HIT' : 'POP', '', s.x, s.z, s.x, s.z, s.y, r);
       for (const p of players) {
         const ps = p.sim.state;
         if (Math.hypot(ps.x - s.x, ps.z - s.z) > r || Math.abs(ps.y - s.y) > 2.5) continue;
-        h.hurt(p, rock ? SP.rockDamage : SP.skullBombDamage, s.x, s.z, t, rock ? SP.rockKnock : 8, 0.5);
+        h.hurt(p, s.damage ?? (rock ? SP.rockDamage : SP.skullBombDamage), s.x, s.z, t, rock ? SP.rockKnock : 8, 0.5);
       }
       // On the gate (or the wall right by it): the gate takes it.
       const g = sidePoint(s.side, MAP.wallOut, 0);
-      if (Math.hypot(g.x - s.x, g.z - s.z) < 5) h.breakGate(s.side, rock ? SP.rockGateDamage : SP.skullGateDamage);
+      if (Math.hypot(g.x - s.x, g.z - s.z) < 5) h.breakGate(s.side, s.gate ?? (rock ? SP.rockGateDamage : SP.skullGateDamage));
+    }
+    for (let i = this.grabs.length - 1; i >= 0; i--) {
+      const gr = this.grabs[i]!;
+      const ps = gr.p.state;
+      const m = gr.by.m;
+      if (gr.by.m.state === 'DIE' || ps.downed) {
+        // The titan fell: dropped.
+        this.grabs.splice(i, 1);
+        ps.stunUntil = Math.min(ps.stunUntil || 0, t + 0.2);
+        continue;
+      }
+      if (t < gr.throwAt) {
+        // Held up in front of its face.
+        ps.hookX = m.x + Math.sin(m.yaw) * 0.9;
+        ps.hookY = m.y + 2.6;
+        ps.hookZ = m.z + Math.cos(m.yaw) * 0.9;
+        ps.hookUntil = t + 0.2;
+        continue;
+      }
+      // Thrown far (toward the castle's outside, wherever it faces).
+      this.grabs.splice(i, 1);
+      const yaw = m.yaw + (Math.random() - 0.5) * 0.8;
+      ps.hookX = m.x + Math.sin(yaw) * TITAN.throwDist;
+      ps.hookY = 0.5;
+      ps.hookZ = m.z + Math.cos(yaw) * TITAN.throwDist;
+      ps.hookUntil = t + 0.55;
+      ps.stunUntil = Math.max(ps.stunUntil || 0, t + 0.9);
+      h.ctx.flash?.('TITAN_THROW', gr.p.id, m.x, m.z, ps.hookX, ps.hookZ, m.y + 2.6, 0.5);
+      h.hurt(gr.p, TITAN.throwDamage, m.x, m.z, t, 0, 0);
     }
     for (const [p, ps] of this.poison) {
       if (t < ps.next) continue;
@@ -116,7 +159,76 @@ export class CastleSpecials {
     }
   }
 
+  /** A boulder (Cự Nhân's volleys and wall chunks use bigger ones): lands after `flight`. */
+  throwRock(fromX: number, fromZ: number, top: number, tx: number, ty: number, tz: number, side: number, t: number, flight: number, opts: { radius?: number; damage?: number; gate?: number; kind?: string } = {}): void {
+    this.shots.push({ kind: 'ROCK', x: tx, y: ty, z: tz, side: this.sideOf(tx, tz, side), at: t + flight, radius: opts.radius, damage: opts.damage, gate: opts.gate });
+    this.host.ctx.flash?.(opts.kind ?? 'ROCK_THROW', '', fromX, fromZ, tx, tz, top, ty);
+  }
+
+  /** Is this player held by a titan right now? */
+  held(p: GamePlayer): boolean {
+    return this.grabs.some((g) => g.p === p);
+  }
+
   // --- kinds -----------------------------------------------------------------------------------
+
+  /** Titan Nhỏ: runs at players in packs, grabs one, lifts and throws them far. */
+  private titanSmall(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    if (this.grabs.some((g) => g.by === b)) {
+      m.state = 'ATTACK';
+      return;
+    }
+    let prey: GamePlayer | null = null;
+    let best = 30;
+    for (const p of players) {
+      const s = p.sim.state;
+      if (p.state.downed || this.held(p) || Math.abs(s.y - m.y) > 2) continue;
+      const d = Math.hypot(s.x - m.x, s.z - m.z);
+      if (d < best) {
+        best = d;
+        prey = p;
+      }
+    }
+    if (!prey) {
+      h.walker(b, players, dt, t);
+      return;
+    }
+    const ps = prey.sim.state;
+    m.state = 'WALK';
+    if (best > h.radius(b) + 0.4) h.moveToward(m, ps.x, ps.z, h.speed(b) * h.slowAt(b), dt);
+    else m.yaw = Math.atan2(ps.x - m.x, ps.z - m.z);
+    if (best < TITAN.grabReach + h.radius(b) && t >= (b.sp!.grab ?? 0)) {
+      b.sp!.grab = t + TITAN.grabEvery;
+      prey.state.stunUntil = Math.max(prey.state.stunUntil || 0, t + TITAN.liftSeconds + 0.3);
+      this.grabs.push({ p: prey, by: b, throwAt: t + TITAN.liftSeconds });
+      h.ctx.flash?.('GRAB', prey.id, m.x, m.z, ps.x, ps.z);
+    } else if (best < h.radius(b) + 0.8) h.contact(b, prey, t);
+  }
+
+  /** Titan Lớn: marches on the gate; stomps when players crowd its feet. */
+  private titanLarge(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    const r = TITAN.stompRadius * (b.elite === 'GIANT' ? 1.5 : 1);
+    const atFeet = players.filter((p) => !p.state.downed && Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < r && p.sim.state.y < m.y + 2);
+    if (atFeet.length > 0 && t >= (b.sp!.stomp ?? t + 0.6)) {
+      b.sp!.stomp = t + TITAN.stompEvery * (m.enraged ? 0.6 : 1);
+      m.state = 'ATTACK';
+      h.ctx.flash?.('QUAKE', '', m.x, m.z);
+      h.ctx.flash?.('SMASH', '', m.x, m.z);
+      for (const p of atFeet) h.hurt(p, TITAN.stompDamage, m.x, m.z, t, TITAN.stompKnock, 0.8);
+      return;
+    }
+    b.sp!.stomp ??= t + 1;
+    const goal = h.objective(b);
+    if (goal.atTarget) h.siege(b, MONSTERS.TITAN_L.gateDps * (b.elite ? 1.5 : 1), dt, t);
+    else {
+      m.state = 'WALK';
+      h.moveToward(m, goal.x, goal.z, h.speed(b) * h.slowAt(b), dt);
+    }
+  }
 
   /** Ong Độc: dart at the nearest player at their height, sting (poison). */
   private wasp(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
