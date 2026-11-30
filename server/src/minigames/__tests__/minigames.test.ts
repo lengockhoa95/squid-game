@@ -1217,6 +1217,43 @@ describe('Castle (Thủ Thành)', () => {
     expect(sk.m.state).toBe('DIE');
   });
 
+  it('Địa hình: three terrains on random sides; walkers wind through the maze; the winch raises the drawbridge', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { parseTerrain, shuffleTerrain, createRng, sidePoint, sideFrame, inMoat, winchPoint, MOAT, WINCH, mazeBoxes } = await import('@sp/shared');
+    const a = parseTerrain(shuffleTerrain(createRng(3)));
+    expect([...a].sort()).toEqual(['', 'DRAWBRIDGE', 'MAZE', 'PARKOUR']);
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const terrain = parseTerrain(match.castle!.terrain);
+    const maze = terrain.indexOf('MAZE');
+    const bridge = terrain.indexOf('DRAWBRIDGE');
+    const p = players[0]!;
+    p.sim.reset(0, 0, 0);
+    let t = run(game, players, 0, 0.1);
+    // A slime from the maze side's lair gets through without walking through the hedges.
+    const sl = (game as unknown as Spawner).spawn('SLIME', t, 50, maze, sidePoint(maze, 40, 0));
+    const hedges = mazeBoxes(maze);
+    let clipped = false;
+    for (let i = 0; i < 60 * 30; i++) {
+      t = run(game, players, t, 1 / 60);
+      if (hedges.some((h) => sl.m.x > h.minX + 0.05 && sl.m.x < h.maxX - 0.05 && sl.m.z > h.minZ + 0.05 && sl.m.z < h.maxZ - 0.05)) clipped = true;
+      if (sideFrame(maze, sl.m.x, sl.m.z).r < 32) break;
+    }
+    expect(clipped).toBe(false);
+    expect(sideFrame(maze, sl.m.x, sl.m.z).r).toBeLessThan(32);
+    // Winch: stand there and the bridge lane turns to water.
+    const lane = sidePoint(bridge, (MOAT.rIn + MOAT.rOut) / 2, 0);
+    const w = winchPoint(bridge);
+    expect(inMoat(lane.x, lane.z, [0, 0, 0, 0])).toBe(false);
+    p.sim.reset(w.x, w.z, 0);
+    t = run(game, players, t, WINCH.pull + 0.3);
+    expect(match.castle!.bridges[bridge]).toBe('1');
+    p.sim.reset(0, 0, 0);
+    t = run(game, players, t, WINCH.upSeconds + 0.5);
+    expect(match.castle!.bridges[bridge]).toBe('0');
+  });
+
   it('Đêm Cá Mập: the sharks leap at players on the moat banks', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MOAT, sidePoint } = await import('@sp/shared');

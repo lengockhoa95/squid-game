@@ -202,6 +202,9 @@ export const CastleState = schema(
     lastStand: t.boolean(),
     /** Night themes (Đêm Hồn Ma, Đêm Titan…): the sky colour this wave (0 = day). */
     night: t.uint32(),
+    /** Địa hình per side ("MAZE,,PARKOUR,DRAWBRIDGE") and raised drawbridges ("0010"). */
+    terrain: t.string(),
+    bridges: t.string(),
     /** Current wave (1-based; 0 = before the first) and total waves. */
     wave: t.uint8(),
     waves: t.uint8(),

@@ -155,11 +155,109 @@ export function pitTileAt(x: number, z: number): number {
   return side * PIT_TILES_PER_SIDE + row * PIT.cols + col;
 }
 
-export function inMoat(x: number, z: number): boolean {
+/** In the moat water (`bridgeUp[side]` truthy: that side's drawbridge is raised, its lane is water too). */
+export function inMoat(x: number, z: number, bridgeUp?: ArrayLike<number>): boolean {
   const ring = Math.max(Math.abs(x), Math.abs(z));
   if (ring < MOAT.rIn || ring > MOAT.rOut) return false;
-  const { l } = sideFrame(sideOf(x, z), x, z);
+  const side = sideOf(x, z);
+  if (bridgeUp?.[side]) return true;
+  const { l } = sideFrame(side, x, z);
   return Math.abs(l) > MOAT.bridge;
+}
+
+// --- terrain (one per side, shuffled per match) ---------------------------------------------------
+
+/** Địa hình: Mê Cung (hedge maze before the lair), Bãi Parkour (stone pillars to climb), Cầu Kéo (drawbridge). */
+export type TerrainId = 'MAZE' | 'PARKOUR' | 'DRAWBRIDGE';
+export const TERRAIN_IDS: readonly TerrainId[] = ['MAZE', 'PARKOUR', 'DRAWBRIDGE'];
+export const TERRAIN_NAMES: Readonly<Record<TerrainId, string>> = { MAZE: 'Mê Cung', PARKOUR: 'Bãi Parkour', DRAWBRIDGE: 'Cầu Kéo' };
+export function isTerrainId(v: unknown): v is TerrainId {
+  return typeof v === 'string' && (TERRAIN_IDS as readonly string[]).includes(v);
+}
+/** "MAZE,,PARKOUR,DRAWBRIDGE" → the terrain of each side ('' = plain). */
+export function parseTerrain(s: string): Array<TerrainId | ''> {
+  const parts = s.split(',');
+  return [0, 1, 2, 3].map((i) => (isTerrainId(parts[i]) ? parts[i] : ''));
+}
+/** Each terrain on a random side (the fourth side stays plain). */
+export function shuffleTerrain(rng: () => number): string {
+  const sides: Array<TerrainId | ''> = [...TERRAIN_IDS, ''];
+  for (let i = sides.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [sides[i], sides[j]] = [sides[j]!, sides[i]!];
+  }
+  return sides.join(',');
+}
+
+/** Mê Cung: hedge rows between the pits and the lair, a gap at alternating ends. */
+export const CASTLE_MAZE = { rows: [38.4, 36.2, 34] as readonly number[], half: 12, gap: 3.4, thick: 0.7, top: 2.3 } as const;
+/** Lateral centre of row k's gap (+ end for even rows, − for odd). */
+export function mazeGap(k: number): number {
+  return (k % 2 === 0 ? 1 : -1) * (CASTLE_MAZE.half - CASTLE_MAZE.gap / 2);
+}
+export function mazeBoxes(side: number): Box[] {
+  const out: Box[] = [];
+  CASTLE_MAZE.rows.forEach((row, k) => {
+    const r0 = row - CASTLE_MAZE.thick / 2;
+    const r1 = row + CASTLE_MAZE.thick / 2;
+    if (k % 2 === 0) out.push(sideBox(side, r0, r1, -CASTLE_MAZE.half, CASTLE_MAZE.half - CASTLE_MAZE.gap, CASTLE_MAZE.top));
+    else out.push(sideBox(side, r0, r1, -CASTLE_MAZE.half + CASTLE_MAZE.gap, CASTLE_MAZE.half, CASTLE_MAZE.top));
+  });
+  // Side hedges close the maze off (no walking round it).
+  const rIn = CASTLE_MAZE.rows[CASTLE_MAZE.rows.length - 1]! - CASTLE_MAZE.thick / 2;
+  const rOut = CASTLE_MAZE.rows[0]! + CASTLE_MAZE.thick / 2;
+  out.push(sideBox(side, rIn, rOut, -CASTLE_MAZE.half - CASTLE_MAZE.thick, -CASTLE_MAZE.half, CASTLE_MAZE.top));
+  out.push(sideBox(side, rIn, rOut, CASTLE_MAZE.half, CASTLE_MAZE.half + CASTLE_MAZE.thick, CASTLE_MAZE.top));
+  return out;
+}
+/**
+ * Where a walker in side `side`'s maze heads next (side frame), or null when it is not in the maze:
+ * along the row to its gap, then through it.
+ */
+export function mazeWaypoint(r: number, l: number): { r: number; l: number } | null {
+  if (Math.abs(l) > CASTLE_MAZE.half + 2) return null;
+  for (let k = 0; k < CASTLE_MAZE.rows.length; k++) {
+    const row = CASTLE_MAZE.rows[k]!;
+    if (r <= row - CASTLE_MAZE.thick / 2 - 0.4) continue; // through this row
+    const g = mazeGap(k);
+    // Line up with the gap in front of the row, then walk through it.
+    return Math.abs(l - g) > CASTLE_MAZE.gap / 2 - 0.4 ? { r: row + 1.1, l: g } : { r: row - 1.3, l: g };
+  }
+  return null;
+}
+
+/** Bãi Parkour: stone pillars climbing to two sniper platforms outside the moat (side frame: r0, r1, l0, l1, top). */
+export const CASTLE_PARKOUR: ReadonlyArray<readonly [number, number, number, number, number]> = [
+  [24, 25.2, 11.4, 12.8, 1.4], [22.6, 24, 13.2, 14.6, 2.6], [24, 25.4, 15, 16.4, 3.8], [22.8, 26, 17, 20, 5.2],
+  [24, 25.2, -12.8, -11.4, 1.4], [22.6, 24, -14.6, -13.2, 2.6], [24, 25.4, -16.4, -15, 3.8], [22.8, 26, -20, -17, 5.2],
+];
+export function parkourBoxes(side: number): Box[] {
+  return CASTLE_PARKOUR.map(([r0, r1, l0, l1, top]) => sideBox(side, r0, r1, l0, l1, top));
+}
+
+/** Cầu Kéo: stand at the winch (inner bank, beside the bridge) to raise / lower it; up, it drops after upSeconds. */
+export const WINCH = { r: 15.6, l: 4.2, reach: 1.6, pull: 1.4, upSeconds: 15 } as const;
+export function winchPoint(side: number): { x: number; z: number } {
+  return sidePoint(side, WINCH.r, WINCH.l);
+}
+
+/** Collision boxes of a match's terrain. */
+export function terrainBoxes(terrain: string): Box[] {
+  const out: Box[] = [];
+  parseTerrain(terrain).forEach((t, side) => {
+    if (t === 'MAZE') out.push(...mazeBoxes(side));
+    if (t === 'PARKOUR') out.push(...parkourBoxes(side));
+  });
+  return out;
+}
+
+/** Add the match's terrain to the collision world (once). */
+export function applyTerrain(cw: CastleWorld, terrain: string): void {
+  if (cw.terrain === terrain) return;
+  const kept = cw.world.boxes.filter((b) => !cw.terrainBoxes.includes(b));
+  cw.terrain = terrain;
+  cw.terrainBoxes = terrainBoxes(terrain);
+  cw.world = { ...cw.world, boxes: [...kept, ...cw.terrainBoxes] };
 }
 
 /** A few low walls to hide behind, two per side. */
@@ -175,6 +273,11 @@ export interface CastleWorld {
   world: SimWorld;
   /** Pit tile boxes (index = tile). */
   tiles: Box[];
+  /** This match's terrain ("CASTLE_MAZE,,CASTLE_PARKOUR,DRAWBRIDGE") and its boxes. */
+  terrain: string;
+  terrainBoxes: Box[];
+  /** Cầu Kéo: 1 = that side's drawbridge is raised. */
+  bridgeUp: number[];
 }
 
 export function createCastleWorld(): CastleWorld {
@@ -213,7 +316,7 @@ export function createCastleWorld(): CastleWorld {
   boxes.push({ minX: -KEEP.lowHalf, maxX: KEEP.lowHalf, minZ: -KEEP.lowHalf, maxZ: KEEP.lowHalf, top: CASTLE_TOWER_TOP });
   boxes.push({ minX: -KEEP.highHalf, maxX: KEEP.highHalf, minZ: -KEEP.highHalf, maxZ: KEEP.highHalf, top: KEEP_TOP });
   boxes.push(...castleStairs(), ...castleLowWalls());
-  return { world: { bounds: { minX: -H, maxX: H, minZ: -H, maxZ: H }, boxes, killY: -10, noFloor: true }, tiles };
+  return { world: { bounds: { minX: -H, maxX: H, minZ: -H, maxZ: H }, boxes, killY: -10, noFloor: true }, tiles, terrain: '', terrainBoxes: [], bridgeUp: [0, 0, 0, 0] };
 }
 
 /** Sync the collision world with the pit tile states (dropped tiles moved far away). */
@@ -249,7 +352,7 @@ function padUnder(s: CharacterState): number {
 export function castleStep(cw: CastleWorld): StepFn {
   const tmp = { dirX: 0, dirZ: 0, jump: false };
   return (s, intent, dt) => {
-    const wading = s.y < 0.1 && inMoat(s.x, s.z);
+    const wading = s.y < 0.1 && inMoat(s.x, s.z, cw.bridgeUp);
     tmp.dirX = intent.dirX * (wading ? MOAT.slow : 1);
     tmp.dirZ = intent.dirZ * (wading ? MOAT.slow : 1);
     tmp.jump = intent.jump;

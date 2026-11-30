@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import {
-  MAP, MOAT, MONSTERS, PIT, PLAYER_HP, castleStairs, sidePoint, RARITIES, WEAPONS, applyPitTiles, castleStep, createCastleWorld, isBoss, isWeaponId,
+  MAP, MOAT, MONSTERS, PIT, PLAYER_HP, castleStairs, sidePoint, RARITIES, WEAPONS, applyPitTiles, applyTerrain, castleStep, createCastleWorld, isBoss, isWeaponId,
   type MonsterKind, type QualityPreset,
 } from '@sp/shared';
 import type { MatchState } from '@sp/shared/schema';
 import { CastleHazardsView } from './hazardsView.ts';
+import { buildTerrain } from './terrainView.ts';
 import type { SceneContext } from '../../core/GameScene.ts';
 import type { ResourceTracker } from '../../core/ResourceTracker.ts';
 import type { MinigameView, ViewFrame } from '../framework/MinigameView.ts';
@@ -75,6 +76,9 @@ class CastleView implements MinigameView {
   readonly step = castleStep(this.cw);
   /** Walls, towers, keep, stairs: the aim ray stops on them (hook anchors). */
   readonly aimBoxes = this.cw.world.boxes.filter((b) => b.top > 0.5 && b.bottom === undefined);
+  /** Địa hình built for this match (from the synced state). */
+  private terrainSig = '';
+  private readonly res: ResourceTracker;
   private tilesSig = '';
   private readonly hazards: CastleHazardsView;
   private readonly bars = new Map<string, PlayerBar>();
@@ -118,6 +122,7 @@ class CastleView implements MinigameView {
   constructor(root: THREE.Object3D, scene: THREE.Scene, ctx: SceneContext, res: ResourceTracker) {
     this.root = root;
     this.scene = scene;
+    this.res = res;
     setSky(scene, 0x8ec5ff, 40, 120);
     this.lights = new StageLights(root, 22);
     const m = ctx.materials;
@@ -225,6 +230,14 @@ class CastleView implements MinigameView {
         applyPitTiles(this.cw, castle.tiles);
       }
       this.hazards.update(dt, castle);
+      // Địa hình: build it once the match's layout arrives; drawbridges follow the state.
+      if (castle.terrain !== this.terrainSig) {
+        this.terrainSig = castle.terrain;
+        applyTerrain(this.cw, castle.terrain);
+        this.aimBoxes.push(...this.cw.terrainBoxes.filter((b) => b.top > 0.5));
+        buildTerrain(this.root, castle.terrain, this.materials, this.res);
+      }
+      for (let i = 0; i < 4; i++) this.cw.bridgeUp[i] = castle.bridges[i] === '1' ? 1 : 0;
       // Night themes: the sky darkens, fog closes in, lights dim.
       // Each night has its own sky (cold blue for ghosts, blood red for titans…).
       if (castle.night) this.nightSky = castle.night;

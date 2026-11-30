@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  MOAT, PAD, PIT, PIT_CRACKING, PIT_GONE, PIT_TILE_COUNT, castleStairs, padPoint, pitTileBox, sideBox,
+  MOAT, PAD, PIT, PIT_CRACKING, PIT_GONE, PIT_TILE_COUNT, castleStairs, padPoint, pitTileBox, sideBox, sideDir, sidePoint,
 } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
@@ -48,11 +48,23 @@ export class CastleHazardsView {
         const b = sideBox(side, r - 0.25, r + 0.25, -r, r, 0.12);
         this.root.add(placeBox(new THREE.Mesh(unit, bank), b.minX, b.maxX, b.minZ, b.maxZ, 0, 0.12));
       }
+      // The bridge hangs off a hinge at its inner end (Cầu Kéo raises it).
+      const hinge = sidePoint(side, MOAT.rIn - 0.4, 0);
+      const pivot = new THREE.Group();
+      pivot.position.set(hinge.x, 0, hinge.z);
+      this.root.add(pivot);
+      this.bridges.push(pivot);
       const deck = sideBox(side, MOAT.rIn - 0.4, MOAT.rOut + 0.4, -MOAT.bridge, MOAT.bridge, 0.16);
-      this.root.add(placeBox(new THREE.Mesh(unit, wood), deck.minX, deck.maxX, deck.minZ, deck.maxZ, 0, 0.16));
+      const dk = placeBox(new THREE.Mesh(unit, wood), deck.minX, deck.maxX, deck.minZ, deck.maxZ, 0, 0.16);
+      dk.position.x -= hinge.x;
+      dk.position.z -= hinge.z;
+      pivot.add(dk);
       for (const l of [-MOAT.bridge, MOAT.bridge]) {
         const rb = sideBox(side, MOAT.rIn - 0.4, MOAT.rOut + 0.4, l - 0.12, l + 0.12, 0.7);
-        this.root.add(placeBox(new THREE.Mesh(unit, rail), rb.minX, rb.maxX, rb.minZ, rb.maxZ, 0, 0.7));
+        const rm = placeBox(new THREE.Mesh(unit, rail), rb.minX, rb.maxX, rb.minZ, rb.maxZ, 0, 0.7);
+        rm.position.x -= hinge.x;
+        rm.position.z -= hinge.z;
+        pivot.add(rm);
       }
       // Pit band: an abyss under removable tiles, rock walls around it.
       const band = sideBox(side, PIT.rIn, PIT.rIn + PIT.rows * PIT.tile, -(PIT.cols * PIT.tile) / 2, (PIT.cols * PIT.tile) / 2, 0);
@@ -93,8 +105,22 @@ export class CastleHazardsView {
     }
   }
 
+  /** Bridge pivots (one per side, hinged at the inner bank). */
+  private readonly bridges: THREE.Group[] = [];
+  private readonly bridgeAngle = [0, 0, 0, 0];
+
   update(dt: number, castle: CastleState): void {
     this.time += dt;
+    // Cầu Kéo: raised bridges swing up (about the lateral axis), lowered ones swing down.
+    this.bridges.forEach((pv, side) => {
+      const want = castle.bridges[side] === '1' ? 1.2 : 0;
+      const a = this.bridgeAngle[side]!;
+      if (Math.abs(want - a) < 0.001) return;
+      const next = a + Math.sign(want - a) * Math.min(Math.abs(want - a), dt * 1.6);
+      this.bridgeAngle[side] = next;
+      const d = sideDir(side);
+      pv.quaternion.setFromAxisAngle(new THREE.Vector3(-d.z, 0, d.x), next);
+    });
     this.water.color.setHSL(0.57, 0.62, 0.48 + Math.sin(this.time * 1.5) * 0.03);
     for (const p of this.pads) p.scale.y = 1 + Math.sin(this.time * 6) * 0.25;
     castle.tiles.forEach((st, i) => {

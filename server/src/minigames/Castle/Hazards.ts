@@ -99,9 +99,9 @@ export class CastleHazards {
   }
 
   /** Sharks patrol the moat; one in reach of someone wading lunges and bites. */
-  updateSharks(dt: number, t: number, prey: readonly MoatPrey[], frenzy = false, leap?: (fx: number, fz: number, x: number, z: number) => void): void {
+  updateSharks(dt: number, t: number, prey: readonly MoatPrey[], frenzy = false, bridgeUp?: ArrayLike<number>, leap?: (fx: number, fz: number, x: number, z: number) => void): void {
     // Đêm Cá Mập: they reach the banks too, lunge from further and bite more often.
-    const wet = (p: MoatPrey) => frenzy || inMoat(p.x, p.z);
+    const wet = (p: MoatPrey) => frenzy || inMoat(p.x, p.z, bridgeUp);
     const mid = (MOAT.rIn + MOAT.rOut) / 2;
     const span = MOAT.rOut - 1;
     for (const sh of this.sharks) {
@@ -141,7 +141,7 @@ export class CastleHazards {
       const victim = prey.find((p) => wet(p) && Math.hypot(p.x - f.x, p.z - f.z) < MOAT.biteRadius * (frenzy ? 1.5 : 1));
       if (!victim) continue;
       sh.biteReady = t + MOAT.biteCooldown * (frenzy ? 0.5 : 1);
-      if (frenzy && !inMoat(victim.x, victim.z)) leap?.(f.x, f.z, victim.x, victim.z);
+      if (frenzy && !inMoat(victim.x, victim.z, bridgeUp)) leap?.(f.x, f.z, victim.x, victim.z);
       sh.lungeUntil = 0;
       victim.bite(f.x, f.z);
     }

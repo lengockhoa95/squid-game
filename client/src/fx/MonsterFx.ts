@@ -6,7 +6,7 @@ import { shake } from '../core/CameraManager.ts';
 
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
-  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP',
+  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE',
 ]);
 
 /**
@@ -98,6 +98,12 @@ export class MonsterFx {
           chunk.rotation.x += 0.08;
           chunk.rotation.y += 0.05;
         });
+        break;
+      }
+      case 'BRIDGE': {
+        // Cầu Kéo: chains rattle, dust off the deck.
+        for (let k = 0; k < 8; k++) fx.sprite({ tex: 'smoke_01', color: 0x9a8a78, pos: { x: e.x + (Math.random() - 0.5) * 3, y: 0.4, z: e.z + (Math.random() - 0.5) * 3 }, vel: { x: 0, y: 1.5, z: 0 }, life: 0.8, size: 0.8, size1: 1.8, additive: false, opacity: 0.6 });
+        fx.sparks({ x: e.x2, y: 1, z: e.z2 }, 0xffd23f, 5, 2);
         break;
       }
       case 'SHARK_LEAP': {

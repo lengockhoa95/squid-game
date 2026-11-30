@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -169,6 +169,10 @@ export class Castle implements ServerMinigame {
   private themeOrder: number[] = [];
   private undeadWave = false;
   private sharkWave = false;
+  /** Địa hình: solid terrain boxes (monsters collide), winch pull time, when a raised bridge drops. */
+  private terrainSolid: Box[] = [];
+  private readonly winchHeld: number[] = [0, 0, 0, 0];
+  private readonly bridgeDown: number[] = [0, 0, 0, 0];
   /** Phản đòn: next time thorns may hurt each player. */
   private readonly thornsAt = new Map<string, number>();
   private mountSkills!: CastleMounts;
@@ -220,7 +224,7 @@ export class Castle implements ServerMinigame {
   private clones: Array<{ x: number; z: number }> = [];
   private readonly seenPillars = new Set<number>();
   /** Ledges the hook can grab (everything standing above the ground). */
-  private readonly ledges: Box[];
+  private ledges: Box[];
 
   constructor() {
     this.ledges = this.cw.world.boxes.filter((b) => b.top > 0.5 && b.bottom === undefined);
@@ -235,6 +239,15 @@ export class Castle implements ServerMinigame {
     this.state.keepMax = CASTLE.keepHp;
     this.waves = castleWaveCount(ctx.match.castleWaves);
     this.themeOrder = shuffleThemes(ctx.rng);
+    // Địa hình: Mê Cung, Bãi Parkour and Cầu Kéo on three random sides.
+    const terrain = shuffleTerrain(ctx.rng);
+    applyTerrain(this.cw, terrain);
+    this.state.terrain = terrain;
+    this.state.bridges = '0000';
+    this.ledges = this.cw.world.boxes.filter((b) => b.top > 0.5 && b.bottom === undefined);
+    this.terrainSolid = this.cw.terrainBoxes.filter((b) => b.top > 0.5);
+    const names = parseTerrain(terrain).map((tr, i) => (tr ? `${SIDE_NAMES[SIDES[i]!]}: ${TERRAIN_NAMES[tr]}` : '')).filter((x) => x !== '');
+    this.banner(`🗺 ${names.join(' · ')}`, 0, 6);
     this.timeLimit = castleTimeLimit(this.waves);
     this.state.waves = this.waves;
     this.state.wave = 0;
@@ -1326,12 +1339,13 @@ export class Castle implements ServerMinigame {
     const standing = active.filter((p) => !p.state.downed);
     this.health(dt, t, active);
     this.hazards.updatePit(t, this.mode === 'WAVE');
-    this.hazards.updateSharks(dt, t, this.moatPrey(active, t), this.sharkWave, (fx, fz, x, z) => this.ctx.flash?.('SHARK_LEAP', '', fx, fz, x, z));
+    this.hazards.updateSharks(dt, t, this.moatPrey(active, t), this.sharkWave, this.cw.bridgeUp, (fx, fz, x, z) => this.ctx.flash?.('SHARK_LEAP', '', fx, fz, x, z));
     this.updateTornadoes(dt, t);
     this.classes.update(dt, t);
     this.updateClings(t);
     this.updateTurrets(t);
     this.updateEchoes(t);
+    this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);
     this.updateFireballs(t, standing);
     this.elements.update(dt, t, standing);
@@ -1372,6 +1386,7 @@ export class Castle implements ServerMinigame {
       }
     }
     this.pillarBlock();
+    this.terrainBlock();
     this.separate();
     for (let i = this.brains.length - 1; i >= 0; i--) {
       const b = this.brains[i]!;
@@ -1775,8 +1790,13 @@ export class Castle implements ServerMinigame {
       return { ...p, atTarget: b.inside && r <= KEEP.lowHalf + rad + 0.25 };
     }
     const target = gateDown ? sidePoint(b.side, MAP.wallOut - 0.5, 0) : sidePoint(b.side, MAP.wallOut + rad, b.lane);
-    // Smart: cross the moat on the bridge instead of wading with the sharks.
-    if (r > MOAT.rOut - 0.2 && r < MOAT.rOut + 6 && Math.abs(l) > MOAT.bridge - 0.6) {
+    // Mê Cung: wind through the hedge rows.
+    if (parseTerrain(this.state.terrain)[b.side] === 'MAZE' && !MONSTERS[b.m.kind as MonsterKind].fly) {
+      const wp = mazeWaypoint(r, l);
+      if (wp) return { ...sidePoint(b.side, wp.r, wp.l), atTarget: false };
+    }
+    // Smart: cross the moat on the bridge instead of wading with the sharks (unless it is raised).
+    if (!this.cw.bridgeUp[b.side] && r > MOAT.rOut - 0.2 && r < MOAT.rOut + 6 && Math.abs(l) > MOAT.bridge - 0.6) {
       return { ...sidePoint(b.side, MOAT.rOut + 0.5, Math.max(-(MOAT.bridge - 0.8), Math.min(MOAT.bridge - 0.8, l))), atTarget: false };
     }
     // Smart: step around cracking / missing floor tiles ahead.
@@ -1861,7 +1881,7 @@ export class Castle implements ServerMinigame {
     if (MONSTERS[m.kind as MonsterKind].fly) return 1;
     let k = 1;
     if (this.puddles.some((pd) => Math.hypot(pd.x - m.x, pd.z - m.z) < ELEMENT_FX.puddleRadius)) k *= PVE.puddleSlow;
-    if (inMoat(m.x, m.z)) k *= MOAT.slow;
+    if (inMoat(m.x, m.z, this.cw.bridgeUp)) k *= MOAT.slow;
     return k * this.elements.poolSlow(m.x, m.z);
   }
 
@@ -2901,7 +2921,7 @@ export class Castle implements ServerMinigame {
 
   /** In the moat — or, on Đêm Cá Mập, close to its banks. */
   private sharkReach(x: number, z: number): boolean {
-    if (inMoat(x, z)) return true;
+    if (inMoat(x, z, this.cw.bridgeUp)) return true;
     if (!this.sharkWave) return false;
     const r = Math.max(Math.abs(x), Math.abs(z));
     return r > MOAT.rIn - 2.5 && r < MOAT.rOut + 2.5;
@@ -2949,6 +2969,56 @@ export class Castle implements ServerMinigame {
         }
       }
     });
+  }
+
+  /** Hedges and pillars stop walking monsters too (pushed out to the nearest face). */
+  private terrainBlock(): void {
+    if (this.terrainSolid.length === 0) return;
+    for (const b of this.alive()) {
+      if (MONSTERS[b.m.kind as MonsterKind].fly || b.m.state === 'BURROW' || b.m.kind === 'GHOST') continue;
+      const m = b.m;
+      const rad = this.radius(b) * 0.8;
+      for (const box of this.terrainSolid) {
+        if (m.x < box.minX - rad || m.x > box.maxX + rad || m.z < box.minZ - rad || m.z > box.maxZ + rad || m.y > box.top - 0.3) continue;
+        const pushL = m.x - (box.minX - rad);
+        const pushR = box.maxX + rad - m.x;
+        const pushB = m.z - (box.minZ - rad);
+        const pushF = box.maxZ + rad - m.z;
+        const k = Math.min(pushL, pushR, pushB, pushF);
+        if (k === pushL) m.x = box.minX - rad;
+        else if (k === pushR) m.x = box.maxX + rad;
+        else if (k === pushB) m.z = box.minZ - rad;
+        else m.z = box.maxZ + rad;
+      }
+    }
+  }
+
+  /** Cầu Kéo: someone standing at a winch for WINCH.pull seconds raises (or lowers) that bridge. */
+  private updateWinches(dt: number, t: number, players: readonly GamePlayer[]): void {
+    const terrain = parseTerrain(this.state.terrain);
+    let changed = false;
+    for (let side = 0; side < 4; side++) {
+      if (terrain[side] !== 'DRAWBRIDGE') continue;
+      const w = winchPoint(side);
+      const pulling = players.some((p) => !p.state.downed && p.sim.state.y < 0.6 && Math.hypot(p.sim.state.x - w.x, p.sim.state.z - w.z) < WINCH.reach);
+      const held = pulling ? (this.winchHeld[side] ?? 0) + dt : 0;
+      this.winchHeld[side] = held;
+      const up = this.cw.bridgeUp[side] === 1;
+      if (held >= WINCH.pull) {
+        this.winchHeld[side] = -2; // let go before pulling again
+        this.cw.bridgeUp[side] = up ? 0 : 1;
+        this.bridgeDown[side] = t + WINCH.upSeconds;
+        changed = true;
+        const g = sidePoint(side, (MOAT.rIn + MOAT.rOut) / 2, 0);
+        this.ctx.flash?.('BRIDGE', '', g.x, g.z, w.x, w.z, up ? 0 : 1);
+      } else if (up && t >= (this.bridgeDown[side] ?? 0)) {
+        this.cw.bridgeUp[side] = 0;
+        changed = true;
+        const g = sidePoint(side, (MOAT.rIn + MOAT.rOut) / 2, 0);
+        this.ctx.flash?.('BRIDGE', '', g.x, g.z, w.x, w.z, 0);
+      }
+    }
+    if (changed) this.state.bridges = this.cw.bridgeUp.join('');
   }
 
   private pillarBlock(): void {
