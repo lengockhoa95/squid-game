@@ -1335,6 +1335,40 @@ describe('Castle (Thủ Thành)', () => {
     expect(a.m.hp).toBeLessThan(h2);
   });
 
+  it('Bát Môn Độn Giáp: punches open the gates (faster, giant fists from the 4th); the 8th is one huge punch; they close when you stop', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { GATES_FX } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { gates: Map<string, { level: number }> };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'BATMON';
+    p.state.bag = 'BATMON:0';
+    let fists = 0;
+    (ctx as { flash?: (kind: string, o: string, x: number, z: number, x2?: number, z2?: number, y1?: number) => null }).flash = (kind, _o, _x, _z, _x2, _z2, y1) => {
+      if (kind === 'QUYEN' && (y1 ?? 0) >= GATES_FX.fistAt) fists++;
+      return null;
+    };
+    let t = run(game, players, 0, 0.1);
+    const m = g.spawn('YETI', t, 200, 2, { x: 30, z: 23.8 });
+    (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+    let maxGate = 0;
+    for (let i = 0; i < 40; i++) {
+      game.handleAttack(p.id, t, 0, 0);
+      maxGate = Math.max(maxGate, g.gates.get(p.id)?.level ?? 0);
+      t = run(game, players, t, 0.32);
+    }
+    expect(maxGate).toBe(GATES_FX.max);
+    expect(fists).toBeGreaterThan(0);
+    expect(g.gates.get(p.id)!.level).toBeLessThan(GATES_FX.max); // the 8th gate's punch closed them
+    // Stop punching: they close one by one.
+    const before = g.gates.get(p.id)!.level;
+    t = run(game, players, t, GATES_FX.decayAfter + 3);
+    expect(g.gates.get(p.id)!.level).toBeLessThanOrEqual(Math.max(0, before - 2));
+  });
+
   it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { sidePoint, MAP } = await import('@sp/shared');

@@ -147,6 +147,7 @@ export class ElementEffectsView {
       this.drawn.delete(id);
     }
     if (this.seen.size > 500) this.seen.clear();
+    this.mysticFx.tick(dt);
     this.fx.update(dt);
 
     // Status marks follow the rendered characters.
@@ -787,6 +788,8 @@ export class ElementEffectsView {
     else if (kind === 'SHARK_LEAP') audio.play('whoosh', 0.3);
     else if (kind === 'BRIDGE') audio.play('rumble', 0.3);
     else if (kind === 'SEAL' || kind === 'SWORD_RAIN') audio.play('rumble', 0.3);
+    else if (kind === 'QUYEN') audio.play('hitCrit', 0.15);
+    else if (kind === 'GATE') audio.play('cast', 0.1);
     else if (kind === 'FLYSWORD' || kind === 'SHURI') audio.play('whoosh', 0.12);
     else if (kind === 'SHURI2') audio.play('whoosh', 0.04);
     else if (kind === 'EORB') audio.play('cast', 0.08);

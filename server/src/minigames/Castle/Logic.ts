@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, FLYSWORD_FX, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -168,6 +168,8 @@ export class Castle implements ServerMinigame {
   /** Phi Kiếm: next sword of the fan / swords thrown; Phiên Thiên Ấn seals falling. */
   private readonly swordIndex = new Map<string, number>();
   private readonly swordCount = new Map<string, number>();
+  /** Bát Môn: gates open per player, punches toward the next, last punch time. */
+  private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
@@ -556,6 +558,10 @@ export class Castle implements ServerMinigame {
     }
     if (special === 'ELEMORB') {
       this.elementOrbs(p, w, roll, yaw, pitch, t);
+      return;
+    }
+    if (special === 'GATES') {
+      this.eightGates(p, w, roll, yaw, t);
       return;
     }
     if (special === 'FLYSWORD' || special === 'SEAL' || special === 'SHURIKEN') {
@@ -1447,6 +1453,91 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Bát Môn Độn Giáp: punches open gates; gate 4+ throws giant fists; gate 8 is one huge punch. */
+  private eightGates(p: GamePlayer, w: { damage: number; range: number; arc: number; cooldown: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, t: number): void {
+    const s = p.sim.state;
+    const g = this.gates.get(p.id) ?? { level: 0, hits: 0, last: 0 };
+    const gate = g.level;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const mul = 1 + GATES_FX.damage * gate;
+    // Faster punches with each gate open.
+    this.attackReady.set(p.id, t + w.cooldown * (1 - GATES_FX.speed * gate));
+    if (gate >= GATES_FX.max) {
+      // Tử môn: one huge fist, then every gate closes.
+      const cx = s.x + fx * 2.5;
+      const cz = s.z + fz * 2.5;
+      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, cx + fx * 3, cz + fz * 3, 8, GATES_FX.finalRadius);
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - cx, b.m.z - cz) > GATES_FX.finalRadius + this.radius(b)) continue;
+        const r = roll();
+        this.damage(b, r.dmg * GATES_FX.finalMul * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: true });
+        if (!isBoss(b.m.kind)) {
+          const dx = b.m.x - s.x;
+          const dz = b.m.z - s.z;
+          const d = Math.hypot(dx, dz) || 1;
+          b.m.x += (dx / d) * 5;
+          b.m.z += (dz / d) * 5;
+          b.stunUntil = Math.max(b.stunUntil, t + 1);
+        }
+      }
+      this.gates.set(p.id, { level: 0, hits: 0, last: t });
+      this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, 0, 0);
+      return;
+    }
+    this.ctx.flash?.('SLASH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
+    let landed = false;
+    for (const b of this.alive()) {
+      const dx = b.m.x - s.x;
+      const dz = b.m.z - s.z;
+      const d = Math.hypot(dx, dz);
+      if (d > w.range + this.radius(b)) continue;
+      const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d || 1))));
+      if (d > this.radius(b) && ang > w.arc) continue;
+      if (Math.abs(this.centerY(b) - (s.y + 0.9)) > 1.6 + this.radius(b) * 0.5 || !this.los(s.x, s.y + 0.9, s.z, b.m.x, Math.min(this.centerY(b), s.y + 1.5), b.m.z)) continue;
+      const r = roll();
+      this.damage(b, r.dmg * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: !landed });
+      landed = true;
+    }
+    // Giant fist projection (gate 4 and up): a line of force straight ahead.
+    if (gate >= GATES_FX.fistAt) {
+      const len = GATES_FX.fistLen + gate * 0.3;
+      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, s.x + fx * len, s.z + fz * len, gate, GATES_FX.fistWidth);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const along = dx * fx + dz * fz;
+        if (along < 0 || along > len + this.radius(b) || Math.abs(dx * fz - dz * fx) > GATES_FX.fistWidth + this.radius(b)) continue;
+        const r = roll();
+        this.damage(b, r.dmg * mul * GATES_FX.fistMul, p, t, { crit: r.crit, magic: true });
+      }
+      landed = true;
+    }
+    // Only punches that land open gates.
+    if (!landed) return;
+    const per = p.state.weaponTier >= ULT_TIER ? GATES_FX.hitsPerGateLegend : GATES_FX.hitsPerGate;
+    g.hits++;
+    g.last = t;
+    if (g.hits >= per) {
+      g.hits = 0;
+      g.level = Math.min(GATES_FX.max, g.level + 1);
+      this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, g.level, 0);
+    }
+    this.gates.set(p.id, g);
+  }
+
+  /** Bát Môn: gates close one by one when the punching stops. */
+  private updateGates(t: number): void {
+    for (const [id, g] of this.gates) {
+      if (g.level <= 0 || t - g.last < GATES_FX.decayAfter) continue;
+      g.level--;
+      g.hits = 0;
+      g.last = t - GATES_FX.decayAfter + 1; // the next one a second later
+      const p = this.player(id);
+      if (p) this.ctx.flash?.('GATE', p.id, p.sim.state.x, p.sim.state.z, p.sim.state.x, p.sim.state.z, g.level, 0);
+    }
+  }
+
   /** Phiên Thiên Ấn landing. */
   private updateSeals(t: number): void {
     for (let i = this.seals.length - 1; i >= 0; i--) {
@@ -1595,6 +1686,7 @@ export class Castle implements ServerMinigame {
     this.updateTurrets(t);
     this.updateEchoes(t);
     this.updateSeals(t);
+    this.updateGates(t);
     this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);
     this.updateFireballs(t, standing);

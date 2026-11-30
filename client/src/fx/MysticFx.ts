@@ -5,7 +5,9 @@ import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE']);
+/** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
+const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
 /**
  * Tiên hiệp / ninja weapons: a flying sword out and back, a ring of swords raining down (Kiếm
@@ -20,6 +22,9 @@ export class MysticFx {
   private readonly jadeMat = new THREE.MeshLambertMaterial({ color: 0x3fbf7f, emissive: 0x0a5a30 });
   private readonly starGeo: THREE.BufferGeometry;
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f0, side: THREE.DoubleSide });
+  /** Bát Môn: gates open per player (from the GATE flashes) for their aura. */
+  private readonly gates = new Map<string, number>();
+  private auraT = 0;
   /** Where the owner is drawn (swords fly from the back and come back to it). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
 
@@ -77,6 +82,54 @@ export class MysticFx {
           }
           if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.5, size1: 0.1 });
         });
+        break;
+      }
+      case 'GATE': {
+        const level = Math.round(e.y1);
+        const before = this.gates.get(e.owner) ?? 0;
+        if (level > 0) this.gates.set(e.owner, level);
+        else this.gates.delete(e.owner);
+        if (level > before) {
+          // A gate bursts open: a ring of steam and light.
+          const p = this.actorPos(e.owner);
+          const c = { x: p?.x ?? e.x, y: (p?.y ?? 0) + 1, z: p?.z ?? e.z };
+          fx.sprite({ tex: 'light_01', color: GATE_COLOR[level]!, pos: c, life: 0.35, size: 1, size1: 2.5 + level * 0.3 });
+          fx.decal('circle_01', GATE_COLOR[level]!, { x: c.x, y: c.y - 0.9, z: c.z }, 0, 0, 0.5, 2 + level * 0.4, 0.4, true, 0.8);
+          if (e.owner === localId) shake(0.05 + level * 0.02);
+        }
+        break;
+      }
+      case 'QUYEN': {
+        // Quyền ảnh: a glowing giant fist flies down the line (gate 8: a huge one).
+        const gate = Math.round(e.y1);
+        const huge = gate >= 8;
+        const fist = createWeaponModel('proc:fist');
+        if (!fist) return;
+        const mat = new THREE.MeshBasicMaterial({ color: GATE_COLOR[Math.min(8, gate)]!, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
+        fist.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.material = mat;
+        });
+        const holder = new THREE.Group();
+        fist.rotation.x = Math.PI / 2; // knuckles forward
+        holder.add(fist);
+        const owner = this.actorPos(e.owner);
+        const y = (owner?.y ?? 0) + (huge ? 1.6 : 1);
+        const from = new THREE.Vector3(e.x, y, e.z);
+        const to = new THREE.Vector3(e.x2, y, e.z2);
+        const size = huge ? 26 : 9 + gate * 1.2;
+        const life = huge ? 0.45 : 0.28;
+        fx.custom(holder, life, (f) => {
+          holder.position.lerpVectors(from, to, Math.min(1, f * 1.3));
+          holder.lookAt(to);
+          holder.scale.setScalar(size * (0.6 + 0.4 * Math.min(1, f * 3)));
+          mat.opacity = 0.75 * (1 - Math.max(0, f - 0.6) / 0.4);
+        }, () => mat.dispose());
+        if (huge) {
+          fx.decal('circle_01', 0xff2a3a, { x: e.x2, y: 0.08, z: e.z2 }, 0, 0, 1, (e.y2 || 4.5) * 2.4, 0.5, true, 0.9);
+          this.w.groundHit({ x: e.x2, y: 0.05, z: e.z2 }, 3);
+          shake(e.owner === localId ? 0.6 : 0.2);
+        } else if (e.owner === localId) shake(0.08);
         break;
       }
       case 'SWORD_RAIN': {
@@ -162,6 +215,26 @@ export class MysticFx {
         }
         break;
       }
+    }
+  }
+
+  /** Per frame: steam and light rising around players with open gates. */
+  tick(dt: number): void {
+    this.auraT += dt;
+    for (const [id, level] of this.gates) {
+      const p = this.actorPos(id);
+      if (!p || Math.random() > dt * (4 + level * 3)) continue;
+      const a = Math.random() * Math.PI * 2;
+      this.fx.sprite({
+        tex: level >= 6 ? 'flame_01' : 'smoke_01',
+        color: GATE_COLOR[level]!,
+        pos: { x: p.x + Math.cos(a) * 0.4, y: p.y + 0.2 + Math.random() * 0.8, z: p.z + Math.sin(a) * 0.4 },
+        vel: { x: 0, y: 1.5 + level * 0.2, z: 0 },
+        life: 0.6,
+        size: 0.4 + level * 0.06,
+        size1: 0.9 + level * 0.1,
+        opacity: 0.7,
+      });
     }
   }
 
