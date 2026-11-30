@@ -773,6 +773,59 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.gold).toBe(gold + Math.floor(weaponPrice('LASER', 1) / 2));
   });
 
+  it('full bag: a new weapon waits until the player picks one to drop (or says no)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { weaponPrice } = await import('@sp/shared');
+    const { WeaponPickup } = await import('@sp/shared/schema');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.bag = 'GUN:0,SWORD:0,AXE:0,BOW:0';
+    p.state.weapon = 'GUN';
+    p.state.gold = 500;
+    p.state.shop = 'LASER:2,-,-,-';
+    // Shop: nothing is paid or taken until the drop is confirmed.
+    game.handleBuy(p.id, 'W0');
+    expect(p.state.pendingWeapon).toBe('LASER:2:S0');
+    expect(p.state.gold).toBe(500);
+    expect(p.state.bag).toBe('GUN:0,SWORD:0,AXE:0,BOW:0');
+    game.handleBuy(p.id, 'DX');
+    expect(p.state.pendingWeapon).toBe('');
+    expect(p.state.bag).toBe('GUN:0,SWORD:0,AXE:0,BOW:0');
+    game.handleBuy(p.id, 'W0');
+    game.handleBuy(p.id, 'D2');
+    expect(p.state.bag).toBe('GUN:0,SWORD:0,LASER:2,BOW:0');
+    expect(p.state.weapon).toBe('LASER');
+    // The dropped weapon is sold (half price).
+    expect(p.state.gold).toBe(500 - weaponPrice('LASER', 2) + Math.floor(weaponPrice('AXE', 0) / 2));
+    expect(p.state.shop.startsWith('-')).toBe(true);
+    // Pickup: stays on the ground while asking; "no" leaves it there and doesn't ask again.
+    const pk = new WeaponPickup();
+    pk.id = 950;
+    pk.weapon = 'SPEAR';
+    pk.tier = 1;
+    pk.x = 0;
+    pk.z = 8;
+    match.castle!.pickups.push(pk);
+    p.sim.reset(0, 8, 0);
+    let t = run(game, players, 0, 0.1);
+    expect(p.state.pendingWeapon).toBe('SPEAR:1:P950');
+    expect(match.castle!.pickups.some((x) => x.id === 950)).toBe(true);
+    game.handleBuy(p.id, 'DX');
+    t = run(game, players, t, 2);
+    expect(p.state.pendingWeapon).toBe('');
+    expect(match.castle!.pickups.some((x) => x.id === 950)).toBe(true);
+    expect(p.state.bag).not.toContain('SPEAR');
+    // A new pickup, confirmed: replaces the chosen slot and leaves the ground.
+    pk.id = 951;
+    t = run(game, players, t, 2);
+    expect(p.state.pendingWeapon).toBe('SPEAR:1:P951');
+    game.handleBuy(p.id, 'D0');
+    expect(p.state.bag).toBe('SPEAR:1,SWORD:0,LASER:2,BOW:0');
+    expect(match.castle!.pickups.some((x) => x.id === 951)).toBe(false);
+  });
+
   it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MOUNTS, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');

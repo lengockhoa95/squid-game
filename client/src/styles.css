@@ -986,3 +986,19 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-perk-chips { bottom: 24px; }
 .laststand-vignette.is-night { background: radial-gradient(circle at 50% 55%, rgba(10, 4, 24, 0.15) 20%, rgba(10, 4, 24, 0.75) 80%); transition: background 0.6s; }
 .castle-elem-level { position: absolute; left: 12px; bottom: 54px; padding: 3px 10px; border-radius: 999px; background: rgba(199, 125, 255, 0.85); color: #14121c; font-weight: 900; font-size: 12px; pointer-events: none; }
+/* Túi đầy: choose the weapon to drop for the new one. */
+.castle-bag-full { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; width: min(520px, calc(100% - 32px)); background: rgba(16, 14, 28, 0.94); border: 2px solid #ff7a59; border-radius: 14px; padding: 14px; pointer-events: auto; text-align: center; color: #fff; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.castle-bag-full h3 { margin: 0 0 10px; color: #ff9a7a; font-size: 17px; }
+.bag-full-new { display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 20px; margin-bottom: 12px; border: 2px solid var(--rarity); border-radius: 10px; background: rgba(255, 255, 255, 0.06); box-shadow: 0 0 16px var(--rarity); }
+.bag-full-new strong { color: var(--rarity); font-size: 16px; }
+.bag-full-new span { color: #ffd23f; font-weight: 800; }
+.bag-full-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bag-full-slot { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 6px 8px 18px; border: 2px solid var(--rarity); border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: #fff; font: inherit; cursor: pointer; text-align: left; }
+.bag-full-slot strong { color: var(--rarity); font-size: 13px; }
+.bag-full-slot em { position: absolute; right: 6px; top: 4px; font-style: normal; color: #ff7a59; opacity: 0; }
+.bag-full-slot:hover { background: rgba(255, 90, 60, 0.18); border-color: #ff7a59; }
+.bag-full-slot:hover em { opacity: 1; }
+.bag-full-keep { margin-top: 12px; padding: 7px 18px; border-radius: 10px; border: 2px solid #8a8aa0; background: transparent; color: #ddd; font: inherit; font-weight: 700; cursor: pointer; }
+.castle-bag-full p { margin: 8px 0 0; font-size: 12px; opacity: 0.7; }
+@media (max-width: 600px) { .bag-full-slots { grid-template-columns: repeat(2, 1fr); } }
+.bag-full-sell { color: #ffd23f; font-size: 11px; font-weight: 800; }

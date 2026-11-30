@@ -3,7 +3,7 @@
  * The AudioContext is created lazily on first use; browsers only allow it after a user gesture,
  * which every sound here follows (clicks in menus / in game).
  */
-type Cue = 'tick' | 'go' | 'red' | 'green' | 'out' | 'pass' | 'win' | 'break' | 'pull' | 'click' | 'cast' | 'zap' | 'whoosh' | 'rumble';
+type Cue = 'tick' | 'go' | 'red' | 'green' | 'out' | 'pass' | 'win' | 'break' | 'pull' | 'click' | 'cast' | 'zap' | 'whoosh' | 'rumble' | 'hit' | 'hitCrit';
 
 const CUES: Record<Cue, ReadonlyArray<[freq: number, start: number, dur: number, type: OscillatorType]>> = {
   tick: [[660, 0, 0.09, 'square']],
@@ -20,6 +20,9 @@ const CUES: Record<Cue, ReadonlyArray<[freq: number, start: number, dur: number,
   zap: [[2200, 0, 0.04, 'sawtooth'], [600, 0.03, 0.1, 'square'], [1800, 0.1, 0.06, 'sawtooth']],
   whoosh: [[300, 0, 0.25, 'triangle'], [520, 0.05, 0.2, 'sine']],
   rumble: [[90, 0, 0.3, 'sawtooth'], [70, 0.1, 0.3, 'square']],
+  // Meaty "bụp": a low thump under a short bright click.
+  hit: [[150, 0, 0.09, 'square'], [90, 0.01, 0.12, 'sine'], [1400, 0, 0.025, 'sawtooth']],
+  hitCrit: [[170, 0, 0.12, 'square'], [80, 0.01, 0.18, 'sine'], [2000, 0, 0.03, 'sawtooth'], [1200, 0.04, 0.06, 'triangle']],
 };
 
 class AudioManager {

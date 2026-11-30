@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -116,6 +116,9 @@ interface Arrow {
   until: number;
 }
 
+/** How far (m) a player may walk from a weapon on the ground while deciding what to drop. */
+const PENDING_REACH = 4;
+
 /**
  * Thủ Thành ("bao vây 4 phía"): the castle stands in the middle with a gate on every side and a
  * keep at the heart; monsters pour in from four lairs, mostly from one or two sides per wave.
@@ -155,6 +158,8 @@ export class Castle implements ServerMinigame {
   private readonly attackReady = new Map<string, number>();
   private readonly hookReady = new Map<string, number>();
   private readonly swapReady = new Map<string, number>();
+  /** "playerId:pickupId" a player said no to (or walked away from) — not asked again. */
+  private readonly declined = new Set<string>();
   private readonly points = new Map<string, number>();
   private readonly kills = new Map<string, number>();
   private readonly pickupExpire = new Map<number, number>();
@@ -449,8 +454,9 @@ export class Castle implements ServerMinigame {
     if (same >= 0) bag[same] = { weapon, tier: Math.max(tier, bag[same]!.tier) };
     else if (bag.length < BAG_SIZE) bag.push({ weapon, tier });
     else {
-      const held = bag.findIndex((b) => b.weapon === p.state.weapon);
-      bag[held >= 0 ? held : 0] = { weapon, tier };
+      const held = Math.max(0, bag.findIndex((b) => b.weapon === p.state.weapon));
+      p.state.gold = Math.min(65535, p.state.gold + Math.floor(weaponPrice(bag[held]!.weapon, bag[held]!.tier) * GOLD.sellFrac));
+      bag[held] = { weapon, tier };
     }
     p.state.bag = bag.map((b) => `${b.weapon}:${b.tier}`).join(',');
     p.state.weapon = weapon;
@@ -522,6 +528,55 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /**
+   * A new weapon for `p` (shop slot / pickup). Owned already or room in the bag: taken now. Full bag:
+   * a person is asked which weapon to drop (pendingWeapon) and nothing changes until they confirm;
+   * bots just swap out the one in hand.
+   */
+  private offerWeapon(p: GamePlayer, weapon: WeaponId, tier: number, src: string): 'taken' | 'pending' {
+    const bag = parseShop(p.state.bag).filter((x) => x !== null);
+    if (p.state.isBot || bag.length < BAG_SIZE || bag.some((b) => b.weapon === weapon)) {
+      this.giveWeapon(p, weapon, tier);
+      return 'taken';
+    }
+    p.state.pendingWeapon = `${weapon}:${tier}:${src}`;
+    return 'pending';
+  }
+
+  /** Túi đầy: drop bag slot `slot` for the pending weapon (-1 = keep the bag, leave the new one). */
+  private resolvePending(p: GamePlayer, slot: number): void {
+    const st = p.state;
+    const pend = parsePending(st.pendingWeapon);
+    st.pendingWeapon = '';
+    if (!pend) return;
+    if (slot < 0) {
+      if (pend.from === 'P') this.declined.add(`${p.id}:${pend.ref}`);
+      return;
+    }
+    const bag = parseShop(st.bag);
+    if (!bag[slot]) return;
+    if (pend.from === 'S') {
+      const offers = parseShop(st.shop);
+      const offer = offers[pend.ref];
+      const price = weaponPrice(pend.weapon, pend.tier);
+      if (this.mode !== 'BREAK' || !offer || offer.weapon !== pend.weapon || offer.tier !== pend.tier || st.gold < price) return;
+      st.gold -= price;
+      st.shop = offers.map((o, i) => (o && i !== pend.ref ? `${o.weapon}:${o.tier}` : '-')).join(',');
+    } else {
+      const list = this.state.pickups;
+      const i = list.findIndex((pk) => pk.id === pend.ref);
+      const s = p.sim.state;
+      if (i < 0 || Math.hypot(s.x - list[i]!.x, s.z - list[i]!.z) > PENDING_REACH) return;
+      list.splice(i, 1);
+    }
+    const old = bag[slot]!;
+    st.gold = Math.min(65535, st.gold + Math.floor(weaponPrice(old.weapon, old.tier) * GOLD.sellFrac));
+    bag[slot] = { weapon: pend.weapon, tier: pend.tier };
+    st.bag = bag.map((b) => (b ? `${b.weapon}:${b.tier}` : '')).filter((x) => x !== '').join(',');
+    st.weapon = pend.weapon;
+    st.weaponTier = pend.tier;
+  }
+
   /** Switch to the weapon in bag slot `slot` (0–3). */
   handleSwap(id: string, slot: number): void {
     const p = this.player(id);
@@ -535,7 +590,12 @@ export class Castle implements ServerMinigame {
   /** Cửa hàng (between waves): buy a weapon offer, a potion, a gate repair, an upgrade, or sell. */
   handleBuy(id: string, item: string): void {
     const p = this.player(id);
-    if (!p || this.mode !== 'BREAK' || !isShopItem(item) || p.state.downed) return;
+    if (!p || !isShopItem(item)) return;
+    if (item[0] === 'D' && item.length === 2) {
+      this.resolvePending(p, item === 'DX' ? -1 : Number(item[1]));
+      return;
+    }
+    if (this.mode !== 'BREAK' || p.state.downed) return;
     const st = p.state;
     const pay = (n: number): boolean => {
       if (st.gold < n) return false;
@@ -570,8 +630,9 @@ export class Castle implements ServerMinigame {
       const slot = Number(item.slice(1));
       const offers = parseShop(st.shop);
       const offer = offers[slot];
-      if (!offer || !pay(weaponPrice(offer.weapon, offer.tier))) return;
-      this.giveWeapon(p, offer.weapon, offer.tier);
+      if (!offer || st.gold < weaponPrice(offer.weapon, offer.tier)) return;
+      if (this.offerWeapon(p, offer.weapon, offer.tier, `S${slot}`) === 'pending') return;
+      pay(weaponPrice(offer.weapon, offer.tier));
       st.shop = offers.map((o, i) => (o && i !== slot ? `${o.weapon}:${o.tier}` : '-')).join(',');
     }
   }
@@ -839,6 +900,7 @@ export class Castle implements ServerMinigame {
       }
     }
     this.pickups(standing, t);
+    this.dropStalePending();
     for (const p of this.ctx.players) p.state.score = Math.floor(this.points.get(p.id) ?? 0);
   }
 
@@ -1037,6 +1099,7 @@ export class Castle implements ServerMinigame {
     p.state.gold = 0;
     p.state.shop = '';
     p.state.bag = '';
+    p.state.pendingWeapon = '';
     p.state.mounts = '';
     p.state.mount = '';
     p.state.mountHp = 0;
@@ -1756,6 +1819,24 @@ export class Castle implements ServerMinigame {
     this.pickupExpire.set(drop.id, t + CASTLE.pickupSeconds * (tier >= MAX_TIER - 1 ? 2 : 1));
   }
 
+  /** A pending pickup is forgotten once it is gone or the player walks away; a shop one when the break ends. */
+  private dropStalePending(): void {
+    for (const p of this.ctx.players) {
+      const pend = parsePending(p.state.pendingWeapon);
+      if (!pend) continue;
+      if (pend.from === 'S') {
+        if (this.mode !== 'BREAK') p.state.pendingWeapon = '';
+        continue;
+      }
+      const pk = this.state.pickups.find((x) => x.id === pend.ref);
+      const s = p.sim.state;
+      if (!pk || Math.hypot(s.x - pk.x, s.z - pk.z) > PENDING_REACH) {
+        p.state.pendingWeapon = '';
+        this.declined.add(`${p.id}:${pend.ref}`);
+      }
+    }
+  }
+
   private pickups(players: readonly GamePlayer[], t: number): void {
     const list = this.state.pickups;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -1768,15 +1849,14 @@ export class Castle implements ServerMinigame {
       const taker = players.find((p) => {
         const s = p.sim.state;
         if (Math.hypot(s.x - pk.x, s.z - pk.z) >= CASTLE.pickupRadius || s.y > 1) return false;
-        if (t < (this.swapReady.get(p.id) ?? 0)) return false;
+        if (t < (this.swapReady.get(p.id) ?? 0) || p.state.pendingWeapon !== '' || this.declined.has(`${p.id}:${pk.id}`)) return false;
         // New weapons go into the bag; an owned one is only taken if this copy is better.
         const owned = parseShop(p.state.bag).find((b) => b?.weapon === pk.weapon);
         return !owned || pk.tier > owned.tier;
       });
       if (!taker) continue;
-      this.giveWeapon(taker, pk.weapon as WeaponId, pk.tier);
       this.swapReady.set(taker.id, t + 1.5);
-      list.splice(i, 1);
+      if (this.offerWeapon(taker, pk.weapon as WeaponId, pk.tier, `P${pk.id}`) === 'taken') list.splice(i, 1);
     }
   }
 

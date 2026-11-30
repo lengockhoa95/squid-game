@@ -14,6 +14,8 @@ import { MonsterModel, loadMonsters, monstersLoaded, type MonsterAnim } from './
 import { buildCastle, loadCastleKit } from './castleKit.ts';
 import { grassTexture, roadTexture } from './ground.ts';
 import { Particles } from '../../fx/Particles.ts';
+import { WeaponFx } from '../../fx/WeaponFx.ts';
+import { audio } from '../../audio/AudioManager.ts';
 import { DamageNumbers, combatFeel } from '../../fx/DamageNumbers.ts';
 import { shake } from '../../core/CameraManager.ts';
 
@@ -93,6 +95,7 @@ class CastleView implements MinigameView {
   private readonly beamGeo: THREE.BufferGeometry;
   private loaded = false;
   private readonly fx = new Particles();
+  private readonly hits = new WeaponFx(this.fx);
   private readonly numbers = new DamageNumbers();
   private disposed = false;
   private kitGates: Array<THREE.Object3D | null> = [];
@@ -253,7 +256,8 @@ class CastleView implements MinigameView {
         const mid = { x: g.position.x, y: g.position.y + (boss ? 2 : 0.6), z: g.position.z };
         if (mon.hitAt !== e.lastHit) {
           if (e.lastHit !== -1) {
-            this.fx.sparks(mid, mon.crit ? 0xffd23f : 0xff6a4f, mon.crit ? 9 : 5, 3);
+            this.hits.impact(mid, e.kind, mon.crit, this.meleeNear(frame.state, g.position));
+            if (performance.now() - combatFeel.lastAttack < 450) audio.play(mon.crit ? 'hitCrit' : 'hit', mon.crit ? 0.2 : 0.14);
             if (mon.crit) shake(0.07);
             e.flashT = 0.09;
             // Your own hit: a tiny freeze sells the impact.
@@ -396,6 +400,7 @@ class CastleView implements MinigameView {
 
   dispose(): void {
     this.disposed = true;
+    this.hits.dispose();
     this.fx.dispose();
     this.numbers.dispose();
     this.hazards.dispose();
@@ -429,6 +434,17 @@ class CastleView implements MinigameView {
   }
 
   /** Health bars over players (red when low) and a filling ring under downed ones. */
+  /** Was this hit likely a melee one (a player with a melee weapon right next to it)? */
+  private meleeNear(state: MatchState, at: THREE.Vector3): boolean {
+    let melee = false;
+    state.players.forEach((p) => {
+      if (melee || Math.hypot(p.x - at.x, p.z - at.z) > 4.5) return;
+      const w = isWeaponId(p.weapon) ? WEAPONS[p.weapon] : null;
+      if (!w || !w.ranged) melee = true;
+    });
+    return melee;
+  }
+
   private updateBars(dt: number, state: MatchState): void {
     const seen = new Set<string>();
     const k = Math.min(1, dt * 10);

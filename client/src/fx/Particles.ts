@@ -82,10 +82,20 @@ export interface SpriteOptions {
 
 const MAX_PARTICLES = 400;
 
+/** A hand-animated object (weapon effects): `step` gets the 0–1 progress; return false to end early. */
+interface Custom {
+  object: THREE.Object3D;
+  age: number;
+  life: number;
+  step: (f: number, dt: number, age: number) => boolean | void;
+  dispose?: () => void;
+}
+
 export class Particles {
   readonly root = new THREE.Group();
   private readonly list: Particle[] = [];
   private readonly lobs: Array<{ object: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; age: number; life: number; arc: number; onArrive?: () => void }> = [];
+  private readonly customs: Custom[] = [];
   private readonly quad = new THREE.PlaneGeometry(1, 1);
   /** Streak: two crossed quads, unit length along +z, starting at the origin. */
   private readonly cross: THREE.BufferGeometry;
@@ -187,6 +197,21 @@ export class Particles {
     this.list.push({ object: m, material: mat, age: 0, life, vel: new THREE.Vector3(), gravity: 0, size0: outer * 0.8, size1: outer * 1.05, opacity: 1, spin: 0, decal: true, ownsGeometry: true });
   }
 
+  /** Number of live effects (callers skip optional extras when busy). */
+  get busy(): number {
+    return this.list.length + this.customs.length;
+  }
+
+  /** Add `object` and animate it by hand for `life` seconds; `dispose` frees what it owns. */
+  custom(object: THREE.Object3D, life: number, step: Custom['step'], dispose?: () => void): void {
+    if (this.customs.length >= 160) {
+      dispose?.();
+      return;
+    }
+    this.root.add(object);
+    this.customs.push({ object, age: 0, life, step, dispose });
+  }
+
   /** A solid object (e.g. a boulder) flying on an arc from `from` to `to` in `seconds`. */
   lob(object: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, seconds: number, arc: number, onArrive?: () => void): void {
     object.position.copy(from);
@@ -195,9 +220,9 @@ export class Particles {
   }
 
   /** A static glowing segment from `a` to `b` (lightning pieces). */
-  beam(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number): void {
+  beam(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number, tex: FxTexture = 'trace_01'): void {
     if (this.list.length >= MAX_PARTICLES) return;
-    const mat = material(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), 'trace_01', true);
+    const mat = material(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }), tex, true);
     const m = new THREE.Mesh(this.cross, mat);
     m.position.copy(a);
     m.lookAt(b);
@@ -234,6 +259,16 @@ export class Particles {
   }
 
   update(dt: number): void {
+    for (let i = this.customs.length - 1; i >= 0; i--) {
+      const c = this.customs[i]!;
+      c.age += dt;
+      const f = Math.min(1, c.age / c.life);
+      const keep = c.step(f, dt, c.age);
+      if (f < 1 && keep !== false) continue;
+      c.object.removeFromParent();
+      c.dispose?.();
+      this.customs.splice(i, 1);
+    }
     for (let i = this.lobs.length - 1; i >= 0; i--) {
       const l = this.lobs[i]!;
       l.age += dt;
@@ -293,6 +328,11 @@ export class Particles {
   }
 
   dispose(): void {
+    for (const c of this.customs) {
+      c.object.removeFromParent();
+      c.dispose?.();
+    }
+    this.customs.length = 0;
     for (const p of this.list) {
       p.object.removeFromParent();
       p.material.dispose();

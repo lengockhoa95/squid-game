@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  GOLD, MAP, MOAT, MOUNTS, MOUNT_IDS, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parseShop, sidePoint, vi, weaponPrice,
+  GOLD, MAP, MOAT, MOUNTS, MOUNT_IDS, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -17,11 +17,12 @@ interface BagView {
   mounts: string;
   mount: string;
   mountHp: number;
+  pending: string;
 }
 
 /** Gold, the weapon bag (1–4) and — between waves — the shop. */
 export function CastleShop({ net }: { net: MatchNetAdapter }) {
-  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0 });
+  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '' });
   const sig = useRef('');
   useAnimationFrame(() => {
     const state = net.getState();
@@ -29,22 +30,31 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     const castle = state?.castle;
     if (!me || !castle) return;
     const open = castle.breakUntil > 0;
-    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}`;
+    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}`;
     if (next === sig.current) return;
     sig.current = next;
-    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp });
+    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon });
   });
   const bag = parseShop(v.bag);
+  const pending = parsePending(v.pending);
   // 1–4 switch weapons (while a weapon card is on offer, 1–3 pick the card instead).
+  // Bag full with a new weapon waiting: 1–4 drop that slot for it, 0 keeps the bag as it is.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+      if (pending) {
+        if (e.code === 'Digit0' || e.code === 'Numpad0') net.castleBuy('DX');
+        else if (i >= 0 && bag[i]) net.castleBuy(`D${i}`);
+        else return;
+        e.stopPropagation();
+        return;
+      }
       if (i < 0 || v.offer || !bag[i]) return;
       net.castleSwap(i);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [v.offer, v.bag, net]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [v.offer, v.bag, v.pending, net]);
   const shop = parseShop(v.shop);
   const held = v.weapon in WEAPONS ? (v.weapon as WeaponId) : null;
   return (
@@ -66,6 +76,31 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               </button>
             ) : null,
           )}
+        </div>
+      )}
+      {pending && (
+        <div className="castle-bag-full" role="dialog">
+          <h3>{vi.castleBagFull}</h3>
+          <div className="bag-full-new" style={{ '--rarity': RARITIES[pending.tier]!.color } as CSSProperties}>
+            <strong>{WEAPONS[pending.weapon].name}</strong>
+            <small>{RARITIES[pending.tier]!.name}</small>
+            {pending.from === 'S' && <span>◉ {weaponPrice(pending.weapon, pending.tier)}</span>}
+          </div>
+          <div className="bag-full-slots">
+            {bag.map((b, i) =>
+              b ? (
+                <button key={i} type="button" className="bag-full-slot" style={{ '--rarity': RARITIES[b.tier]!.color } as CSSProperties} onClick={() => net.castleBuy(`D${i}`)}>
+                  <span className="bag-key">{i + 1}</span>
+                  <strong>{WEAPONS[b.weapon].name}</strong>
+                  <small>{RARITIES[b.tier]!.name}</small>
+                  <span className="bag-full-sell">+◉ {Math.floor(weaponPrice(b.weapon, b.tier) * GOLD.sellFrac)}</span>
+                  <em>✕</em>
+                </button>
+              ) : null,
+            )}
+          </div>
+          <button type="button" className="bag-full-keep" onClick={() => net.castleBuy('DX')}>0 · {vi.castleBagKeep}</button>
+          <p>{vi.castleBagHint}</p>
         </div>
       )}
       {v.open && (

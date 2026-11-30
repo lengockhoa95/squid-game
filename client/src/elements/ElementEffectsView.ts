@@ -8,6 +8,7 @@ import { createCharacterBody } from '../player/characters.ts';
 import { NameTag } from '../player/NameTag.ts';
 import { audio } from '../audio/AudioManager.ts';
 import { Particles, fxTexture } from '../fx/Particles.ts';
+import { WeaponFx } from '../fx/WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
 interface Drawn {
@@ -51,6 +52,8 @@ export class ElementEffectsView {
   private readonly rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7480 });
   /** Kenney particle textures for combat effects. */
   readonly fx = new Particles();
+  /** Slashes, bullets, arrows, shells (Thủ Thành weapons). */
+  readonly weapons = new WeaponFx(this.fx);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 
@@ -154,6 +157,7 @@ export class ElementEffectsView {
   }
 
   dispose(): void {
+    this.weapons.dispose();
     this.fx.dispose();
     this.ropeMat.dispose();
     this.rockGeo.dispose();
@@ -484,43 +488,20 @@ export class ElementEffectsView {
     const fx = this.fx;
     switch (e.kind) {
       case 'SHOT': {
-        const weapon = state.players.get(e.owner)?.weapon ?? '';
-        const bow = weapon === 'BOW';
-        const sniper = weapon === 'CROSSBOW' || weapon === 'LASER';
-        const shotgun = weapon === 'SHOTGUN' || weapon === 'MINIGUN';
+        const owner = state.players.get(e.owner);
+        const weapon = owner?.weapon ?? '';
         const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
         // 3D shots carry absolute start/end heights (y1, y2); older flashes use the floor height.
         const has3d = e.y1 !== 0 || e.y2 !== 0;
         const from = this.tmpA.set(e.x + Math.sin(yaw) * 0.5, has3d ? e.y1 : e.y + 0.75, e.z + Math.cos(yaw) * 0.5).clone();
         const to = this.tmpB.set(e.x2, has3d ? e.y2 : e.y + 0.75, e.z2).clone();
-        if (!bow) {
-          fx.sprite({ tex: 'muzzle_01', color: 0xffd23f, pos: from, life: 0.1, size: 1.4, size1: 0.6 });
-          fx.sprite({ tex: 'light_01', color: 0xffb040, pos: from, life: 0.12, size: 1.6, size1: 0.4 });
-        }
-        const hit = from.distanceTo(to) > 0.5;
-        // Slower and wider than real bullets so every shot is easy to follow.
-        const color = weapon === 'LASER' ? 0xff5ad6 : weapon === 'FROSTER' ? 0x9ff0ff : sniper ? 0x6ff7ff : shotgun ? 0xff9a3f : bow ? 0xe8fff0 : 0xffe040;
-        fx.streak('trace_01', color, from, to, sniper ? 90 : bow ? 30 : 45, sniper ? 9 : shotgun ? 2 : bow ? 3.5 : 4.5, sniper ? 0.9 : shotgun ? 0.7 : bow ? 1.1 : 1.3, () => {
-          if (hit) fx.sparks(to, color, sniper ? 10 : 7, 3.5);
-        }, sniper ? 1.4 : shotgun ? 0.6 : bow ? 1 : 1.2);
-        if (e.owner === this.localId && (sniper || shotgun)) shake(sniper ? 0.12 : 0.08);
+        // Owner unknown (dragon ballista, clones of a weaponless player): a plain gun shot.
+        this.weapons.shot(e.owner, owner ? weapon : 'GUN', owner?.weaponTier ?? 0, from, to, e.owner === this.localId);
         break;
       }
       case 'SLASH': {
-        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
-        const reach = Math.max(1.2, Math.hypot(e.x2 - e.x, e.z2 - e.z));
-        // A solid swing band (white core + coloured rim) plus sparks along its edge.
-        const at = { x: e.x, y: e.y + 0.8, z: e.z };
-        fx.arc(at, yaw, reach * 0.45, reach, 1.15, -0.7, 0xffffff, 0.24);
-        fx.arc(at, yaw, reach * 0.85, reach * 1.08, 1.2, -0.7, 0x5ab8ff, 0.28);
-        fx.arc(at, yaw, reach * 0.3, reach * 0.95, 1.1, -0.7, 0xfff0a0, 0.2, true);
-        for (let k = -2; k <= 2; k++) {
-          const a = yaw + k * 0.45;
-          fx.sprite({
-            tex: 'spark_01', color: 0xbfe8ff, pos: { x: e.x + Math.sin(a) * reach * 0.9, y: e.y + 0.8, z: e.z + Math.cos(a) * reach * 0.9 },
-            life: 0.2, size: 0.5, size1: 0.1, vel: { x: Math.sin(a) * 3, y: 1, z: Math.cos(a) * 3 },
-          });
-        }
+        const owner = state.players.get(e.owner);
+        this.weapons.melee(e.owner, owner?.weapon ?? 'SWORD', owner?.weaponTier ?? 0, e.x, e.y, e.z, e.x2, e.z2, e.owner === this.localId);
         break;
       }
       case 'THRUST': {
@@ -593,6 +574,18 @@ export class ElementEffectsView {
             vel: { x: Math.sin(a) * sp, y: Math.random(), z: Math.cos(a) * sp }, life: 0.45 + Math.random() * 0.2, size: 0.5, size1: 2, spin: 3,
           });
         }
+        // Curling smoke at the tip and a few embers.
+        if (Math.random() < 0.5) {
+          const d = 5 + Math.random() * 2;
+          this.fx.sprite({
+            tex: 'smoke_01', color: 0x4a4048, pos: { x: e.x + Math.sin(yaw) * d, y: e.y1, z: e.z + Math.cos(yaw) * d },
+            vel: { x: Math.sin(yaw) * 2, y: 1.5, z: Math.cos(yaw) * 2 }, life: 0.9, size: 1, size1: 2.6, additive: false, opacity: 0.45, spin: 1,
+          });
+        }
+        fx.sprite({
+          tex: 'spark_01', color: 0xffc23f, pos: { x: e.x + Math.sin(yaw) * 2, y: e.y1, z: e.z + Math.cos(yaw) * 2 },
+          vel: { x: Math.sin(yaw) * 7 + (Math.random() - 0.5) * 3, y: 2 + Math.random() * 2, z: Math.cos(yaw) * 7 + (Math.random() - 0.5) * 3 }, gravity: 6, life: 0.6, size: 0.25, size1: 0.05,
+        });
         break;
       }
       case 'REPAIR':
@@ -601,7 +594,8 @@ export class ElementEffectsView {
         fx.smoke({ x: e.x, y: 0.4, z: e.z }, 0.8, 1);
         break;
       case 'SMASH':
-        // Búa Tạ: a shock ring, dust and stones.
+        // Búa Tạ: a shock ring, dust and stones (plus flying rocks and a crack).
+        this.weapons.groundHit({ x: e.x, y: e.y + 0.05, z: e.z }, 1.8);
         fx.decal('circle_01', 0xffe0a0, { x: e.x, y: e.y + 0.1, z: e.z }, 0, 0, 0.6, 6, 0.4);
         fx.decal('scorch_01', 0x3a2a1a, { x: e.x, y: e.y + 0.05, z: e.z }, Math.random() * 6, 0, 2.6, 3.2, 1.6, false, 0.6);
         fx.smoke({ x: e.x, y: e.y + 0.3, z: e.z }, 1.8, 6);

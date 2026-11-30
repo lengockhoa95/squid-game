@@ -122,8 +122,15 @@ export function isMountId(v: unknown): v is MountId {
   return typeof v === 'string' && v in MOUNTS;
 }
 
-export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON';
-export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON'];
+/** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
+export type ShopItem = 'W0' | 'W1' | 'W2' | 'W3' | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_DRAGON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX';
+export const SHOP_ITEMS: readonly ShopItem[] = ['W0', 'W1', 'W2', 'W3', 'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_DRAGON', 'D0', 'D1', 'D2', 'D3', 'DX'];
+/** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
+export function parsePending(s: string): { weapon: WeaponId; tier: number; from: 'S' | 'P'; ref: number } | null {
+  const [w, t, src] = s.split(':');
+  if (!isWeaponId(w) || !src || (src[0] !== 'S' && src[0] !== 'P')) return null;
+  return { weapon: w, tier: Number(t) || 0, from: src[0], ref: Number(src.slice(1)) || 0 };
+}
 export function isShopItem(v: unknown): v is ShopItem {
   return typeof v === 'string' && (SHOP_ITEMS as readonly string[]).includes(v);
 }
