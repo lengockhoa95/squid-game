@@ -70,7 +70,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   // Phi Tiêu Phân Ảnh: a star that splits into a fan mid-flight (twice from Truyền thuyết).
   SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.9, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
   // Bát Môn Độn Giáp: fists; keep punching to open the eight gates (faster, harder, then giant fist projections).
-  BATMON: { id: 'BATMON', name: 'Bát Môn Độn Giáp', model: 'proc:fist', damage: 1.7, range: 2.6, arc: 1, ranged: false, cooldown: 0.3, special: 'GATES' },
+  BATMON: { id: 'BATMON', name: 'Bát Môn Độn Giáp', model: 'proc:fist', damage: 2.7, range: 2.8, arc: 1, ranged: false, cooldown: 0.27, special: 'GATES' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
@@ -302,7 +302,7 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
  * out one huge punch and closes them all. Gates close one by one after `decayAfter` s without a punch.
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
-export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.15, speed: 0.05, decayAfter: 2, fistAt: 4, fistLen: 4.5, fistWidth: 1.4, fistMul: 1.4, finalRadius: 4.5, finalMul: 6 } as const;
+export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 5, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
 export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
 
 export function isWeaponId(v: unknown): v is WeaponId {

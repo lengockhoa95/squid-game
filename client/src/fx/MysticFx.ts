@@ -6,7 +6,7 @@ import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
@@ -22,6 +22,7 @@ export class MysticFx {
   private readonly sealMat = new THREE.MeshLambertMaterial({ color: 0x9a8f7a, emissive: 0x2a2010 });
   private readonly jadeMat = new THREE.MeshLambertMaterial({ color: 0x3fbf7f, emissive: 0x0a5a30 });
   private readonly starGeo: THREE.BufferGeometry;
+  private readonly ringGeo = new THREE.RingGeometry(0.45, 0.6, 24);
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f0, side: THREE.DoubleSide });
   /** Bát Môn: gates open per player (from the GATE flashes) for their aura. */
   private readonly gates = new Map<string, number>();
@@ -92,6 +93,33 @@ export class MysticFx {
           trail.set(dir.lengthSq() > 4 ? holder.position.clone().sub(dir.normalize().multiplyScalar(2.2)) : start, holder.position);
           if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.6, size1: 0.1 });
         }, () => halo.material.dispose());
+        break;
+      }
+      case 'PUNCH': {
+        // Bát Môn punch: a knuckle flash at the fist, a shock ring pushed forward, speed lines.
+        const gate = Math.round(e.y2);
+        const color = gate > 0 ? GATE_COLOR[Math.min(8, gate)]! : 0xfff0d0;
+        const y = e.y1 || 1;
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const hit = { x: e.x + (e.x2 - e.x) * 0.7, y, z: e.z + (e.z2 - e.z) * 0.7 };
+        fx.sprite({ tex: 'star_01', color, pos: hit, life: 0.16, size: 0.6, size1: 1.6 + gate * 0.12, spin: 6 });
+        fx.sprite({ tex: 'light_01', color, pos: hit, life: 0.12, size: 1.2, size1: 0.3 });
+        // The ring: a flat disc facing forward, flying a little and growing.
+        const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+        ring.rotation.y = yaw;
+        const from = new THREE.Vector3(hit.x, y, hit.z);
+        const to = new THREE.Vector3(e.x2 + Math.sin(yaw) * 0.6, y, e.z2 + Math.cos(yaw) * 0.6);
+        fx.custom(ring, 0.22, (f) => {
+          ring.position.lerpVectors(from, to, f);
+          ring.scale.setScalar(0.4 + f * (1.2 + gate * 0.1));
+          (ring.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - f);
+        }, () => (ring.material as THREE.Material).dispose());
+        for (let k = 0; k < 3; k++) {
+          const side = (k - 1) * 0.35;
+          const a = new THREE.Vector3(e.x + Math.cos(yaw) * side, y + (k - 1) * 0.15, e.z - Math.sin(yaw) * side);
+          const b = a.clone().add(new THREE.Vector3(Math.sin(yaw) * 2.2, 0, Math.cos(yaw) * 2.2));
+          this.w.ribbon(a, b, color, 0.06, 0.12, 1, 'tail');
+        }
         break;
       }
       case 'GATE': {
@@ -254,6 +282,7 @@ export class MysticFx {
     this.sealMat.dispose();
     this.jadeMat.dispose();
     this.starGeo.dispose();
+    this.ringGeo.dispose();
     this.starMat.dispose();
   }
 }

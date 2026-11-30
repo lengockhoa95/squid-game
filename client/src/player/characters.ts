@@ -370,7 +370,8 @@ class KenneyBody implements CharacterBody {
     const q = this.armHold.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, g.rotY ?? 0, 0)));
     this.weapon.scale.setScalar(g.scale);
     this.weaponScale = g.scale;
-    if (tier >= 4 && model !== 'proc:flysword') this.addLeft(model, g, tier);
+    // Thần Thoại and up: a copy in the left hand too (fists always come in pairs).
+    if ((tier >= 4 || model === 'proc:fist') && model !== 'proc:flysword') this.addLeft(model, g, tier);
     if (model === 'proc:flysword') this.addFan(tier);
     if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
@@ -462,7 +463,7 @@ class KenneyBody implements CharacterBody {
       if (!mesh.isMesh) return;
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
         const c = mt.clone() as THREE.MeshStandardMaterial;
-        if (c.emissive) c.emissive.copy(color).multiplyScalar(tier >= 5 ? 0.75 : 0.7);
+        if (c.emissive) c.emissive.copy(color).multiplyScalar([0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75);
         this.weaponMats.push(c);
         return c;
       });

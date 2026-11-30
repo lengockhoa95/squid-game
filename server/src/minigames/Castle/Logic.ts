@@ -1498,7 +1498,8 @@ export class Castle implements ServerMinigame {
       this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, 0, 0);
       return;
     }
-    this.ctx.flash?.('SLASH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
+    // A punch (its own effect: knuckle flash, shock ring, speed lines).
+    this.ctx.flash?.('PUNCH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range, s.y + 1, gate);
     let landed = false;
     for (const b of this.alive()) {
       const dx = b.m.x - s.x;
