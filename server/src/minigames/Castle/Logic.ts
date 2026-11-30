@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, classesReady, waveTheme, nightSky, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -1501,7 +1501,7 @@ export class Castle implements ServerMinigame {
       this.leaderAt = boss ? 0 : at + 1;
       this.leaderWave = { side: main[0]!, hpMul: list[0]?.hpMul ?? 1 };
       const theme = waveTheme(st.wave)?.name;
-      st.night = waveTheme(st.wave)?.night === true;
+      st.night = nightSky(st.wave);
       this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : theme ? `ĐỢT ${st.wave}: ${theme} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
       return;
     }
@@ -1524,7 +1524,7 @@ export class Castle implements ServerMinigame {
     }
     this.mode = 'BREAK';
     st.breakUntil = t + CASTLE.breakSeconds;
-    st.night = false;
+    st.night = 0;
     st.sides = '';
     this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);

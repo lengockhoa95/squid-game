@@ -99,6 +99,7 @@ class CastleView implements MinigameView {
   private readonly scene: THREE.Scene;
   /** Đêm Titan: 0 = day … 1 = full night (eased). */
   private nightK = 0;
+  private nightSky = 0x0e1426;
   private readonly wardGeo = new THREE.SphereGeometry(1, 16, 12);
   private readonly wardMat = new THREE.MeshBasicMaterial({ color: 0xb07dff, transparent: true, opacity: 0.25, depthWrite: false });
   private readonly hpFgMat: THREE.SpriteMaterial;
@@ -225,10 +226,12 @@ class CastleView implements MinigameView {
       }
       this.hazards.update(dt, castle);
       // Night themes: the sky darkens, fog closes in, lights dim.
+      // Each night has its own sky (cold blue for ghosts, blood red for titans…).
+      if (castle.night) this.nightSky = castle.night;
       const want = castle.night ? 1 : 0;
       if (Math.abs(want - this.nightK) > 0.001) {
         this.nightK += Math.sign(want - this.nightK) * Math.min(Math.abs(want - this.nightK), dt * 0.5);
-        const sky = new THREE.Color(0x8ec5ff).lerp(new THREE.Color(0x0e1426), this.nightK);
+        const sky = new THREE.Color(0x8ec5ff).lerp(new THREE.Color(this.nightSky), this.nightK);
         setSky(this.scene, sky.getHex(), 40 - 26 * this.nightK, 120 - 62 * this.nightK);
         this.lights.setLevel(1 - 0.6 * this.nightK);
       }

@@ -1212,6 +1212,9 @@ describe('Castle (Thủ Thành)', () => {
     let w = 1;
     while (waveTheme(w) !== WAVE_THEMES[night]) w++;
     expect(waveTheme(w)?.name).toContain('TITAN');
+    const { nightSky } = await import('@sp/shared');
+    expect(nightSky(w)).toBe(0x3a0c0c);
+    expect(nightSky(1)).toBe(0);
   });
 
   it('Cự Nhân kicks players at its feet flying and throws boulder volleys; monsters hit harder each wave; adaptive health; new elites', async () => {

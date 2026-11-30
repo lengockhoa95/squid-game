@@ -494,8 +494,9 @@ export interface WaveSpawn {
  */
 export interface WaveTheme {
   name: string;
-  /** Night falls (dark, foggy) for this wave. */
+  /** Night falls (dark, foggy) for this wave, with its own sky colour. */
   night?: boolean;
+  sky?: number;
   /** Monsters per player (scaled by wave / stage). */
   mix: ReadonlyArray<readonly [MonsterKind, number]>;
 }
@@ -505,11 +506,17 @@ export const WAVE_THEMES: readonly WaveTheme[] = [
   { name: '🐝 BẦY ONG ĐỘC!', mix: [['SKELETON', 1.2], ['SHIELD', 0.5], ['WASP', 3.2], ['BAT', 0.8]] },
   { name: '', mix: [['SKELETON', 1.2], ['SHIELD', 0.6], ['SHAMAN', 0.35], ['MOLE', 0.6], ['THROWER', 0.2], ['BOMBER', 0.4]] },
   { name: '💀 BẦU TRỜI ĐẦU LÂU!', mix: [['SLIME', 1.4], ['BOMBER', 0.6], ['SKULL', 0.9], ['BAT', 1], ['ARCHER', 0.6]] },
-  { name: '👻 ĐÊM HỒN MA!', night: true, mix: [['GHOST', 0.9], ['SKULL', 0.5], ['BAT', 1.2], ['SKELETON', 1], ['SHAMAN', 0.3]] },
-  { name: '🌙 ĐÊM TITAN!', night: true, mix: [['TITAN_S', 1.1], ['TITAN_L', 0.3], ['SKELETON', 0.8], ['ARCHER', 0.4]] },
+  { name: '👻 ĐÊM HỒN MA!', night: true, sky: 0x0c2240, mix: [['GHOST', 0.9], ['SKULL', 0.5], ['BAT', 1.2], ['SKELETON', 1], ['SHAMAN', 0.3]] },
+  { name: '🌙 ĐÊM TITAN!', night: true, sky: 0x3a0c0c, mix: [['TITAN_S', 1.1], ['TITAN_L', 0.3], ['SKELETON', 0.8], ['ARCHER', 0.4]] },
   { name: '🪨 ĐỢT CÔNG THÀNH!', mix: [['YETI', 0.35], ['THROWER', 0.45], ['SHIELD', 0.8], ['BOMBER', 0.6], ['SKELETON', 1], ['SHAMAN', 0.3]] },
   { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
 ];
+
+/** The night sky of `wave` (0 = day). */
+export function nightSky(wave: number): number {
+  const th = waveTheme(wave);
+  return th?.night ? th.sky ?? 0x0e1426 : 0;
+}
 
 /** Which theme a (non-boss) wave uses: the n-th non-boss wave → WAVE_THEMES[n % length]. */
 export function waveTheme(wave: number): WaveTheme | null {

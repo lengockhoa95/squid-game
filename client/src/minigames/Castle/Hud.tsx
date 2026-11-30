@@ -128,7 +128,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     state.effects.forEach((e) => {
       if (e.kind === 'NIGHT') night = true;
     });
-    vignette.current?.classList.toggle('is-night', night || castle.night);
+    vignette.current?.classList.toggle('is-night', night || castle.night !== 0);
     // Standing at a wall catapult: clicks fire boulders.
     if (engine.current) {
       let at = false;
