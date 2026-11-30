@@ -110,14 +110,15 @@ export function isClassId(v: unknown): v is ClassId {
   return typeof v === 'string' && (CLASS_IDS as readonly string[]).includes(v);
 }
 
-/** FORGE counts as maxed after this many picks; ELEM when the element is at level 5. */
+/** FORGE counts as maxed after this many picks; ELEM once the element reaches this level. */
 export const FORGE_MAX_PICKS = 2;
+export const ELEMENT_CLASS_LEVEL = 3;
 
 /**
- * Classes whose two card lines are maxed. `level` = card level (PERK_MAX for full); ELEM uses the
- * element level, FORGE its pick count.
+ * Classes whose two card lines are maxed. Cards need PERK_MAX; ELEM needs element level
+ * ELEMENT_CLASS_LEVEL, FORGE FORGE_MAX_PICKS picks.
  */
 export function classesReady(perks: Partial<Record<PerkId, number>>, elementLevel: number, perkMax: number): ClassId[] {
-  const maxed = (id: PerkId): boolean => (id === 'ELEM' ? elementLevel >= 5 : id === 'FORGE' ? (perks.FORGE ?? 0) >= FORGE_MAX_PICKS : (perks[id] ?? 0) >= perkMax);
+  const maxed = (id: PerkId): boolean => (id === 'ELEM' ? elementLevel >= ELEMENT_CLASS_LEVEL : id === 'FORGE' ? (perks.FORGE ?? 0) >= FORGE_MAX_PICKS : (perks[id] ?? 0) >= perkMax);
   return CLASS_IDS.filter((c) => CLASSES[c].needs.every(maxed));
 }

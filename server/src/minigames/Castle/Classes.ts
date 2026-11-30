@@ -30,6 +30,8 @@ export interface ClassOps {
   /** Class damage never re-triggers weapon passives (it is "magic"). */
   damage(b: ClassMob, amount: number, by: GamePlayer, t: number, opts?: ClassHitOpts): void;
   weaponDamage(p: GamePlayer): number;
+  /** Floor height under (x, z) at or below `below`. */
+  floorAt(x: number, z: number, below: number): number;
   /** Cast `element` for `p` at (x, z) at `level` (no cooldown). */
   castElement(p: GamePlayer, x: number, z: number, t: number, level: number): void;
   /** An element zone from the element code (VORTEX / FIREPATCH …), optionally orbiting a player. */
@@ -672,7 +674,7 @@ export class CastleClasses {
             const a = t * 1.5 + (k * Math.PI) / 2;
             e.x = s.x + Math.cos(a) * 1.8;
             e.z = s.z + Math.sin(a) * 1.8;
-            e.y = s.y;
+            e.y = this.ops.floorAt(e.x, e.z, s.y);
             e.yaw = s.yaw;
           });
           break;
@@ -680,8 +682,9 @@ export class CastleClasses {
           zn.n += dt * 3.2;
           const [ice, fire] = zn.effects;
           const pts = [0, Math.PI].map((off) => ({ x: s.x + Math.cos(zn.n + off) * zn.r, z: s.z + Math.sin(zn.n + off) * zn.r }));
-          if (ice) Object.assign(ice, { x: pts[0]!.x, z: pts[0]!.z, y: s.y + 1 });
-          if (fire) Object.assign(fire, { x: pts[1]!.x, z: pts[1]!.z, y: s.y + 1 });
+          const oy = this.ops.floorAt(s.x, s.z, s.y) + 1;
+          if (ice) Object.assign(ice, { x: pts[0]!.x, z: pts[0]!.z, y: oy });
+          if (fire) Object.assign(fire, { x: pts[1]!.x, z: pts[1]!.z, y: oy });
           pts.forEach((pt, k) => {
             for (const b of this.within(pt.x, pt.z, 1.2)) {
               if (!this.tick(`orb:${k}:${b.m.id}`, 0.5, t)) continue;

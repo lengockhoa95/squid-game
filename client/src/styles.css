@@ -1019,3 +1019,10 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .class-text strong { color: var(--cls); font-size: 13px; }
 .class-text span { font-size: 11px; opacity: 0.8; }
 .touch-skill { right: 210px; bottom: 190px; background: rgba(199, 125, 255, 0.5); }
+/* Cửa hàng toggle (B): open / close the shop any time. */
+.castle-shop-toggle { position: absolute; top: 238px; right: 92px; padding: 5px 12px; border-radius: 999px; border: 2px solid #ffd23f; background: rgba(20, 16, 6, 0.85); color: #ffd23f; font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; pointer-events: auto; }
+.castle-shop-toggle kbd { margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #ffd23f; color: #14121c; font-size: 11px; }
+.castle-shop-toggle.is-open { display: none; }
+.castle-shop h3 { display: flex; align-items: center; justify-content: space-between; }
+.shop-close { border: none; background: rgba(255, 255, 255, 0.12); color: #fff; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 14px; }
+.shop-close:hover { background: rgba(255, 90, 60, 0.6); }

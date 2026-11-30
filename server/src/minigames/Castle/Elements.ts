@@ -27,6 +27,8 @@ export interface CastleOps {
   radius(b: Mob): number;
   centerY(b: Mob): number;
   damage(b: Mob, amount: number, by: GamePlayer, t: number, opts?: { magic?: boolean; weapon?: boolean; crit?: boolean; fromX?: number; fromZ?: number }): void;
+  /** Height of the floor under (x, z) at or below `below` (clones stand on it, never in the air). */
+  floorAt(x: number, z: number, below: number): number;
   /** Current weapon of a player (clones copy it). */
   weaponOf(p: GamePlayer): { damage: number; range: number; ranged: boolean; cooldown: number };
 }
@@ -287,7 +289,7 @@ export class CastleElements {
           const a = (k / count) * Math.PI * 2;
           const e = this.spawn('CLONE', p, s.x + Math.cos(a) * 1.2, s.z + Math.sin(a) * 1.2, seconds);
           if (!e) continue;
-          e.y = s.y;
+          e.y = this.ops.floorAt(e.x, e.z, s.y);
           e.yaw = s.yaw;
           this.clones.push({ e, owner: p, until: t + seconds, pct, cardFx: L >= 4, explode: L >= 5, ready: t + 0.4 + k * 0.15 });
         }
@@ -563,6 +565,7 @@ export class CastleElements {
         const step = Math.min(best - reach * 0.7, 6 * dt);
         c.e.x += (dx / best) * step;
         c.e.z += (dz / best) * step;
+        c.e.y = this.ops.floorAt(c.e.x, c.e.z, c.e.y);
         continue;
       }
       if (t < c.ready) continue;

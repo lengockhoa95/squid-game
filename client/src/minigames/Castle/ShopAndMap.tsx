@@ -35,6 +35,31 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     sig.current = next;
     setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon });
   });
+  // Open / closed: opens by itself when a break starts, B or the button toggles it any time.
+  const [shopOpen, setShopOpen] = useState(false);
+  const wasBreak = useRef(false);
+  useEffect(() => {
+    if (v.open && !wasBreak.current) setShopOpen(true);
+    if (!v.open && wasBreak.current) setShopOpen(false);
+    wasBreak.current = v.open;
+  }, [v.open]);
+  const toggleShop = (): void => {
+    setShopOpen((o) => {
+      // Opening mid-fight frees the mouse so the items can be clicked.
+      if (!o && document.pointerLockElement) document.exitPointerLock();
+      return !o;
+    });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyB' || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      toggleShop();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const bag = parseShop(v.bag);
   const pending = parsePending(v.pending);
   // 1–4 switch weapons (while a weapon card is on offer, 1–3 pick the card instead).
@@ -60,6 +85,9 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
   return (
     <>
       <div className="castle-gold">◉ {v.gold}</div>
+      <button type="button" className={`castle-shop-toggle ${shopOpen ? 'is-open' : ''}`} onClick={toggleShop}>
+        {shopOpen ? vi.castleShopClose : vi.castleShop} <kbd>B</kbd>
+      </button>
       {v.mount in MOUNTS && (
         <div className="castle-mount">
           {MOUNTS[v.mount as keyof typeof MOUNTS].name} ♥ {v.mountHp}/{MOUNTS[v.mount as keyof typeof MOUNTS].hp} · G: {vi.castleDismount}
@@ -103,9 +131,12 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
           <p>{vi.castleBagHint}</p>
         </div>
       )}
-      {v.open && (
+      {shopOpen && (
         <div className="castle-shop">
-          <h3>{vi.castleShop} · ◉ {v.gold}</h3>
+          <h3>
+            {vi.castleShop} · ◉ {v.gold}
+            <button type="button" className="shop-close" aria-label={vi.castleShopClose} onClick={toggleShop}>✕</button>
+          </h3>
           <div className="shop-items">
             {shop.map((o, i) =>
               o ? (

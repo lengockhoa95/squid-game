@@ -832,7 +832,8 @@ describe('Castle (Thủ Thành)', () => {
     expect(CLASS_IDS.length).toBe(16);
     expect(classesReady({ HASTE: 3, TORNADO: 3 }, 1, 3)).toEqual(['WINDBLADE']);
     expect(classesReady({ HASTE: 3, TORNADO: 2 }, 1, 3)).toEqual([]);
-    expect(classesReady({ HASTE: 3 }, 5, 3)).toEqual(['ELEM_BLADE']);
+    expect(classesReady({ HASTE: 3 }, 3, 3)).toEqual(['ELEM_BLADE']); // element level 3 is enough
+    expect(classesReady({ HASTE: 3 }, 2, 3)).toEqual([]);
     expect(classesReady({ FORGE: 2, POWER: 3 }, 1, 3)).toContain('BLACKSMITH');
     const { ctx, players } = makeContext(1);
     const game = new Castle();

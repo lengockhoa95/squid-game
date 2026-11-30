@@ -204,6 +204,7 @@ export class Castle implements ServerMinigame {
       radius: (b) => this.radius(b as MonsterBrain),
       centerY: (b) => this.centerY(b as MonsterBrain),
       damage: (b, amount, by, t, opts) => this.damage(b as MonsterBrain, amount, by, t, opts ?? {}),
+      floorAt: (x, z, below) => this.floorAt(x, z, below),
       weaponOf: (pl) => {
         const w = weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks));
         return { damage: w.damage, range: w.range, ranged: w.ranged, cooldown: w.cooldown };
@@ -215,6 +216,7 @@ export class Castle implements ServerMinigame {
       radius: (b) => this.radius(b as MonsterBrain),
       centerY: (b) => this.centerY(b as MonsterBrain),
       damage: (b, amount, by, t, opts) => this.damage(b as MonsterBrain, amount, by, t, { ...opts, magic: true }),
+      floorAt: (x, z, below) => this.floorAt(x, z, below),
       weaponDamage: (pl) => weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks)).damage,
       castElement: (pl, x, z, t, level) => {
         if (pl.state.element === '') return;
@@ -283,6 +285,17 @@ export class Castle implements ServerMinigame {
     const pitch = Math.max(-1.2, Math.min(1.4, aimPitch !== undefined && Number.isFinite(aimPitch) ? aimPitch : 0));
     const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
     this.classes.onAttack(p, yaw, pitch, WEAPONS[weapon].ranged, t);
+  }
+
+  /** The highest walkable surface under (x, z) that is not above `below` (+ a step). */
+  private floorAt(x: number, z: number, below: number): number {
+    let y = 0;
+    for (const b of this.cw.world.boxes) {
+      if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (b.top > below + 0.4 || b.top <= y) continue;
+      y = b.top;
+    }
+    return y;
   }
 
   /** Bots: use the class skill when it is ready. */
@@ -634,7 +647,7 @@ export class Castle implements ServerMinigame {
       const offers = parseShop(st.shop);
       const offer = offers[pend.ref];
       const price = weaponPrice(pend.weapon, pend.tier);
-      if (this.mode !== 'BREAK' || !offer || offer.weapon !== pend.weapon || offer.tier !== pend.tier || st.gold < price) return;
+      if (!offer || offer.weapon !== pend.weapon || offer.tier !== pend.tier || st.gold < price) return;
       st.gold -= price;
       st.shop = offers.map((o, i) => (o && i !== pend.ref ? `${o.weapon}:${o.tier}` : '-')).join(',');
     } else {
@@ -662,7 +675,7 @@ export class Castle implements ServerMinigame {
     p.state.weaponTier = w.tier;
   }
 
-  /** Cửa hàng (between waves): buy a weapon offer, a potion, a gate repair, an upgrade, or sell. */
+  /** Cửa hàng (any time; stock refreshes between waves): buy a weapon offer, a potion, a gate repair, an upgrade, or sell. */
   handleBuy(id: string, item: string): void {
     const p = this.player(id);
     if (!p || !isShopItem(item)) return;
@@ -670,7 +683,7 @@ export class Castle implements ServerMinigame {
       this.resolvePending(p, item === 'DX' ? -1 : Number(item[1]));
       return;
     }
-    if (this.mode !== 'BREAK' || p.state.downed) return;
+    if (p.state.downed) return; // the shop is open all the time (stock refreshes between waves)
     const st = p.state;
     const pay = (n: number): boolean => {
       if (st.gold < n) return false;
@@ -1935,10 +1948,7 @@ export class Castle implements ServerMinigame {
     for (const p of this.ctx.players) {
       const pend = parsePending(p.state.pendingWeapon);
       if (!pend) continue;
-      if (pend.from === 'S') {
-        if (this.mode !== 'BREAK') p.state.pendingWeapon = '';
-        continue;
-      }
+      if (pend.from === 'S') continue;
       const pk = this.state.pickups.find((x) => x.id === pend.ref);
       const s = p.sim.state;
       if (!pk || Math.hypot(s.x - pk.x, s.z - pk.z) > PENDING_REACH) {
