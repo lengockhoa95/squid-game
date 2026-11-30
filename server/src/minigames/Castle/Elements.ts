@@ -44,7 +44,8 @@ interface Zone {
   /** Moving zones (vortices). */
   vx?: number;
   vz?: number;
-  orbit?: { angle: number; radius: number };
+  /** Circling the castle centre, or a player (`around`). */
+  orbit?: { angle: number; radius: number; around?: GamePlayer; speed?: number };
 }
 
 interface Clone {
@@ -109,6 +110,12 @@ export class CastleElements {
       this.ops.damage(b, dmg, by, t, { magic: true });
       b.stunUntil = Math.max(b.stunUntil, t + stun * (isBoss(b.m.kind) ? 0.4 : 1));
     }
+  }
+
+  /** A zone for the class skills (Phong Bạo vortices, Thiên Thạch fire sea). */
+  addZone(kind: 'VORTEX' | 'FIREPATCH', owner: GamePlayer, x: number, z: number, r: number, seconds: number, level: number, orbit?: { around: GamePlayer; angle: number; radius: number; speed: number }, t = 0): void {
+    const start = orbit ? { x: x + Math.cos(orbit.angle) * orbit.radius, z: z + Math.sin(orbit.angle) * orbit.radius } : { x, z };
+    this.zones.push({ kind, e: this.spawn(kind, owner, start.x, start.z, seconds, r), owner, x: start.x, z: start.z, r, until: t + seconds, level, tick: 0, orbit });
   }
 
   /** Returns true (used), false (nothing to do: no cooldown) or a cooldown multiplier. */
@@ -408,9 +415,10 @@ export class CastleElements {
         continue;
       }
       if (zn.orbit) {
-        zn.orbit.angle += dt * 0.6;
-        zn.x = Math.cos(zn.orbit.angle) * zn.orbit.radius;
-        zn.z = Math.sin(zn.orbit.angle) * zn.orbit.radius;
+        zn.orbit.angle += dt * (zn.orbit.speed ?? 0.6);
+        const c = zn.orbit.around?.sim.state;
+        zn.x = (c?.x ?? 0) + Math.cos(zn.orbit.angle) * zn.orbit.radius;
+        zn.z = (c?.z ?? 0) + Math.sin(zn.orbit.angle) * zn.orbit.radius;
       } else if (zn.vx || zn.vz) {
         zn.x += (zn.vx ?? 0) * dt;
         zn.z += (zn.vz ?? 0) * dt;

@@ -3,6 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
+  CLASSES, classesReady, gatePoint, isClassId,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -10,6 +11,7 @@ import { CastleState, Coin, Monster, WeaponPickup } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext, RoundOutcome, ServerMinigame } from '../framework/types.ts';
 import { CastleHazards, type MoatPrey } from './Hazards.ts';
 import { CastleElements } from './Elements.ts';
+import { CastleClasses } from './Classes.ts';
 
 interface MonsterBrain {
   m: Monster;
@@ -104,6 +106,8 @@ interface Tornado {
   until: number;
   damage: number;
   hit: Set<number>;
+  /** Phong Ấn Sư: the element this tornado carries ('' = none). */
+  element: string;
 }
 
 interface Arrow {
@@ -136,6 +140,7 @@ export class Castle implements ServerMinigame {
   private state!: CastleState;
   private hazards!: CastleHazards;
   private elements!: CastleElements;
+  private classes!: CastleClasses;
   private brains: MonsterBrain[] = [];
   private pending: Array<{ at: number; kind: MonsterKind; hpMul: number; side: number }> = [];
   private waves = 10;
@@ -204,6 +209,50 @@ export class Castle implements ServerMinigame {
         return { damage: w.damage, range: w.range, ranged: w.ranged, cooldown: w.cooldown };
       },
     });
+    this.classes = new CastleClasses({
+      ctx,
+      alive: () => this.alive(),
+      radius: (b) => this.radius(b as MonsterBrain),
+      centerY: (b) => this.centerY(b as MonsterBrain),
+      damage: (b, amount, by, t, opts) => this.damage(b as MonsterBrain, amount, by, t, { ...opts, magic: true }),
+      weaponDamage: (pl) => weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks)).damage,
+      castElement: (pl, x, z, t, level) => {
+        if (pl.state.element === '') return;
+        const old = pl.state.elementLevel;
+        pl.state.elementLevel = level;
+        this.elements.cast(pl.state.element, pl, x, z, t, x, z);
+        pl.state.elementLevel = old;
+      },
+      addZone: (kind, owner, x, z, r, seconds, level, orbit) => this.elements.addZone(kind, owner, x, z, r, seconds, level, orbit, this.elapsed),
+      addTornado: (owner, x, z, dx, dz, damage, element) => this.addTornado(owner, x, z, dx, dz, damage, element),
+      dash: (pl, x, y, z, seconds, t) => {
+        pl.state.hookX = x;
+        pl.state.hookY = y;
+        pl.state.hookZ = z;
+        pl.state.hookUntil = t + seconds;
+      },
+      revive: (pl, t) => {
+        this.standUp(pl, PLAYER_HP.reviveHp, t);
+        this.ctx.tryRescue?.(pl.id);
+      },
+      repairNearestGate: (x, z, frac) => {
+        let best = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < 4; i++) {
+          const g = gatePoint(i, MAP.wallOut);
+          const d = Math.hypot(g.x - x, g.z - z);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+        const gates = this.state.gates;
+        if ((gates[best] ?? 0) > 0) gates[best] = Math.min(this.state.gateMax, (gates[best] ?? 0) + this.state.gateMax * frac);
+        const g = gatePoint(best, MAP.wallOut);
+        this.ctx.flash?.('REPAIR', '', g.x, g.z);
+      },
+      dropGold: (x, z, value, t) => this.dropGold(x, z, value, t),
+    });
     ctx.match.castle = this.state;
     for (const p of ctx.players) {
       const s = castleSpawn(p.state.slot);
@@ -225,11 +274,38 @@ export class Castle implements ServerMinigame {
   // --- attacks -------------------------------------------------------------------------------
 
   handleAttack(id: string, t: number, aimYaw?: number, aimPitch?: number): void {
+    const before = this.attackReady.get(id);
+    this.attackNow(id, t, aimYaw, aimPitch);
+    const p = this.player(id);
+    if (!p || this.attackReady.get(id) === before || this.engineAt(p) >= 0) return;
+    const s = p.sim.state;
+    const yaw = aimYaw !== undefined && Number.isFinite(aimYaw) ? aimYaw : s.yaw;
+    const pitch = Math.max(-1.2, Math.min(1.4, aimPitch !== undefined && Number.isFinite(aimPitch) ? aimPitch : 0));
+    const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
+    this.classes.onAttack(p, yaw, pitch, WEAPONS[weapon].ranged, t);
+  }
+
+  /** Bots: use the class skill when it is ready. */
+  botSkill(id: string, yaw: number, pitch: number): void {
+    this.handleSkill(id, this.elapsed, yaw, pitch);
+  }
+
+  /** R: the Thức Tỉnh class skill. */
+  handleSkill(id: string, t: number, aimYaw: number, aimPitch: number): void {
+    const p = this.player(id);
+    if (!p || p.state.roundState !== 'ACTIVE' || p.state.downed || t < p.state.stunUntil) return;
+    const pitch = Math.max(-1.2, Math.min(1.4, Number.isFinite(aimPitch) ? aimPitch : 0));
+    this.classes.skill(p, Number.isFinite(aimYaw) ? aimYaw : p.sim.state.yaw, pitch, t);
+  }
+
+  private attackNow(id: string, t: number, aimYaw?: number, aimPitch?: number): void {
     const p = this.player(id);
     if (!p || p.state.roundState !== 'ACTIVE' || p.state.downed || t < (this.attackReady.get(id) ?? 0)) return;
     const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
     const perks = parsePerks(p.state.perks);
     const w = weaponStats(weapon, p.state.weaponTier, perks);
+    w.crit += this.classes.critBonus(p);
+    if (this.classes.pierces(p)) w.pierce = true;
     this.attackReady.set(id, t + w.cooldown);
     const ults = ultimatesFor(perks, weapon, p.state.weaponTier);
     if (p.state.rage >= 1 && ults.length > 0) {
@@ -248,7 +324,7 @@ export class Castle implements ServerMinigame {
     }
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    const fire = (t < p.state.hasteUntil ? PVE.fireMul : 1) * (this.state.lastStand ? LAST_STAND.damageMul : 1);
+    const fire = (t < p.state.hasteUntil ? PVE.fireMul : 1) * (this.state.lastStand ? LAST_STAND.damageMul : 1) * this.classes.damageMul(p, t);
     const roll = (): { dmg: number; crit: boolean } => {
       const crit = this.ctx.rng() < w.crit;
       return { dmg: (crit ? w.damage * 2 : w.damage) * fire, crit };
@@ -316,8 +392,7 @@ export class Castle implements ServerMinigame {
       this.swings.set(id, n);
       if (n % Math.max(1, 4 - tornado) === 0) {
         const len = SKILL.tornadoSpeed * SKILL.tornadoSeconds;
-        this.ctx.flash?.('TORNADO', id, s.x, s.z, s.x + fx * len, s.z + fz * len);
-        this.tornadoes.push({ owner: p, x: s.x, z: s.z, dx: fx, dz: fz, until: t + SKILL.tornadoSeconds, damage: w.damage * SKILL.tornadoDamage * (1 + tornado * 0.25), hit: new Set() });
+        this.addTornado(p, s.x, s.z, fx, fz, w.damage * SKILL.tornadoDamage * (1 + tornado * 0.25), p.state.heroClass === 'SEALER' ? p.state.element : '');
       }
     }
     for (const b of this.alive()) {
@@ -832,9 +907,24 @@ export class Castle implements ServerMinigame {
 
   handlePick(id: string, choice: string): void {
     const p = this.player(id);
+    if (p && isClassId(choice) && p.state.classOffer === choice) {
+      this.awaken(p, choice);
+      return;
+    }
     if (!p || !isPerkId(choice) || !p.state.perkOffer.split(',').includes(choice)) return;
     this.applyPerk(p, choice);
     p.state.perkOffer = '';
+  }
+
+  /** Thức Tỉnh: become `cls` (instead of this break's card). */
+  private awaken(p: GamePlayer, cls: string): void {
+    if (!isClassId(cls) || p.state.heroClass !== '') return;
+    p.state.heroClass = cls;
+    p.state.classOffer = '';
+    p.state.perkOffer = '';
+    p.state.skillReady = this.elapsed;
+    this.ctx.flash?.('AWAKEN', p.id, p.sim.state.x, p.sim.state.z);
+    this.banner(`★ ${p.state.nickname} THỨC TỈNH: ${CLASSES[cls].name.toUpperCase()}!`, this.elapsed, 3);
   }
 
   offerOf(id: string): PerkId[] {
@@ -858,6 +948,7 @@ export class Castle implements ServerMinigame {
     this.hazards.updatePit(t, this.mode === 'WAVE');
     this.hazards.updateSharks(dt, t, this.moatPrey(active, t));
     this.updateTornadoes(dt, t);
+    this.classes.update(dt, t);
     this.elements.update(dt, t, standing);
     this.statusTick(dt, t);
     this.repairGates(dt, t, standing);
@@ -980,9 +1071,13 @@ export class Castle implements ServerMinigame {
       if (st.wave > 0 && !waiting) st.breakUntil = Math.min(st.breakUntil, t + 1.2);
       if (t < st.breakUntil) return;
       for (const p of this.ctx.players) {
-        const first = this.offerOf(p.id)[0];
-        if (first) this.applyPerk(p, first);
+        if (p.state.classOffer !== '') this.awaken(p, p.state.classOffer);
+        else {
+          const first = this.offerOf(p.id)[0];
+          if (first) this.applyPerk(p, first);
+        }
         p.state.perkOffer = '';
+        p.state.classOffer = '';
       }
       st.wave++;
       st.breakUntil = 0;
@@ -1049,6 +1144,10 @@ export class Castle implements ServerMinigame {
     for (const p of this.ctx.players) {
       if (p.state.roundState !== 'ACTIVE') continue;
       p.state.perkOffer = this.dealPerks(p).join(',');
+      if (p.state.heroClass === '') {
+        const ready = classesReady(parsePerks(p.state.perks), p.state.elementLevel, PERK_MAX);
+        p.state.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
+      }
       p.state.gold += GOLD.waveBonus;
       if (isMountId(p.state.mount)) p.state.mountHp = MOUNTS[p.state.mount].hp;
       else this.lastMount.delete(p.id); // a rested mount comes back at full health
@@ -1061,7 +1160,7 @@ export class Castle implements ServerMinigame {
   private dealPerks(p: GamePlayer): PerkId[] {
     const perks = parsePerks(p.state.perks);
     const pool = PERK_IDS.filter((id) =>
-      id === 'FORGE' ? isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && p.state.weaponTier < MAX_TIER - 1
+      id === 'FORGE' ? isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && p.state.weaponTier < this.classes.forgeCap(p, MAX_TIER - 1)
         : id === 'ELEM' ? p.state.element !== '' && p.state.elementLevel < ELEMENT_MAX_LEVEL
           : (perks[id] ?? 0) < PERK_MAX,
     );
@@ -1078,7 +1177,12 @@ export class Castle implements ServerMinigame {
       return;
     }
     if (perk === 'FORGE') {
-      p.state.weaponTier = Math.min(MAX_TIER - 1, p.state.weaponTier + 1);
+      p.state.weaponTier = Math.min(this.classes.forgeCap(p, MAX_TIER - 1), p.state.weaponTier + 1);
+      this.giveWeapon(p, p.state.weapon as WeaponId, p.state.weaponTier);
+      // Picks are counted (Đại Thợ Rèn needs two).
+      const counted = parsePerks(p.state.perks);
+      counted.FORGE = Math.min(PERK_MAX, (counted.FORGE ?? 0) + 1);
+      p.state.perks = formatPerks(counted);
       return;
     }
     const perks = parsePerks(p.state.perks);
@@ -1100,6 +1204,10 @@ export class Castle implements ServerMinigame {
     p.state.shop = '';
     p.state.bag = '';
     p.state.pendingWeapon = '';
+    p.state.heroClass = '';
+    p.state.classOffer = '';
+    p.state.skillReady = 0;
+    p.state.skillUntil = 0;
     p.state.mounts = '';
     p.state.mount = '';
     p.state.mountHp = 0;
@@ -1647,6 +1755,8 @@ export class Castle implements ServerMinigame {
     if (opts.weapon) {
       this.cardEffects(b, by, dealt, t);
       this.elements.onWeaponHit(b, by, t);
+      this.classes.onHit(b, by, dealt, opts.crit === true, t);
+      if (m.state === 'DIE') return; // a class passive finished it off
     }
     if (isBoss(m.kind)) this.addPoints(by.id, dealt * DRAGON.pointsPerHp);
     if (m.kind === 'SLIME_KING' && m.hp > 0) {
@@ -1668,6 +1778,7 @@ export class Castle implements ServerMinigame {
     b.removeAt = t + DIE_SECONDS;
     this.kills.set(by.id, (this.kills.get(by.id) ?? 0) + 1);
     this.comboKill(by, t);
+    this.classes.onKill(b, by, t);
     // Bùng Nổ: your kills blow up (not the ones a blast caused: no endless chains).
     const blast = parsePerks(by.state.perks).BLAST ?? 0;
     if (blast > 0 && !opts.blast) {
@@ -1705,7 +1816,7 @@ export class Castle implements ServerMinigame {
     const perks = parsePerks(by.state.perks);
     const vamp = perks.VAMP ?? 0;
     if (vamp > 0 && !by.state.downed) {
-      const heal = ELEMENTAL.vampPerHit * vamp;
+      const heal = ELEMENTAL.vampPerHit * vamp * this.classes.vampMul(by, t);
       const acc = (this.regen.get(by.id) ?? 0) + heal;
       const whole = Math.floor(acc);
       this.regen.set(by.id, acc - whole);
@@ -1939,6 +2050,14 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Lốc Kiếm (and Phong Ấn Sư's elemental ones). */
+  private addTornado(owner: GamePlayer, x: number, z: number, dx: number, dz: number, damage: number, element: string): void {
+    const len = SKILL.tornadoSpeed * SKILL.tornadoSeconds;
+    const tint = ['FIRE', 'ICE', 'THUNDER', 'WATER', 'WIND', 'EARTH', 'DARK'].indexOf(element) + 1;
+    this.ctx.flash?.('TORNADO', owner.id, x, z, x + dx * len, z + dz * len, tint, 0);
+    this.tornadoes.push({ owner, x, z, dx, dz, until: this.elapsed + SKILL.tornadoSeconds, damage, hit: new Set(), element });
+  }
+
   private updateTornadoes(dt: number, t: number): void {
     for (let i = this.tornadoes.length - 1; i >= 0; i--) {
       const tw = this.tornadoes[i]!;
@@ -1953,6 +2072,7 @@ export class Castle implements ServerMinigame {
         if (tw.hit.has(b.m.id)) continue;
         tw.hit.add(b.m.id);
         this.damage(b, tw.damage, tw.owner, t, { magic: true });
+        if (tw.element) this.classes.applyElement(tw.element, b, tw.owner, t, tw.x - tw.dx, tw.z - tw.dz);
       }
       if (t >= tw.until) this.tornadoes.splice(i, 1);
     }
@@ -2049,7 +2169,7 @@ export class Castle implements ServerMinigame {
         continue;
       }
       const helper = active.find((o) => o !== p && !o.state.downed && Math.hypot(o.sim.state.x - s.x, o.sim.state.z - s.z) < PLAYER_HP.reviveRadius && Math.abs(o.sim.state.y - s.y) < 1.5);
-      p.state.revive = helper ? p.state.revive + dt / PLAYER_HP.reviveSeconds : Math.max(0, p.state.revive - dt * 0.5);
+      p.state.revive = helper ? p.state.revive + (dt / PLAYER_HP.reviveSeconds) * this.classes.reviveMul(helper) : Math.max(0, p.state.revive - dt * 0.5);
       if (p.state.revive >= 1) {
         this.standUp(p, PLAYER_HP.reviveHp, t);
         this.ctx.tryRescue?.(p.id);

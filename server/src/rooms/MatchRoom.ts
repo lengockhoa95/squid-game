@@ -2,7 +2,7 @@ import { Room, type Client } from '@colyseus/core';
 import {
   ERROR_CODES, IN_MATCH_PHASES, MAX_PLAYERS, MSG, PATCH_MS, PLAYGROUND_SPAWNS, RECONNECT_SECONDS, SIM_DT, SIM_HZ,
   DEFAULT_NPC_DIFFICULTIES, isDifficulty, parseCast, parseElementsToggle, parseGameAction, parseMoveBatch, parseNpcConfig,
-  CASTLE_WAVE_OPTIONS, CHARACTER_IDS, isPerkId, ELEMENT_IDS, MINIGAME_IDS, characterFor, isCharacterId, parseItemToggle, parsePickCard, parsePickElement, sanitizeNickname,
+  CASTLE_WAVE_OPTIONS, CHARACTER_IDS, isPerkId, isClassId, ELEMENT_IDS, MINIGAME_IDS, characterFor, isCharacterId, parseItemToggle, parsePickCard, parsePickElement, sanitizeNickname,
   type ErrorCodeName, type JoinOptions, type MinigameId, type Phase,
 } from '@sp/shared';
 import { MatchState } from '@sp/shared/schema';
@@ -37,6 +37,7 @@ const RATE_LIMITS = {
   [MSG.HOOK]: { perSecond: 4, burst: 4 },
   [MSG.CASTLE_BUY]: { perSecond: 6, burst: 8 },
   [MSG.CASTLE_SWAP]: { perSecond: 8, burst: 8 },
+  [MSG.CASTLE_SKILL]: { perSecond: 4, burst: 4 },
   [MSG.CASTLE_MOUNT]: { perSecond: 4, burst: 4 },
   [MSG.PICK_CHARACTER]: { perSecond: 6, burst: 6 },
   [MSG.ATTACK]: { perSecond: 12, burst: 6 },
@@ -161,7 +162,13 @@ export class MatchRoom extends Room {
     this.onMessage(MSG.CASTLE_PERK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_PERK)) return;
       const perk = (msg as { perk?: unknown } | null)?.perk;
-      if (isPerkId(perk)) this.controller.pickInGame(client.sessionId, perk);
+      if (isPerkId(perk) || isClassId(perk)) this.controller.pickInGame(client.sessionId, perk);
+    });
+    this.onMessage(MSG.CASTLE_SKILL, (client, msg: unknown) => {
+      if (!this.allow(client, MSG.CASTLE_SKILL)) return;
+      const m = msg as { yaw?: unknown; pitch?: unknown } | null;
+      if (typeof m?.yaw !== 'number' || typeof m.pitch !== 'number' || !Number.isFinite(m.yaw) || !Number.isFinite(m.pitch)) return;
+      this.controller.skill(client.sessionId, m.yaw, m.pitch);
     });
     this.onMessage(MSG.ATTACK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.ATTACK)) return;

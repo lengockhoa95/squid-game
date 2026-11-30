@@ -1,4 +1,5 @@
 export * from './castleMap.ts';
+export * from './castleClasses.ts';
 
 /**
  * Thủ Thành: defend the castle gate against waves of monsters (slimes, skeletons, bats); every

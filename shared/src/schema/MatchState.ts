@@ -61,6 +61,11 @@ export const PlayerState = schema(
     bag: t.string(),
     /** Túi đầy: a weapon waiting for "drop which one?" ("SWORD:2:S1" shop slot / "SWORD:2:P17" pickup id). */
     pendingWeapon: t.string(),
+    /** Thức Tỉnh: awakened class ('' = none), the class card on offer, R skill ready at / active until (game time). */
+    heroClass: t.string(),
+    classOffer: t.string(),
+    skillReady: t.float32(),
+    skillUntil: t.float32(),
     /** Thú cưỡi: owned ("WOLF,DRAGON"), the one ridden now ('' = on foot) and its health. */
     mounts: t.string(),
     mount: t.string(),

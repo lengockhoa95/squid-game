@@ -59,6 +59,8 @@ export interface GameScene {
   onAttack?(ray: AimRay): void;
   /** Thủ Thành: fire the grappling hook along the aim ray. */
   onHook?(ray: AimRay): void;
+  /** R: the class skill — 'down' / 'up' (held skills aim while down), 'tap' (touch). */
+  onSkill?(ray: AimRay, phase: 'down' | 'up' | 'tap'): void;
   /** Boxes the camera must not pass through (walls, towers). */
   cameraBlockers?(): readonly Box[];
   /** Combat games: left click attacks, right click uses the element. */

@@ -826,6 +826,96 @@ describe('Castle (Thủ Thành)', () => {
     expect(match.castle!.pickups.some((x) => x.id === 951)).toBe(false);
   });
 
+  it('Thức Tỉnh: two maxed lines unlock a class card; awakening sets the class and its R skill cools down', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { classesReady, CLASSES, CLASS_IDS } = await import('@sp/shared');
+    expect(CLASS_IDS.length).toBe(16);
+    expect(classesReady({ HASTE: 3, TORNADO: 3 }, 1, 3)).toEqual(['WINDBLADE']);
+    expect(classesReady({ HASTE: 3, TORNADO: 2 }, 1, 3)).toEqual([]);
+    expect(classesReady({ HASTE: 3 }, 5, 3)).toEqual(['ELEM_BLADE']);
+    expect(classesReady({ FORGE: 2, POWER: 3 }, 1, 3)).toContain('BLACKSMITH');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.classOffer = 'WINDBLADE';
+    game.handlePick(p.id, 'SPEAR_GOD'); // not the one on offer
+    expect(p.state.heroClass).toBe('');
+    game.handlePick(p.id, 'WINDBLADE');
+    expect(p.state.heroClass).toBe('WINDBLADE');
+    expect(p.state.classOffer).toBe('');
+    game.handleSkill(p.id, 1, 0, 0);
+    expect(p.state.skillReady).toBeCloseTo(1 + CLASSES.WINDBLADE.skill.cooldown);
+    const ready = p.state.skillReady;
+    game.handleSkill(p.id, 2, 0, 0); // still cooling down
+    expect(p.state.skillReady).toBe(ready);
+  });
+
+  it('Thức Tỉnh: every class skill (R) works against monsters', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, CLASS_IDS } = await import('@sp/shared');
+    const buffs = new Set(['BLOOD_FIEND', 'SHADOW_BLADE', 'BLACKSMITH']);
+    for (const cls of CLASS_IDS) {
+      const { ctx, players, match } = makeContext(1);
+      const game = new Castle();
+      game.initialize(ctx);
+      let t = run(game, players, 0, CASTLE.prepSeconds + 12);
+      const p = players[0]!;
+      p.state.heroClass = cls;
+      p.state.element = 'FIRE';
+      p.state.elementLevel = 5;
+      p.state.weapon = 'SWORD';
+      p.state.weaponTier = 1;
+      p.sim.reset(30, 22, 0);
+      const mons = match.castle!.monsters.filter((m) => m.state !== 'DIE' && m.y < 2).slice(0, 6);
+      expect(mons.length, cls).toBeGreaterThan(0);
+      mons.forEach((m, i) => {
+        m.x = 30 + (i % 3) - 1;
+        m.z = (cls === 'FROSTFIRE' ? 25.2 : 29) + Math.floor(i / 3) * 1.5; // the orbs circle 3 m out
+      });
+      const before = mons.reduce((a, m) => a + m.hp, 0);
+      game.handleSkill(p.id, t, 0, -0.15);
+      expect(p.state.skillReady, cls).toBeGreaterThan(t);
+      if (buffs.has(cls)) {
+        if (cls !== 'BLACKSMITH') expect(p.state.skillUntil, cls).toBeGreaterThan(t);
+        continue;
+      }
+      t = run(game, players, t, 4.5);
+      const after = mons.reduce((a, m) => a + Math.max(0, m.hp), 0);
+      expect(after, cls).toBeLessThan(before);
+    }
+  });
+
+  it('Thức Tỉnh passives: element blades fly out, Huyết Ma hits harder when hurt, Thần Xạ crits more', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 12);
+    const p = players[0]!;
+    p.state.heroClass = 'ELEM_BLADE';
+    p.state.element = 'FIRE';
+    p.state.weapon = 'SWORD';
+    p.sim.reset(30, 22, 0);
+    const m = match.castle!.monsters.find((x) => x.state !== 'DIE' && x.y < 2)!;
+    m.x = 30;
+    m.z = 28; // out of sword reach, in the blade's path
+    const hp = m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    t = run(game, players, t, 0.6);
+    expect(m.hp).toBeLessThan(hp);
+    // Huyết Ma: the same hit is stronger at low health; Thần Xạ: extra crit chance.
+    const classes = (game as unknown as { classes: { damageMul(p: unknown, t: number): number; critBonus(p: unknown): number } }).classes;
+    p.state.heroClass = 'BLOOD_FIEND';
+    p.state.hp = 100;
+    const full = classes.damageMul(p, t);
+    p.state.hp = 20;
+    expect(classes.damageMul(p, t)).toBeGreaterThan(full * 1.5);
+    p.state.heroClass = 'DEADEYE';
+    expect(classes.critBonus(p)).toBeGreaterThan(0);
+  });
+
   it('mounts: buy the dragon, it flies; hits land on the mount; G gets off and on', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MOUNTS, FLY_HEIGHT, effectStep, createElementField } = await import('@sp/shared');

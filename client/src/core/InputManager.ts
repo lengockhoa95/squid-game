@@ -10,6 +10,8 @@ export interface InputHandlers {
   onToggleDebug(): void;
   /** Any game key pressed (not repeated). */
   onKeyPress(code: string): void;
+  /** A game key went up (R: release the aimed class skill). */
+  onKeyRelease?(code: string): void;
 }
 
 const FORWARD_KEYS = ['KeyW', 'ArrowUp'];
@@ -21,7 +23,7 @@ export const CROSSHAIR_NDC_Y = 0.3;
 
 const GAME_KEYS = new Set([
   ...FORWARD_KEYS, ...BACK_KEYS, ...LEFT_KEYS, ...RIGHT_KEYS,
-  'Space', 'KeyQ', 'KeyE', 'KeyX', 'KeyF', 'KeyR', 'KeyG', 'KeyC', 'F3', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
+  'Space', 'KeyQ', 'KeyE', 'KeyX', 'KeyF', 'KeyR', 'KeyT', 'KeyG', 'KeyC', 'F3', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ]);
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -232,7 +234,8 @@ export class InputManager {
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
+    const had = this.keys.delete(e.code);
+    if (had && this.enabled) this.handlers.onKeyRelease?.(e.code);
   };
 
   private readonly onBlur = (): void => {

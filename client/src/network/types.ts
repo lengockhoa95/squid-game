@@ -24,6 +24,10 @@ export interface NetPlayer {
   readonly lastSeq: number;
   readonly element: string;
   readonly elementReadyAt: number;
+  /** Thức Tỉnh class and its R skill timing (Thủ Thành). */
+  readonly heroClass: string;
+  readonly skillReady: number;
+  readonly skillUntil: number;
   readonly stunUntil: number;
   readonly hasteUntil: number;
   readonly blindUntil: number;
@@ -58,6 +62,8 @@ export interface MatchNetAdapter {
   sendAttack(aimYaw: number, aimPitch: number): void;
   /** Thủ Thành: fire the grappling hook toward (yaw, pitch). */
   sendHook(aimYaw: number, aimPitch: number): void;
+  /** Thức Tỉnh class skill (R). */
+  sendSkill(aimYaw: number, aimPitch: number): void;
   /** Thủ Thành shop / weapon bag. */
   castleBuy(item: string): void;
   castleSwap(slot: number): void;

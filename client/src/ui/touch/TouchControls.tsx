@@ -149,6 +149,19 @@ export function TouchControls({ engine }: { engine: RefObject<GameEngine | null>
       {combat && (
         <button
           type="button"
+          className="touch-btn touch-skill"
+          aria-label={vi.touchSkill}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            engine.current?.skill();
+          }}
+        >
+          {vi.touchSkill}
+        </button>
+      )}
+      {combat && (
+        <button
+          type="button"
           className="touch-btn touch-mount"
           aria-label={vi.touchMount}
           onPointerDown={(e) => {

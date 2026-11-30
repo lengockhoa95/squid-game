@@ -121,7 +121,7 @@ export class WeaponFx {
    * to the rarity colour inside. It sweeps across (`sweep` s) then fades (`life` s).
    * `tilt` rolls the slash plane around the forward axis (0 flat, ±0.5 diagonal, 1.3 overhead).
    */
-  crescent(at: V3, yaw: number, radius: number, width: number, half: number, tilt: number, color: THREE.Color, sweep: number, life: number, reverse: boolean, delay = 0): void {
+  crescent(at: V3, yaw: number, radius: number, width: number, half: number, tilt: number, color: THREE.Color, sweep: number, life: number, reverse: boolean, delay = 0): THREE.Group {
     const SEG = 24;
     const COLS = 4; // edge (white) → body → body → inside (clear)
     const pos = new Float32Array((SEG + 1) * COLS * 3);
@@ -200,6 +200,7 @@ export class WeaponFx {
       mat.dispose();
       glowMat.dispose();
     });
+    return g;
   }
 
   /** Spear: a long pointed spike of light plus a ring at the tip. */
@@ -339,7 +340,7 @@ export class WeaponFx {
    * `shape` 'tail' fades toward `a`; 'spike' is thick at `a` and pointed at `b`.
    * Returns a setter to move it, plus the round dot texture (for heads).
    */
-  private ribbon(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number, fadeIn: number, shape: 'tail' | 'spike' | 'beam'): { set: (a: THREE.Vector3, b: THREE.Vector3) => void; dot: THREE.Texture } {
+  ribbon(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number, fadeIn: number, shape: 'tail' | 'spike' | 'beam'): { set: (a: THREE.Vector3, b: THREE.Vector3) => void; dot: THREE.Texture } {
     const pos = new Float32Array(RIBBON_COLS.length * 2 * 3);
     const col = new Float32Array(RIBBON_COLS.length * 2 * 4);
     const c = new THREE.Color(color);
@@ -502,7 +503,7 @@ export class WeaponFx {
     this.debris(p, this.chipGeo, this.chipMat(color), crit ? 6 : 3, 3.2, 0.55);
   }
 
-  private chipMat(color: number): THREE.MeshLambertMaterial {
+  chipMat(color: number): THREE.MeshLambertMaterial {
     let m = this.chipMats.get(color);
     if (!m) {
       m = new THREE.MeshLambertMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(0.25) });
@@ -512,7 +513,7 @@ export class WeaponFx {
   }
 
   /** Small solid bits flying out with gravity, shrinking away. */
-  private debris(p: V3, geo: THREE.BufferGeometry, mat: THREE.Material, count: number, speed: number, life: number, scale = 1): void {
+  debris(p: V3, geo: THREE.BufferGeometry, mat: THREE.Material, count: number, speed: number, life: number, scale = 1): void {
     if (this.fx.busy > 280) count = Math.min(count, 1);
     const floor = Math.max(0, p.y - 1.5);
     for (let i = 0; i < count; i++) {
@@ -540,7 +541,7 @@ export class WeaponFx {
 
 let dot: THREE.Texture | null = null;
 /** A soft round glow (canvas), white at the centre. */
-function dotTexture(): THREE.Texture {
+export function dotTexture(): THREE.Texture {
   if (dot) return dot;
   const c = document.createElement('canvas');
   c.width = c.height = 64;

@@ -30,7 +30,9 @@ export class CastleStrategy implements NpcStrategy {
 
     // Weapon card between waves: pick one after a short "thinking" pause.
     const offer = this.game.offerOf(bot.id);
-    if (offer.length > 0 && bot.chance(dt * 0.8)) {
+    // Thức Tỉnh: always awaken when a class is on offer.
+    if (bot.state.classOffer !== '' && bot.chance(dt * 0.8)) this.game.handlePick(bot.id, bot.state.classOffer);
+    else if (offer.length > 0 && bot.chance(dt * 0.8)) {
       // Prefer upgrading the weapon, then a line that is closest to its ultimate.
       const perks = parsePerks(bot.state.perks);
       const pick = offer.includes('FORGE') && bot.chance(0.6) ? 'FORGE' : [...offer].sort((a, b) => (perks[b] ?? 0) - (perks[a] ?? 0))[0]!;
@@ -109,6 +111,7 @@ export class CastleStrategy implements NpcStrategy {
         const yaw = Math.atan2(dx, dz);
         const pitch = Math.atan2(this.game.aimHeight(target) - (s.y + 1), d);
         io.attack(yaw, pitch);
+        if (bot.state.heroClass !== '' && bot.chance(0.2)) this.game.botSkill(bot.id, yaw, pitch);
       }
     }
     // Hop when stuck on a low wall.

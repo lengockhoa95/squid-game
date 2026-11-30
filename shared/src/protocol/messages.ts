@@ -26,6 +26,8 @@ export const MSG = {
   HOOK: 'hook',
   CASTLE_BUY: 'castleBuy',
   CASTLE_SWAP: 'castleSwap',
+  /** Thức Tỉnh: the class skill (R), aimed like an attack. */
+  CASTLE_SKILL: 'castleSkill',
   CASTLE_MOUNT: 'castleMount',
   /** Lobby: pick your character {id}. */
   PICK_CHARACTER: 'pickCharacter',

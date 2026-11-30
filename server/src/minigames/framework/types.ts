@@ -59,6 +59,8 @@ export interface ServerMinigame {
   elementTarget?(botId: string): { x: number; z: number } | null;
   /** In-round choice (Thủ Thành weapon card after a wave). */
   handlePick?(id: string, choice: string): void;
+  /** Class skill on R (Thủ Thành Thức Tỉnh). */
+  handleSkill?(id: string, gameTime: number, aimYaw: number, aimPitch: number): void;
   /** In-round shop purchase (Thủ Thành). */
   handleBuy?(id: string, item: string): void;
   /** Switch to a weapon in the bag (Thủ Thành). */

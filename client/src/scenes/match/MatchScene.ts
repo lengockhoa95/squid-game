@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { combatFeel } from '../../fx/DamageNumbers.ts';
+import { skillAim } from '../../core/CameraManager.ts';
 import type { MatchState } from '@sp/shared/schema';
 import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import {
-  CARDS, ELEMENTS, INPUT_BATCH, MINIGAMES, MOUNTS, isMountId, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, MOUNTS, isMountId, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -265,6 +266,30 @@ class MatchScene implements GameScene {
     if (aim) this.net.sendHook(aim.yaw, aim.pitch);
   }
 
+  /** Thần Xạ holds R to aim (zoomed in); every other class fires on the key press. */
+  private skillAiming = false;
+
+  onSkill(ray: AimRay, phase: 'down' | 'up' | 'tap'): void {
+    const me = this.localPlayer();
+    if (!me || !me.alive || me.roundState !== 'ACTIVE' || me.downed || !this.combatAim() || me.heroClass === '') return;
+    const held = me.heroClass === 'DEADEYE';
+    if (held && phase === 'down') {
+      if (this.net.getState()!.gameTime < me.skillReady) return;
+      this.skillAiming = true;
+      skillAim.zoom = true;
+      return;
+    }
+    if (phase === 'up' && !(held && this.skillAiming)) return;
+    if (phase === 'down' && held) return;
+    this.skillAiming = false;
+    skillAim.zoom = false;
+    const aim = this.aimFrom(ray, 1.0, true);
+    if (!aim) return;
+    this.faceToward(this.net.localId, aim.yaw);
+    combatFeel.lastAttack = performance.now();
+    this.net.sendSkill(aim.yaw, aim.pitch);
+  }
+
   /**
    * Third-person aiming: find what the camera ray points at (a monster, a wall, the ground or far
    * away) and return the yaw / pitch from the character's chest to that point.
@@ -510,7 +535,11 @@ class MatchScene implements GameScene {
       if (p.airJumps > actor.airJumps && !(p.id === this.net.localId && this.local)) actor.model.flip();
       actor.airJumps = p.airJumps;
       actor.model.setElement(p.element);
-      actor.model.setAura(this.awakenColor(p.cards));
+      // Thức Tỉnh: the class colour glows under you; Huyết Ma Hóa makes you bigger.
+      actor.model.setAura(isClassId(p.heroClass) ? CLASSES[p.heroClass].color : this.awakenColor(p.cards));
+      const giant = p.heroClass === 'BLOOD_FIEND' && (state.gameTime ?? 0) < p.skillUntil ? 1.35 : 1;
+      const sc = actor.model.group.scale;
+      if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
       if (p.id === this.net.localId) this.syncLocal(p, actor, now);
       else actor.interp.push(now, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz), p.grounded);

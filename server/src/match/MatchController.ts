@@ -178,6 +178,14 @@ export class MatchController {
     this.game.handleHook(id, this.d.state.gameTime, yaw, pitch);
   }
 
+  /** Thức Tỉnh class skill (R, Thủ Thành). */
+  skill(id: string, yaw: number, pitch: number): void {
+    if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleSkill) return;
+    const p = this.participant(id);
+    if (!p || !p.state.alive || p.state.roundState !== 'ACTIVE') return;
+    this.game.handleSkill(id, this.d.state.gameTime, yaw, pitch);
+  }
+
   /** In-round pick (Thủ Thành weapon cards). */
   pickInGame(id: string, choice: string): void {
     if (this.phase !== 'ROUND_PLAYING' || !this.game?.handlePick) return;

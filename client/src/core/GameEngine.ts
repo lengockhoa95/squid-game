@@ -91,8 +91,12 @@ export class GameEngine {
       onToggleDebug: () => this.opts.onToggleDebug(),
       onKeyPress: (code) => {
         if (code === 'KeyF') this.castAtPointer();
-        else if (code === 'KeyR') this.scenes.active?.onHook?.(this.aimRay());
+        else if (code === 'KeyT') this.scenes.active?.onHook?.(this.aimRay());
+        else if (code === 'KeyR') this.scenes.active?.onSkill?.(this.aimRay(), 'down');
         else this.scenes.active?.onKeyPress?.(code);
+      },
+      onKeyRelease: (code) => {
+        if (code === 'KeyR') this.scenes.active?.onSkill?.(this.aimRay(), 'up');
       },
     });
   }
@@ -145,6 +149,11 @@ export class GameEngine {
   /** Touch "Cưỡi" button: same as the G key. */
   mount(): void {
     this.scenes.active?.onKeyPress?.('KeyG');
+  }
+
+  /** Touch "Chiêu" button: the class skill (aimed skills fire at once). */
+  skill(): void {
+    this.scenes.active?.onSkill?.(this.aimRay(), 'tap');
   }
 
   /** Touch "Móc" button: grappling hook along the crosshair. */

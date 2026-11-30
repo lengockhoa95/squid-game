@@ -6,6 +6,9 @@ const DEG = Math.PI / 180;
 /** Screen shake strength (metres of jitter); effects raise it, the camera lets it decay. */
 export const cameraShake = { amount: 0 };
 
+/** Thần Xạ aiming (hold R): the camera zooms in (narrower field of view). */
+export const skillAim = { zoom: false };
+
 /** Add a shake (the strongest one wins). */
 export function shake(amount: number): void {
   cameraShake.amount = Math.min(1.2, Math.max(cameraShake.amount, amount));
@@ -81,6 +84,11 @@ export class CameraManager {
    *   The camera only auto-aligns when the user has not rotated it manually for a while.
    */
   update(dt: number, target: Readonly<THREE.Vector3>, autoAlignYaw: number | null): void {
+    const fov = skillAim.zoom ? 24 : 55;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 10);
+      this.camera.updateProjectionMatrix();
+    }
     if (!this.hasFocus) {
       this.focus.copy(target);
       this.hasFocus = true;

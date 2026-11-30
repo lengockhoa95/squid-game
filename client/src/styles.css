@@ -1002,3 +1002,20 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-bag-full p { margin: 8px 0 0; font-size: 12px; opacity: 0.7; }
 @media (max-width: 600px) { .bag-full-slots { grid-template-columns: repeat(2, 1fr); } }
 .bag-full-sell { color: #ffd23f; font-size: 11px; font-weight: 800; }
+/* Thức Tỉnh: the awaken card and the class skill (R) box. */
+.perk-pick .awaken-card { margin-top: 10px; width: 100%; border-width: 3px; border-color: var(--perk); background: linear-gradient(135deg, rgba(255, 210, 63, 0.22), rgba(16, 14, 28, 0.92) 60%); box-shadow: 0 0 22px color-mix(in srgb, var(--perk) 60%, transparent); animation: awaken-glow 1.4s ease-in-out infinite alternate; }
+.awaken-card em { font-style: normal; color: #ffd23f; font-weight: 900; letter-spacing: 2px; font-size: 12px; }
+.awaken-card strong { font-size: 18px !important; }
+.awaken-card small { opacity: 0.7; font-size: 11px; }
+@keyframes awaken-glow { from { box-shadow: 0 0 10px color-mix(in srgb, var(--perk) 40%, transparent); } to { box-shadow: 0 0 28px color-mix(in srgb, var(--perk) 80%, transparent); } }
+.castle-class { position: absolute; left: 12px; bottom: 86px; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 999px; background: rgba(16, 14, 28, 0.85); border: 2px solid var(--cls); color: #fff; pointer-events: auto; }
+.class-skill { position: relative; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(rgba(0, 0, 0, 0.65) calc(var(--cd, 0) * 360deg), color-mix(in srgb, var(--cls) 55%, #000) 0); border: 2px solid var(--cls); }
+.class-skill b { font-size: 16px; line-height: 1; color: #fff; text-shadow: 0 1px 2px #000; }
+.class-skill span { position: absolute; bottom: -2px; font-size: 9px; font-weight: 800; white-space: nowrap; color: #ffd23f; text-shadow: 0 1px 2px #000; }
+.castle-class.is-ready .class-skill { box-shadow: 0 0 14px var(--cls); }
+.castle-class.is-ready .class-skill span { display: none; }
+.castle-class.is-active { box-shadow: 0 0 18px var(--cls); }
+.class-text { display: flex; flex-direction: column; line-height: 1.15; }
+.class-text strong { color: var(--cls); font-size: 13px; }
+.class-text span { font-size: 11px; opacity: 0.8; }
+.touch-skill { right: 210px; bottom: 190px; background: rgba(199, 125, 255, 0.5); }

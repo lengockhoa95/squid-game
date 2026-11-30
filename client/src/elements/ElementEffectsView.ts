@@ -9,6 +9,7 @@ import { NameTag } from '../player/NameTag.ts';
 import { audio } from '../audio/AudioManager.ts';
 import { Particles, fxTexture } from '../fx/Particles.ts';
 import { WeaponFx } from '../fx/WeaponFx.ts';
+import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
 interface Drawn {
@@ -54,6 +55,8 @@ export class ElementEffectsView {
   readonly fx = new Particles();
   /** Slashes, bullets, arrows, shells (Thủ Thành weapons). */
   readonly weapons = new WeaponFx(this.fx);
+  /** Thức Tỉnh class passives / skills. */
+  private readonly classFx = new ClassFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 
@@ -157,6 +160,8 @@ export class ElementEffectsView {
   }
 
   dispose(): void {
+    this.classFx.dispose();
+    this.shadowMat.dispose();
     this.weapons.dispose();
     this.fx.dispose();
     this.ropeMat.dispose();
@@ -178,7 +183,11 @@ export class ElementEffectsView {
     this.res.dispose();
   }
 
+  private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x6a4bd6, transparent: true, opacity: 0.55, depthWrite: false });
+
   private create(e: ElementEffect, state: MatchState): Drawn {
+    const cls = this.classFx.create(e);
+    if (cls) return { object: cls, kind: e.kind };
     switch (e.kind) {
       case 'PILLAR': {
         // A craggy stone column: three rough rocks stacked (centred like the old cylinder).
@@ -221,10 +230,23 @@ export class ElementEffectsView {
         return { object: new THREE.Mesh(this.geo.disc, this.mat.puddle), kind: e.kind };
       case 'BOLT':
         return { object: new THREE.Group(), kind: e.kind }; // a jagged bolt of beams (spawnFx)
+      case 'SHADOW':
       case 'CLONE': {
         const look = SLOT_LOOKS[e.slot] ?? SLOT_LOOKS[0]!;
         const owner = state.players.get(e.owner);
         const model = createCharacterBody(this.materials, e.slot, owner?.character ?? '');
+        if (e.kind === 'SHADOW') {
+          // Vạn Ảnh: a see-through violet copy (no name tag).
+          model.group.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.material = this.shadowMat;
+            mesh.castShadow = false;
+          });
+          if (owner && owner.weapon in WEAPONS) model.setWeapon(WEAPONS[owner.weapon as keyof typeof WEAPONS].model, owner.weaponTier);
+          this.fx.sprite({ tex: 'magic_01', color: 0x8a7bff, pos: { x: e.x, y: e.y + 0.9, z: e.z }, life: 0.5, size: 2.4, size1: 0.4, spin: 4 });
+          return { object: model.group, kind: e.kind, clone: { model, tag: null } };
+        }
         model.setElement('CLONE'); // same body, tattoo and name as the caster: clones are indistinguishable
         // …and the same weapon (they fight with it).
         if (owner && owner.weapon in WEAPONS) model.setWeapon(WEAPONS[owner.weapon as keyof typeof WEAPONS].model, owner.weaponTier);
@@ -292,6 +314,7 @@ export class ElementEffectsView {
     const life = Math.max(0.01, e.until - e.start);
     const f = Math.min(1, age / life);
     const o = d.object;
+    if (this.classFx.animate(o, e, age, f, dt)) return;
     switch (d.kind) {
       case 'PILLAR': {
         const rise = Math.min(1, age / 0.25);
@@ -385,6 +408,7 @@ export class ElementEffectsView {
         }
         break;
       }
+      case 'SHADOW':
       case 'CLONE': {
         const c = d.clone!;
         const g = c.model.group;
@@ -451,7 +475,8 @@ export class ElementEffectsView {
           const a = gameTime * 14 + k * 2.1;
           const yy = 0.3 + k * 0.7;
           const r = 0.4 + k * 0.35;
-          this.fx.sprite({ tex: 'twirl_01', color: k === 1 ? 0xbfffe0 : 0x7bffb0, pos: { x: x + Math.cos(a) * r, y: e.y + yy, z: z + Math.sin(a) * r }, life: 0.25, size: 0.9 + k * 0.4, size1: 0.3, spin: 8, opacity: 0.9, additive: false });
+          const tint = TORNADO_TINT[Math.round(e.y1)] ?? 0x7bffb0;
+          this.fx.sprite({ tex: 'twirl_01', color: k === 1 ? 0xffffff : tint, pos: { x: x + Math.cos(a) * r, y: e.y + yy, z: z + Math.sin(a) * r }, life: 0.25, size: 0.9 + k * 0.4, size1: 0.3, spin: 8, opacity: 0.9, additive: false });
         }
         break;
       }
@@ -486,6 +511,10 @@ export class ElementEffectsView {
   /** One-shot particle bursts when an effect first appears. */
   private spawnFx(e: ElementEffect, state: MatchState): void {
     const fx = this.fx;
+    if (this.classFx.handles(e.kind)) {
+      this.classFx.burst(e, this.localId);
+      return;
+    }
     switch (e.kind) {
       case 'SHOT': {
         const owner = state.players.get(e.owner);
@@ -674,6 +703,11 @@ export class ElementEffectsView {
     else if (kind === 'ENRAGE') audio.play('rumble', 0.3);
     else if (kind === 'HOOK') audio.play('whoosh', 0.2);
     else if (kind === 'MSHOT') audio.play('whoosh', 0.06);
+    else if (kind === 'ZAP') audio.play('zap', 0.05);
+    else if (kind === 'POP' || kind === 'SHATTER' || kind === 'SHOCK') audio.play('hit', 0.12);
+    else if (kind === 'ESLASH' || kind === 'WIND_RING') audio.play('whoosh', 0.1);
+    else if (kind === 'SPEAR_DROP' || kind === 'METEOR' || kind === 'DOOMSHOT' || kind === 'BLOOD_BURST') audio.play('rumble', 0.3);
+    else if (kind === 'AWAKEN') audio.play('win', 0.2);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

@@ -150,6 +150,7 @@ class NetworkManager {
       pickCard: (card: CardId) => this.room?.send(MSG.PICK_CARD, { card }),
       sendAttack: (yaw: number, pitch: number) => this.room?.send(MSG.ATTACK, { yaw, pitch }),
       sendHook: (yaw: number, pitch: number) => this.room?.send(MSG.HOOK, { yaw, pitch }),
+      sendSkill: (yaw: number, pitch: number) => this.room?.send(MSG.CASTLE_SKILL, { yaw, pitch }),
       castleBuy: (item: string) => this.room?.send(MSG.CASTLE_BUY, { item }),
       castleSwap: (slot: number) => this.room?.send(MSG.CASTLE_SWAP, { slot }),
       castleMount: () => this.room?.send(MSG.CASTLE_MOUNT),
