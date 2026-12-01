@@ -304,11 +304,14 @@ export function ClassPaths({ pick, perks, elemLevel, gems }: { pick: PerkId; per
   const label = (n: string): string => (n.startsWith('GEM_') ? GEMS[n.slice(4) as GemId].name : n === 'ELEM' ? vi.castleElemLevel : PERKS[n as PerkId].name);
   return (
     <span className="perk-paths">
-      {paths.map((c) => (
-        <span key={c.id} className={`perk-path ${c.left === 0 ? 'is-ready' : ''}`} style={{ '--cls': CLASSES[c.id].color } as CSSProperties}>
+      {paths.map((c, i) => (
+        <span key={c.id} className={`perk-path ${c.left === 0 ? 'is-ready' : ''}`} style={{ '--cls': CLASSES[c.id].color } as CSSProperties} title={`${CLASSES[c.id].name}\n${CLASSES[c.id].passive}\nR · ${CLASSES[c.id].skill.name}: ${CLASSES[c.id].skill.desc}`}>
           <b>→ {CLASSES[c.id].name}</b>
           {c.left === 0 ? <em> · THỨC TỈNH ĐƯỢC!</em> : null}
           <small>{c.needs.map((n) => `${label(n.need)} ${n.need.startsWith('GEM_') ? (n.done ? '✓' : '✗') : `${n.have}/${n.max}`}`).join(' · ')}</small>
+          {/* What the closest class gives (the other one on hover): its passive and its R skill. */}
+          {i === 0 && <span className="perk-path-desc">{CLASSES[c.id].passive}</span>}
+          {i === 0 && <span className="perk-path-desc"><b>R · {CLASSES[c.id].skill.name}:</b> {CLASSES[c.id].skill.desc}</span>}
         </span>
       ))}
     </span>

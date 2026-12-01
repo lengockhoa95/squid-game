@@ -1115,3 +1115,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .perk-path small { opacity: 0.75; font-size: 11px; }
 .perk-path em { font-style: normal; color: #ffd23f; font-weight: 800; }
 .perk-path.is-ready b { text-shadow: 0 0 8px var(--cls); }
+.shop-extras button.shop-held b { color: var(--rarity, #fff); }
+.shop-extras button.shop-held { border-color: var(--rarity, #ffd23f); }
+.castle-shop-backdrop .shop-held-row { margin: 0 0 10px; }
+.perk-path-desc { font-size: 11px; line-height: 1.3; opacity: 0.85; color: #e8e4ff; }
+.perk-path-desc b { color: var(--cls); font-size: 11px; }
+.perk-path + .perk-path { margin-top: 4px; }

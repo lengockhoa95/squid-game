@@ -92,6 +92,9 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
   const kit = parseKit(v.shop);
   const held = v.weapon in WEAPONS ? (v.weapon as WeaponId) : null;
   const heldGem = bag.find((b) => b?.weapon === v.weapon)?.gem ?? '';
+  // Bán nhanh: everything in the bag but the weapon in hand.
+  const rest = bag.filter((b): b is NonNullable<typeof b> => !!b && b.weapon !== v.weapon);
+  const restGold = rest.reduce((n, b) => n + Math.floor(weaponPrice(b.weapon, b.tier) * GOLD.sellFrac), 0);
   return (
     <>
       <div className="castle-gold">◉ {v.gold}</div>
@@ -149,6 +152,21 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
           <p className={`shop-hint ${hasAvatar(v.tier, kit.armor) ? 'is-on' : ''}`}>✦ {hasAvatar(v.tier, kit.armor) ? vi.castleAvatarOn : vi.castleAvatarHint}</p>
           <div className="shop-body">
           <section className="shop-col">
+          <h4>{vi.castleShopHeld}</h4>
+          <div className="shop-extras shop-held-row">
+            <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>
+            <button type="button" disabled={v.gold < GOLD.repair} onClick={() => net.castleBuy('REPAIR')}>{vi.castleRepair} ◉ {GOLD.repair}</button>
+            {/* Upgrade / sell act on the weapon in hand: named, in its rarity colour, so nothing gets upgraded by mistake. */}
+            <button type="button" className="shop-held" style={{ '--rarity': RARITIES[v.tier]!.color } as CSSProperties} disabled={v.gold < upgradePrice(v.tier) || !held || held === 'FIST' || v.tier >= MAX_TIER} onClick={() => net.castleBuy('UPGRADE')}>
+              {!held || held === 'FIST' ? `${vi.castleUpgrade}: ${vi.castleNoWeapon}` : v.tier >= MAX_TIER ? <>{vi.castleUpgrade} <b>{WEAPONS[held].name}</b> · {vi.castleMountMax}</> : <>{vi.castleUpgrade} <b>{WEAPONS[held].name}</b> {RARITIES[v.tier]!.name} → {RARITIES[v.tier + 1]!.name} ◉ {upgradePrice(v.tier)}</>}
+            </button>
+            <button type="button" className="shop-held" style={{ '--rarity': RARITIES[v.tier]!.color } as CSSProperties} disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
+              {vi.castleSell}{held && held !== 'FIST' ? <> <b>{WEAPONS[held].name}</b> +◉ {Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}</> : ''}
+            </button>
+            <button type="button" title={rest.map((b) => WEAPONS[b.weapon].name).join(', ')} disabled={rest.length === 0} onClick={() => net.castleBuy('SELL_REST')}>
+              {vi.castleSellRest}{rest.length > 0 ? ` (${rest.length}) +◉ ${restGold}` : ''}
+            </button>
+          </div>
           <h4>{vi.castleShopWeapons}</h4>
           <div className="shop-items">
             {shop.map((o, i) => {
@@ -163,16 +181,6 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               );
             })}
 
-          </div>
-          <div className="shop-extras">
-            <button type="button" disabled={v.gold < GOLD.potion} onClick={() => net.castleBuy('POTION')}>{vi.castlePotion} ◉ {GOLD.potion}</button>
-            <button type="button" disabled={v.gold < GOLD.repair} onClick={() => net.castleBuy('REPAIR')}>{vi.castleRepair} ◉ {GOLD.repair}</button>
-            <button type="button" title={v.tier < MAX_TIER ? `→ ${RARITIES[v.tier + 1]!.name}` : ''} disabled={v.gold < upgradePrice(v.tier) || !held || held === 'FIST' || v.tier >= MAX_TIER} onClick={() => net.castleBuy('UPGRADE')}>
-              {v.tier >= MAX_TIER ? vi.castleMountMax : `${vi.castleUpgrade} → ${RARITIES[v.tier + 1]!.name} ◉ ${upgradePrice(v.tier)}`}
-            </button>
-            <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
-              {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
-            </button>
           </div>
           </section>
           <section className="shop-col">

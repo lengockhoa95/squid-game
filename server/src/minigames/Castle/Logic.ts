@@ -977,8 +977,11 @@ export class Castle implements ServerMinigame {
     }
   }
 
-  /** Put a weapon in the bag (same weapon: keep the better one; full bag: replace the one in hand) and hold it. */
-  private giveWeapon(p: GamePlayer, weapon: WeaponId, tier: number): void {
+  /**
+   * Put a weapon in the bag (same weapon: keep the better one; full bag: replace the one in hand).
+   * `hold`: take it in hand; otherwise the weapon in hand stays (only empty hands take the new one).
+   */
+  private giveWeapon(p: GamePlayer, weapon: WeaponId, tier: number, hold = true): void {
     const bag = parseShop(p.state.bag).filter((x) => x !== null);
     const same = bag.findIndex((b) => b.weapon === weapon);
     if (same >= 0) bag[same] = { weapon, tier: Math.max(tier, bag[same]!.tier), gem: bag[same]!.gem };
@@ -989,8 +992,10 @@ export class Castle implements ServerMinigame {
       bag[held] = { weapon, tier, gem: '' };
     }
     p.state.bag = bag.map(formatBagEntry).join(',');
-    p.state.weapon = weapon;
-    p.state.weaponTier = bag.find((b) => b.weapon === weapon)!.tier;
+    const keep = bag.find((b) => b.weapon === p.state.weapon);
+    const now = !hold && keep && p.state.weapon !== 'FIST' ? keep : bag.find((b) => b.weapon === weapon)!;
+    p.state.weapon = now.weapon;
+    p.state.weaponTier = now.tier;
   }
 
   /** G: get on (the last ridden / first owned mount) or off. */
@@ -1133,7 +1138,8 @@ export class Castle implements ServerMinigame {
   private offerWeapon(p: GamePlayer, weapon: WeaponId, tier: number, src: string): 'taken' | 'pending' {
     const bag = parseShop(p.state.bag).filter((x) => x !== null);
     if (p.state.isBot || bag.length < BAG_SIZE || bag.some((b) => b.weapon === weapon)) {
-      this.giveWeapon(p, weapon, tier);
+      // Picked up from the ground: it goes in the bag, you keep the weapon in hand (bought: you take it).
+      this.giveWeapon(p, weapon, tier, p.state.isBot || !src.startsWith('P'));
       return 'taken';
     }
     p.state.pendingWeapon = `${weapon}:${tier}:${src}`;
@@ -1168,8 +1174,11 @@ export class Castle implements ServerMinigame {
     st.gold = Math.min(65535, st.gold + Math.floor(weaponPrice(old.weapon, old.tier) * GOLD.sellFrac));
     bag[slot] = { weapon: pend.weapon, tier: pend.tier, gem: '' };
     st.bag = bag.filter((b) => b !== null).map(formatBagEntry).join(',');
-    st.weapon = pend.weapon;
-    st.weaponTier = pend.tier;
+    // A pickup keeps the weapon in hand (unless that is the one dropped); a purchase is taken in hand.
+    if (pend.from !== 'P' || old.weapon === st.weapon || !isWeaponId(st.weapon) || st.weapon === 'FIST') {
+      st.weapon = pend.weapon;
+      st.weaponTier = pend.tier;
+    }
   }
 
   /** Switch to the weapon in bag slot `slot` (0–3). */
@@ -1214,6 +1223,12 @@ export class Castle implements ServerMinigame {
       this.mountShop(p, item, pay);
     } else if (item in SHOP_EXTRAS) {
       this.buyExtra(p, item as ShopExtra, pay);
+    } else if (item === 'SELL_REST') {
+      // Bán nhanh: every weapon in the bag except the one in hand.
+      const bag = parseShop(st.bag).filter((b) => b !== null);
+      const keep = bag.filter((b) => b.weapon === st.weapon);
+      for (const b of bag) if (b.weapon !== st.weapon) st.gold = Math.min(65535, st.gold + Math.floor(weaponPrice(b.weapon, b.tier) * GOLD.sellFrac));
+      st.bag = keep.map(formatBagEntry).join(',');
     } else if (item === 'SELL') {
       if (isWeaponId(st.weapon) && st.weapon !== 'FIST') {
         st.gold += Math.floor(weaponPrice(st.weapon, st.weaponTier) * GOLD.sellFrac);

@@ -500,9 +500,11 @@ describe('Castle (Thủ Thành)', () => {
     put(901, 'SWORD', 0, 4);
     p.sim.reset(4, 0, 0);
     t = run(game, players, t + 2, 0.1);
-    // New weapons go into the bag and into your hand; 1–4 switches between them.
-    expect(p.state.weapon).toBe('SWORD');
+    // New weapons go into the bag; the one in hand stays; 1–4 switches between them.
+    expect(p.state.weapon).toBe('GUN');
     expect(p.state.bag).toBe('GUN:2,SWORD:0');
+    game.handleSwap(p.id, 1);
+    expect(p.state.weapon).toBe('SWORD');
     game.handleSwap(p.id, 0);
     expect(p.state.weapon).toBe('GUN');
     expect(p.state.weaponTier).toBe(2);
@@ -1584,6 +1586,35 @@ describe('Castle (Thủ Thành)', () => {
     const { castleWave } = await import('@sp/shared');
     const once = castleWave(1, 1).reduce((n, s) => n + s.count, 0);
     expect(spawned).toBeGreaterThanOrEqual(once * 2);
+  });
+
+  it('a weapon picked up goes in the bag but the one in hand stays; Bán nhanh sells all but the one in hand', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { GOLD, weaponPrice } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as { offerWeapon(p: unknown, w: string, tier: number, src: string): string };
+    const p = players[0]!;
+    p.state.weapon = 'SWORD';
+    p.state.weaponTier = 1;
+    p.state.bag = 'SWORD:1';
+    g.offerWeapon(p, 'BOW', 2, 'P7');
+    expect(p.state.weapon).toBe('SWORD');
+    expect(p.state.weaponTier).toBe(1);
+    expect(p.state.bag).toContain('BOW:2');
+    // Empty-handed: the pickup is taken in hand.
+    p.state.weapon = 'FIST';
+    g.offerWeapon(p, 'GUN', 0, 'P8');
+    expect(p.state.weapon).toBe('GUN');
+    // Bán nhanh.
+    p.state.weapon = 'SWORD';
+    p.state.weaponTier = 1;
+    const gold = (p.state.gold = 0);
+    game.handleBuy(p.id, 'SELL_REST');
+    expect(p.state.bag).toBe('SWORD:1');
+    expect(p.state.weapon).toBe('SWORD');
+    expect(p.state.gold - gold).toBe(Math.floor(weaponPrice('BOW', 2) * GOLD.sellFrac) + Math.floor(weaponPrice('GUN', 0) * GOLD.sellFrac));
   });
 
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
