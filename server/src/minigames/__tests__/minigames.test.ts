@@ -1742,6 +1742,41 @@ describe('Castle (Thủ Thành)', () => {
     expect(kinds).toContain('ALLY_WOLF');
   });
 
+  it('Cầu dây: you can walk from tower top to tower top over the wall, and from a tower to the keep terrace; the wall walk below stays open', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CORNER, CASTLE_TOWER_TOP, WALL_TOP, MAP } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    // Keep walking (fresh input every 0.1 s).
+    let t = 0;
+    const walk = (dx: number, dz: number, seconds: number) => {
+      for (let k = 0; k < seconds * 10; k++) {
+        hold(p, dx, dz, 0.1);
+        t = run(game, players, t, 0.1);
+      }
+    };
+    // Over the north wall: from the east tower top heading west.
+    p.sim.reset(CORNER.at, CORNER.at, 0);
+    p.sim.state.y = CASTLE_TOWER_TOP;
+    walk(-1, 0, 3);
+    expect(p.sim.state.x).toBeLessThan(0);
+    expect(p.sim.state.y).toBeCloseTo(CASTLE_TOWER_TOP, 0);
+    // Diagonal: from a tower top to the keep terrace.
+    p.sim.reset(CORNER.at - 1, CORNER.at - 1, 0);
+    p.sim.state.y = CASTLE_TOWER_TOP;
+    walk(-0.7071, -0.7071, 2.5);
+    expect(p.sim.state.x).toBeLessThan(6);
+    expect(p.sim.state.y).toBeCloseTo(CASTLE_TOWER_TOP, 0);
+    // Under the bridge, the wall walk is still walkable.
+    p.sim.reset(-4, (MAP.wallIn + MAP.wallOut) / 2, 0);
+    p.sim.state.y = WALL_TOP;
+    walk(1, 0, 1.5);
+    expect(p.sim.state.x).toBeGreaterThan(0);
+    expect(p.sim.state.y).toBeCloseTo(WALL_TOP, 0);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

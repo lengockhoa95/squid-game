@@ -7,6 +7,7 @@ import {
 import type { MatchState } from '@sp/shared/schema';
 import { CastleHazardsView } from './hazardsView.ts';
 import { GateFx } from './gateFx.ts';
+import { buildRopeBridges } from './ropeBridges.ts';
 import { buildTerrain } from './terrainView.ts';
 import type { SceneContext } from '../../core/GameScene.ts';
 import type { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -91,6 +92,8 @@ class CastleView implements MinigameView {
   private readonly hazards: CastleHazardsView;
   /** Gate health bars and damage / break effects. */
   private gateFx: GateFx | null = null;
+  /** Cầu dây between the tower tops. */
+  private bridges: { root: THREE.Group; dispose: () => void } | null = null;
   private readonly bars = new Map<string, PlayerBar>();
   private readonly barBgMat: THREE.SpriteMaterial;
   private readonly barFgMat: THREE.SpriteMaterial;
@@ -223,6 +226,8 @@ class CastleView implements MinigameView {
     });
     root.add(this.fx.root, this.numbers.root);
     this.gateFx = new GateFx(this.fx, root);
+    this.bridges = buildRopeBridges();
+    root.add(this.bridges.root);
     this.applyQuality(ctx.quality);
   }
 
@@ -491,6 +496,8 @@ class CastleView implements MinigameView {
   dispose(): void {
     this.gateFx?.dispose();
     this.gateFx = null;
+    this.bridges?.dispose();
+    this.bridges = null;
     this.disposed = true;
     this.hits.dispose();
     this.fx.dispose();

@@ -95,6 +95,52 @@ export function sideBox(side: number, r0: number, r1: number, l0: number, l1: nu
   return box;
 }
 
+// --- rope bridges ---------------------------------------------------------------------------
+
+/** Cầu dây: walkway width, deck thickness (the deck's top is at the tower tops). */
+export const ROPE_BRIDGE = { width: 1.4, deck: 0.25 } as const;
+
+/**
+ * Cầu dây at tower-top height: one over each wall between its two corner towers, and one from each
+ * corner tower to the keep's terrace (diagonal). Each as a segment (x, z of both ends).
+ */
+export function castleRopeBridges(): Array<{ ax: number; az: number; bx: number; bz: number }> {
+  const c = CORNER.at;
+  const i = CORNER.at - CORNER.half;
+  const k = KEEP.lowHalf;
+  return [
+    { ax: -i, az: c, bx: i, bz: c }, { ax: -i, az: -c, bx: i, bz: -c },
+    { ax: c, az: -i, bx: c, bz: i }, { ax: -c, az: -i, bx: -c, bz: i },
+    { ax: i, az: i, bx: k, bz: k }, { ax: -i, az: i, bx: -k, bz: k },
+    { ax: i, az: -i, bx: k, bz: -k }, { ax: -i, az: -i, bx: -k, bz: -k },
+  ];
+}
+
+/**
+ * The bridges' collision: thin decks (with a bottom, so you can walk under them and shots pass);
+ * straight ones as one box, diagonal ones as a run of small overlapping squares.
+ */
+function ropeBridgeBoxes(): Box[] {
+  const top = CASTLE_TOWER_TOP;
+  const bottom = top - ROPE_BRIDGE.deck;
+  const h = ROPE_BRIDGE.width / 2;
+  const out: Box[] = [];
+  for (const b of castleRopeBridges()) {
+    if (b.ax === b.bx || b.az === b.bz) {
+      out.push({ minX: Math.min(b.ax, b.bx) - (b.ax === b.bx ? h : 0), maxX: Math.max(b.ax, b.bx) + (b.ax === b.bx ? h : 0), minZ: Math.min(b.az, b.bz) - (b.az === b.bz ? h : 0), maxZ: Math.max(b.az, b.bz) + (b.az === b.bz ? h : 0), top, bottom });
+      continue;
+    }
+    const len = Math.hypot(b.bx - b.ax, b.bz - b.az);
+    const n = Math.ceil(len / 0.5);
+    for (let k = 0; k <= n; k++) {
+      const x = b.ax + ((b.bx - b.ax) * k) / n;
+      const z = b.az + ((b.bz - b.az) * k) / n;
+      out.push({ minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, top, bottom });
+    }
+  }
+  return out;
+}
+
 // --- stairs ---------------------------------------------------------------------------------
 
 /** Steps low enough to walk up (below the character's step height). */
@@ -320,7 +366,7 @@ export function createCastleWorld(): CastleWorld {
   // Keep: terrace block and roof block.
   boxes.push({ minX: -KEEP.lowHalf, maxX: KEEP.lowHalf, minZ: -KEEP.lowHalf, maxZ: KEEP.lowHalf, top: CASTLE_TOWER_TOP });
   boxes.push({ minX: -KEEP.highHalf, maxX: KEEP.highHalf, minZ: -KEEP.highHalf, maxZ: KEEP.highHalf, top: KEEP_TOP });
-  boxes.push(...castleStairs(), ...castleLowWalls());
+  boxes.push(...castleStairs(), ...castleLowWalls(), ...ropeBridgeBoxes());
   return { world: { bounds: { minX: -H, maxX: H, minZ: -H, maxZ: H }, boxes, killY: -10, noFloor: true }, tiles, terrain: '', terrainBoxes: [], bridgeUp: [0, 0, 0, 0] };
 }
 
