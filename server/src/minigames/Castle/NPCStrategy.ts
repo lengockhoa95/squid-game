@@ -176,6 +176,8 @@ export function castleWaypoint(x: number, z: number, tx: number, tz: number): { 
     const outer = sidePoint(side, MAP.wallOut + 1.5, 0);
     const first = meIn ? inner : outer;
     const second = meIn ? outer : inner;
+    // On the way to the gate from inside: round the keep first if it stands in between.
+    if (meIn && segmentHitsKeep(x, z, first.x, first.z)) return castleWaypoint(x, z, first.x, first.z);
     if (Math.hypot(first.x - x, first.z - z) > 1.2 && !nearDoor(x, z, side)) return first;
     return Math.hypot(second.x - x, second.z - z) > 1.2 ? second : { x: tx, z: tz };
   }
@@ -194,8 +196,10 @@ function nearDoor(x: number, z: number, side: number): boolean {
   return Math.hypot(p.x - x, p.z - z) < MAP.door;
 }
 
-function segmentHitsKeep(x0: number, z0: number, x1: number, z1: number): boolean {
-  const lim = KEEP.lowHalf + 0.5;
+export function segmentHitsKeep(x0: number, z0: number, x1: number, z1: number): boolean {
+  // A half-metre margin, unless we already stand inside it (right against the keep).
+  const close = Math.abs(x0) < KEEP.lowHalf + 0.5 && Math.abs(z0) < KEEP.lowHalf + 0.5;
+  const lim = KEEP.lowHalf + (close ? 0.05 : 0.5);
   for (let k = 1; k < 16; k++) {
     const f = k / 16;
     const x = x0 + (x1 - x0) * f;

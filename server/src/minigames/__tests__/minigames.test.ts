@@ -1780,6 +1780,14 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.sim.state.y).toBeCloseTo(WALL_TOP, 0);
   });
 
+  it('bots heading out through a gate on the far side walk round the keep instead of into it', async () => {
+    const { castleWaypoint, segmentHitsKeep } = await import('../Castle/NPCStrategy.ts');
+    const { KEEP, MAP } = await import('@sp/shared');
+    // North of the keep, the target outside the south gate.
+    const w = castleWaypoint(1, -KEEP.lowHalf - 0.3, 0, MAP.wallOut + 5);
+    expect(segmentHitsKeep(1, -KEEP.lowHalf - 0.3, w.x, w.z)).toBe(false);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);
