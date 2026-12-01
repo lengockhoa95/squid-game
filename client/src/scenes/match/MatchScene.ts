@@ -44,6 +44,8 @@ function particleBudget(p: QualityPreset): number {
 }
 /** Pháp Tướng: size of the giant double, its colour by element (class colour wins). */
 const AVATAR_SCALE = 4;
+/** How much bigger / higher a player's attack effects are drawn inside Pháp Tướng. */
+const AVATAR_FX = 2.8;
 const AVATAR_COLOR: Record<string, string> = {
   EARTH: '#e0b88a', WATER: '#6ab8ff', THUNDER: '#fff27a', WIND: '#9bffc8', FIRE: '#ff9a4f', SWAP: '#e0a0ff', CLONE: '#9bffc8', BLINK: '#b8a0ff', DARK: '#a07aff',
 };
@@ -108,6 +110,8 @@ class MatchScene implements GameScene {
     this.root.add(this.marker.mesh);
     this.effects = new ElementEffectsView(ctx.materials);
     this.effects.localId = net.localId;
+    // Pháp Tướng: a player's attacks are drawn from the giant around them.
+    this.effects.giant = (id) => (this.avatars.has(id) ? AVATAR_FX : 1);
     this.effects.fx.budget = particleBudget(ctx.quality);
     // Attacks: play the swing/shot animation on whoever attacked.
     this.effects.onNewEffect = (e) => {
@@ -338,11 +342,12 @@ class MatchScene implements GameScene {
       const speed = Math.hypot(g.position.x - av.x, g.position.z - av.z) / Math.max(dt, 1e-3);
       av.x = g.position.x;
       av.z = g.position.z;
-      // Behind and a little above, swaying gently.
-      av.body.group.position.set(g.position.x - Math.sin(yaw) * 1.6, g.position.y + 0.2 + Math.sin(av.t * 1.5) * 0.08, g.position.z - Math.cos(yaw) * 1.6);
+      // Around you: you stand inside the giant (it moves and fights for you), swaying gently.
+      av.body.group.position.set(g.position.x, g.position.y + Math.sin(av.t * 1.5) * 0.08, g.position.z);
       av.body.group.rotation.y = yaw;
       av.body.animate(dt, Math.min(speed, 3), true);
-      av.mat.opacity = 0.26 + Math.sin(av.t * 2.2) * 0.05;
+      // Your own giant is fainter: you look through it at the fight (others' a bit stronger).
+      av.mat.opacity = (id === this.net.localId ? 0.12 : 0.22) + Math.sin(av.t * 2.2) * 0.03;
     }
     for (const [id, av] of this.avatars) {
       if (this.actors.has(id)) continue;

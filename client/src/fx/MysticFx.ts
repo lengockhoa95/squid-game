@@ -30,6 +30,8 @@ export class MysticFx {
   private auraT = 0;
   /** Where the owner is drawn (swords fly from the back and come back to it). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
+  /** Pháp Tướng: attack size for a player (1 = normal), see ElementEffectsView.giant. */
+  giant: (owner: string) => number = () => 1;
 
   constructor(fx: Particles, weapons: WeaponFx) {
     this.fx = fx;
@@ -55,7 +57,7 @@ export class MysticFx {
       case 'FLYSWORD': {
         // From the back fan to the target and back again, a light trail behind.
         const owner = this.actorPos(e.owner);
-        const start = new THREE.Vector3(e.x, (owner?.y ?? 0) + 1.5, e.z);
+        const start = new THREE.Vector3(e.x, (owner?.y ?? 0) + 1.5 * this.giant(e.owner), e.z);
         const end = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
         const sword = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
         if (!sword) return;
@@ -171,11 +173,13 @@ export class MysticFx {
         // Bát Môn punch: a knuckle flash at the fist, a shock ring pushed forward, speed lines.
         const gate = Math.round(e.y2);
         const color = gate > 0 ? GATE_COLOR[Math.min(8, gate)]! : 0xfff0d0;
-        const y = e.y1 || 1;
+        // Inside Pháp Tướng the giant throws the punch: higher up and bigger.
+        const gp = this.giant(e.owner);
+        const y = (e.y1 || 1) + (gp - 1) * 1.1;
         const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
         const hit = { x: e.x + (e.x2 - e.x) * 0.7, y, z: e.z + (e.z2 - e.z) * 0.7 };
-        fx.sprite({ tex: 'star_01', color, pos: hit, life: 0.16, size: 0.6, size1: 1.6 + gate * 0.12, spin: 6 });
-        fx.sprite({ tex: 'light_01', color, pos: hit, life: 0.12, size: 1.2, size1: 0.3 });
+        fx.sprite({ tex: 'star_01', color, pos: hit, life: 0.16, size: 0.6 * gp, size1: (1.6 + gate * 0.12) * gp, spin: 6 });
+        fx.sprite({ tex: 'light_01', color, pos: hit, life: 0.12, size: 1.2 * gp, size1: 0.3 });
         // The ring: a flat disc facing forward, flying a little and growing.
         const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
         ring.rotation.y = yaw;
@@ -183,7 +187,7 @@ export class MysticFx {
         const to = new THREE.Vector3(e.x2 + Math.sin(yaw) * 0.6, y, e.z2 + Math.cos(yaw) * 0.6);
         fx.custom(ring, 0.22, (f) => {
           ring.position.lerpVectors(from, to, f);
-          ring.scale.setScalar(0.4 + f * (1.2 + gate * 0.1));
+          ring.scale.setScalar((0.4 + f * (1.2 + gate * 0.1)) * gp);
           (ring.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - f);
         }, () => (ring.material as THREE.Material).dispose());
         for (let k = 0; k < 3; k++) {
@@ -224,10 +228,12 @@ export class MysticFx {
         fist.rotation.x = Math.PI / 2; // knuckles forward
         holder.add(fist);
         const owner = this.actorPos(e.owner);
-        const y = (owner?.y ?? 0) + (huge ? 1.6 : 1);
+        // Inside Pháp Tướng the giant fists come from the giant (higher, bigger).
+        const gq = this.giant(e.owner);
+        const y = (owner?.y ?? 0) + (huge ? 1.6 : 1) * gq;
         const from = new THREE.Vector3(e.x, y, e.z);
-        const to = new THREE.Vector3(e.x2, y, e.z2);
-        const size = huge ? 26 : 9 + gate * 1.2;
+        const to = new THREE.Vector3(e.x2, Math.max(1, y - (gq - 1) * 0.8), e.z2);
+        const size = (huge ? 26 : 9 + gate * 1.2) * (gq > 1 ? 1.5 : 1);
         const life = huge ? 0.45 : 0.28;
         fx.custom(holder, life, (f) => {
           holder.position.lerpVectors(from, to, Math.min(1, f * 1.3));
@@ -303,7 +309,7 @@ export class MysticFx {
       case 'SHURI':
       case 'SHURI2': {
         // A spinning star along its segment.
-        const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
+        const from = new THREE.Vector3(e.x, (e.y1 || 1) + (this.giant(e.owner) - 1) * 1.1, e.z);
         const to = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
         const star = new THREE.Mesh(this.starGeo, this.starMat);
         const life = Math.max(0.05, from.distanceTo(to) / 32);

@@ -71,6 +71,8 @@ export class ElementEffectsView {
   private readonly portalMat = new THREE.MeshBasicMaterial({ map: fxTexture('magic_01'), color: 0xb07dff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   private readonly rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7480 });
   /** Kenney particle textures for combat effects. */
+  /** Pháp Tướng: how big a player's attacks are drawn (1 = normal; the scene sets it). */
+  giant: (owner: string) => number = () => 1;
   readonly fx = new Particles();
   /** Slashes, bullets, arrows, shells (Thủ Thành weapons). */
   readonly weapons = new WeaponFx(this.fx);
@@ -132,6 +134,7 @@ export class ElementEffectsView {
     this.actorPos = actorPosition;
     this.monsterFx.actorPos = actorPosition;
     this.mysticFx.actorPos = actorPosition;
+    this.mysticFx.giant = this.giant;
     const live = this.live;
     live.clear();
     state.effects.forEach((e) => {
@@ -613,17 +616,21 @@ export class ElementEffectsView {
       }
       case 'SHOT': {
         const owner = state.players.get(e.owner);
+        // Inside Pháp Tướng: the shot leaves the giant's hand.
+        const gs = this.giant(e.owner);
         const weapon = owner?.weapon ?? '';
         const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
         // 3D shots carry absolute start/end heights (y1, y2); older flashes use the floor height.
         const has3d = e.y1 !== 0 || e.y2 !== 0;
-        const from = this.tmpA.set(e.x + Math.sin(yaw) * 0.5, has3d ? e.y1 : e.y + 0.75, e.z + Math.cos(yaw) * 0.5).clone();
+        const from = this.tmpA.set(e.x + Math.sin(yaw) * 0.5 * gs, (has3d ? e.y1 : e.y + 0.75) + (gs - 1) * 1.1, e.z + Math.cos(yaw) * 0.5 * gs).clone();
         const to = this.tmpB.set(e.x2, has3d ? e.y2 : e.y + 0.75, e.z2).clone();
         // Owner unknown (dragon ballista, clones of a weaponless player): a plain gun shot.
         this.weapons.shot(e.owner, owner ? weapon : 'GUN', owner?.weaponTier ?? 0, from, to, e.owner === this.localId);
         break;
       }
       case 'SLASH': {
+        // Inside Pháp Tướng the giant does the swinging (its strike draws the arc).
+        if (this.giant(e.owner) > 1) break;
         const owner = state.players.get(e.owner);
         this.weapons.melee(e.owner, owner?.weapon ?? 'SWORD', owner?.weaponTier ?? 0, e.x, e.y, e.z, e.x2, e.z2, e.owner === this.localId);
         break;
