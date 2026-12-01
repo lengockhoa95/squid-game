@@ -6,6 +6,7 @@ import {
 } from '@sp/shared';
 import type { MatchState } from '@sp/shared/schema';
 import { CastleHazardsView } from './hazardsView.ts';
+import { GateFx } from './gateFx.ts';
 import { buildTerrain } from './terrainView.ts';
 import type { SceneContext } from '../../core/GameScene.ts';
 import type { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -88,6 +89,8 @@ class CastleView implements MinigameView {
   private readonly res: ResourceTracker;
   private tilesSig = '';
   private readonly hazards: CastleHazardsView;
+  /** Gate health bars and damage / break effects. */
+  private gateFx: GateFx | null = null;
   private readonly bars = new Map<string, PlayerBar>();
   private readonly barBgMat: THREE.SpriteMaterial;
   private readonly barFgMat: THREE.SpriteMaterial;
@@ -219,6 +222,7 @@ class CastleView implements MinigameView {
       this.kitGates = kit.gates;
     });
     root.add(this.fx.root, this.numbers.root);
+    this.gateFx = new GateFx(this.fx, root);
     this.applyQuality(ctx.quality);
   }
 
@@ -257,6 +261,7 @@ class CastleView implements MinigameView {
       }
       this.updateBars(dt, frame.state);
       // Gates shake when badly damaged and vanish when broken.
+      this.gateFx?.update(dt, [0, 1, 2, 3].map((i) => (castle.gateMax > 0 ? (castle.gates[i] ?? 0) / castle.gateMax : 1)), this.time);
       this.kitGates.forEach((g, i) => {
         if (!g) return;
         const ratio = castle.gateMax > 0 ? (castle.gates[i] ?? 0) / castle.gateMax : 1;
@@ -484,6 +489,8 @@ class CastleView implements MinigameView {
   }
 
   dispose(): void {
+    this.gateFx?.dispose();
+    this.gateFx = null;
     this.disposed = true;
     this.hits.dispose();
     this.fx.dispose();
