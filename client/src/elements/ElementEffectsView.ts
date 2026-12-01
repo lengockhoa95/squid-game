@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_FX, ENGINE, SLOT_LOOKS, WEAPONS, createElementField, mimicWeapon, type ElementField } from '@sp/shared';
+import { ELEMENT_FX, ENGINE, LORDS, SLOT_LOOKS, WEAPONS, createElementField, mimicWeapon, type ElementField } from '@sp/shared';
 import type { ElementEffect, MatchState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { ResourceTracker } from '../core/ResourceTracker.ts';
@@ -339,6 +339,7 @@ export class ElementEffectsView {
       case 'FLAME':
       case 'MSHOT':
       case 'MIMIC_SHOT':
+      case 'DARK_BOLT':
       case 'EXPLODE':
       case 'GATE_BREAK':
       case 'ENRAGE':
@@ -647,6 +648,17 @@ export class ElementEffectsView {
         const from = this.tmpA.set(e.x, e.y1, e.z).clone();
         const to = this.tmpB.set(e.x2, e.y2, e.z2).clone();
         fx.streak('trace_01', 0xff4f3f, from, to, 26, 2.2, 0.8, () => fx.sparks(to, 0xff6a4f, 4, 2.5), 0.7);
+        break;
+      }
+      case 'DARK_BOLT': {
+        // Hắc Ám Pháp Vương: a slow violet orb (step out of its way), a dark ring where it will land.
+        const from = this.tmpA.set(e.x, e.y1, e.z).clone();
+        const to = this.tmpB.set(e.x2, e.y2, e.z2).clone();
+        fx.decal('circle_01', 0x8a3aff, { x: e.x2, y: Math.max(0.08, e.y2 - 0.9), z: e.z2 }, 0, 0, 2.6, 3.4, from.distanceTo(to) / LORDS.lordBoltSpeed, false, 0.6);
+        fx.streak('trace_01', 0xb07dff, from, to, LORDS.lordBoltSpeed, 1.4, 0.5, () => {
+          fx.sprite({ tex: 'magic_01', color: 0x8a3aff, pos: to, life: 0.4, size: 1, size1: 3.2, spin: 4 });
+          fx.sparks(to, 0xc08aff, 8, 4);
+        }, 1.6);
         break;
       }
       case 'MIMIC_SHOT': {

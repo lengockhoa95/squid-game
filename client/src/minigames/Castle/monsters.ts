@@ -38,7 +38,7 @@ const FILES: Record<FbxKind, { file: string; height: number; glb?: boolean; tex?
   SPIDER: { file: 'Spider', height: 1, glb: true },
 };
 /** Heights of kinds that share a model at another size. */
-const SIZE: Partial<Record<string, number>> = { SPIDERLING: 0.5, WOLF: 1.2, WOLF_ALPHA: 1.75 };
+const SIZE: Partial<Record<string, number>> = { SPIDERLING: 0.5, WOLF: 1.2, WOLF_ALPHA: 1.75, SPIDER_QUEEN: 3.2, WOLF_KING: 3.4, DARK_LORD: 4.2 };
 /** Bosses built from other models: Vua Slime = a giant golden slime with a crown. */
 const SLIME_KING_HEIGHT = 2.8;
 
@@ -286,8 +286,9 @@ export class MonsterModel {
     const fbx: FbxKind =
       kind === 'SLIME_KING' || kind === 'BOMBER' ? 'SLIME'
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
-          : kind === 'SPIDERLING' ? 'SPIDER'
-            : kind === 'WOLF_ALPHA' ? 'WOLF'
+          : kind === 'SPIDERLING' || kind === 'SPIDER_QUEEN' ? 'SPIDER'
+            : kind === 'WOLF_ALPHA' || kind === 'WOLF_KING' ? 'WOLF'
+            : kind === 'DARK_LORD' ? 'SHAMAN'
             : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' || kind === 'MIMIC' || kind === 'MIMIC_SHOT' || kind === 'MIMIC_L' ? 'SKELETON' // fallback if the Kenney body is missing
               : kind;
     this.kind = fbx;
@@ -312,13 +313,17 @@ export class MonsterModel {
     if (kind === 'ARCHER') this.archer(model);
     if (kind === 'SHIELD') this.shield(height);
     if (kind === 'BOMBER') this.bomb(height);
-    if (kind === 'SHAMAN') this.staff(height);
+    if (kind === 'SHAMAN' || kind === 'DARK_LORD') this.staff(height);
     if (kind === 'THROWER') this.boulder(height);
     if (kind === 'SKULL') this.skullBomb();
     if (kind === 'SPIDERLING') this.recolor(0x8a4ad6, 0.35);
     // Đêm Sói: grey wild wolves; the alpha is near-black with a red glow.
     if (kind === 'WOLF' && !opts.mount) this.recolor(0x4a4a58, 0.45);
     if (kind === 'WOLF_ALPHA') this.recolor(0x1a1a22, 0.8, 0xff2a1a, 0.18);
+    // The new mid bosses: a near-black queen with a violet glow, a silver wolf king, a dark lord.
+    if (kind === 'SPIDER_QUEEN') this.recolor(0x2a1a3a, 0.7, 0xb07dff, 0.3);
+    if (kind === 'WOLF_KING') this.recolor(0xdfe6f0, 0.6, 0x9fe8ff, 0.25);
+    if (kind === 'DARK_LORD') this.recolor(0x4a2a6a, 0.4, 0x8a3aff, 0.18);
     if (kind === 'GHOST') this.recolor(0xdff4ff, 0.3, 0x6a9aff, 0.25);
     this.mixer = new THREE.AnimationMixer(model);
     for (const anim of ['move', 'attack', 'idle', 'die', 'breath'] as const) {

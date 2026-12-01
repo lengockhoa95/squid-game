@@ -154,7 +154,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8, THIEN_DE: 0, MIMIC: 3, MIMIC_SHOT: 3, MIMIC_L: 9 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8, THIEN_DE: 0, MIMIC: 3, MIMIC_SHOT: 3, MIMIC_L: 9, SPIDER_QUEEN: 0, WOLF_KING: 0, DARK_LORD: 0 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -460,7 +460,8 @@ export function isWeaponId(v: unknown): v is WeaponId {
 
 export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
   | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA' | 'THIEN_DE'
-  | 'MIMIC' | 'MIMIC_SHOT' | 'MIMIC_L';
+  | 'MIMIC' | 'MIMIC_SHOT' | 'MIMIC_L'
+  | 'SPIDER_QUEEN' | 'WOLF_KING' | 'DARK_LORD';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -516,6 +517,10 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   MIMIC: { kind: 'MIMIC', hp: 9, speed: 3.3, gateDps: 3, fly: 0, points: 3, radius: 0.6, huntsPlayers: true },
   MIMIC_SHOT: { kind: 'MIMIC_SHOT', hp: 6, speed: 2.6, gateDps: 1, fly: 0, points: 3, radius: 0.6, huntsPlayers: false },
   MIMIC_L: { kind: 'MIMIC_L', hp: 45, speed: 1.9, gateDps: 9, fly: 0, points: 9, radius: 1.2, huntsPlayers: false },
+  // Boss giữa trận mới: Nhện Chúa, Lang Vương, Hắc Ám Pháp Vương.
+  SPIDER_QUEEN: { kind: 'SPIDER_QUEEN', hp: 70, speed: 2.6, gateDps: 7, fly: 0, points: 0, radius: 2, huntsPlayers: true },
+  WOLF_KING: { kind: 'WOLF_KING', hp: 70, speed: 4.2, gateDps: 6, fly: 0, points: 0, radius: 1.6, huntsPlayers: true },
+  DARK_LORD: { kind: 'DARK_LORD', hp: 70, speed: 2.2, gateDps: 4, fly: 0, points: 0, radius: 1.2, huntsPlayers: false },
 };
 /**
  * Kẻ Sao Chép: which weapon each one copied — picked from its id, so the server and every client
@@ -564,11 +569,11 @@ export const SPECIALS = {
 } as const;
 
 /** Bosses (one every BOSS_EVERY waves; the last wave is always Thiên Đế). */
-export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'THIEN_DE'];
+export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD', 'THIEN_DE'];
 /** Boss waves before the last one cycle through these; the last wave is always Thiên Đế. */
-export const MID_BOSSES: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON'];
-export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Hỏa Long', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime', COLOSSUS: 'Cự Nhân', THIEN_DE: 'Thiên Đế' };
-export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 180, MINOTAUR: 150, SLIME_KING: 130, COLOSSUS: 160, THIEN_DE: 260 };
+export const MID_BOSSES: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD'];
+export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Hỏa Long', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime', COLOSSUS: 'Cự Nhân', THIEN_DE: 'Thiên Đế', SPIDER_QUEEN: 'Nhện Chúa', WOLF_KING: 'Lang Vương', DARK_LORD: 'Hắc Ám Pháp Vương' };
+export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 180, MINOTAUR: 150, SLIME_KING: 130, COLOSSUS: 160, THIEN_DE: 260, SPIDER_QUEEN: 150, WOLF_KING: 140, DARK_LORD: 130 };
 /** Boss phases: phase 2 under 66% health, phase 3 under 33% (new attacks, faster, bigger). */
 export const BOSS_PHASES = [0.66, 0.33] as const;
 export const PHASE_NAMES = ['', 'Thức Tỉnh', 'Cuồng Nộ'] as const;
@@ -1088,7 +1093,7 @@ export const PLAYER_HP = {
   hit: {
     SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
     WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28, WOLF: 9, WOLF_ALPHA: 18, THIEN_DE: 28,
-    MIMIC: 14, MIMIC_SHOT: 9, MIMIC_L: 26,
+    MIMIC: 14, MIMIC_SHOT: 9, MIMIC_L: 26, SPIDER_QUEEN: 24, WOLF_KING: 22, DARK_LORD: 16,
   } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,

@@ -13,7 +13,8 @@ import { CastleHazards, type MoatPrey } from './Hazards.ts';
 import { CastleElements } from './Elements.ts';
 import { CastleClasses } from './Classes.ts';
 import { CastleMounts } from './Mounts.ts';
-import { CastleSpecials } from './Specials.ts';
+import { CastleSpecials, type SpecialHost } from './Specials.ts';
+import { CastleLords } from './Lords.ts';
 import { CastleRelics } from './Relics.ts';
 
 export interface MonsterBrain {
@@ -128,7 +129,7 @@ const STUCK_CHECK = 2;
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
   WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7, THIEN_DE: 8.5,
-  MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2,
+  MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2, SPIDER_QUEEN: 3.2, WOLF_KING: 3.4, DARK_LORD: 4.2,
 };
 
 interface Tornado {
@@ -228,6 +229,8 @@ export class Castle implements ServerMinigame {
   private specials!: CastleSpecials;
   /** Đồ boss: cống hiến, the loot draft, boss weapons / shields / phụ kiện, allies. */
   private relics!: CastleRelics;
+  /** Nhện Chúa, Lang Vương, Hắc Ám Pháp Vương. */
+  private lords!: CastleLords;
   private brains: MonsterBrain[] = [];
   private pending: Array<{ at: number; kind: MonsterKind; hpMul: number; side: number }> = [];
   private waves = 10;
@@ -367,7 +370,7 @@ export class Castle implements ServerMinigame {
       },
       dropGold: (x, z, value, t) => this.dropGold(x, z, value, t),
     });
-    this.specials = new CastleSpecials({
+    const specialHost: SpecialHost = {
       ctx,
       state: this.state,
       alive: () => this.alive(),
@@ -386,7 +389,9 @@ export class Castle implements ServerMinigame {
       los: (ax, ay, az, bx, by, bz) => this.los(ax, ay, az, bx, by, bz),
       immune: (p) => this.immune(p),
       webProof: (p) => this.relics.webProof(p),
-    });
+    };
+    this.specials = new CastleSpecials(specialHost);
+    this.lords = new CastleLords({ ...specialHost, schedule: (at, run) => this.specials.schedule(at, run) });
     this.relics = new CastleRelics({
       ctx,
       state: this.state,
@@ -2343,6 +2348,7 @@ export class Castle implements ServerMinigame {
       else if (b.m.kind === 'SLIME_KING') this.slimeKing(b, standing, dt, t);
       else if (b.m.kind === 'COLOSSUS') this.colossus(b, standing, dt, t);
       else if (b.m.kind === 'THIEN_DE') this.specials.thienDe(b, standing, dt, t);
+      else if (b.m.kind === 'SPIDER_QUEEN' || b.m.kind === 'WOLF_KING' || b.m.kind === 'DARK_LORD') this.lords.update(b, standing, dt, t);
       else if (b.m.kind === 'ARCHER' || b.m.kind === 'MIMIC_SHOT') this.archer(b, standing, dt, t);
       else if (b.m.kind === 'BOMBER') this.bomber(b, dt, t);
       else this.walker(b, standing, dt, t);
@@ -3564,7 +3570,7 @@ export class Castle implements ServerMinigame {
         m.enraged = true;
         this.ctx.flash?.('ENRAGE', '', m.x, m.z, m.x, m.z, ph, 0);
         this.banner(`⚠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()} — ${PHASE_NAMES[ph - 1]!.toUpperCase()}!`, t, 2.5);
-        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'MIMIC' : 'SKELETON', ENRAGE.minions, t);
+        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'MIMIC' : m.kind === 'SPIDER_QUEEN' ? 'SPIDERLING' : m.kind === 'WOLF_KING' ? 'WOLF' : 'SKELETON', ENRAGE.minions, t);
       }
     }
     if (m.hp > 0) return;
@@ -3588,6 +3594,7 @@ export class Castle implements ServerMinigame {
       by.state.kit = formatKit(kit);
     }
     this.specials.onDeath(b, t);
+    this.lords.onDeath(b, t);
     // Ngọc Độc: a monster dying of poison passes it on.
     if ((b.poisonUntil ?? 0) > t && (b.poisonStacks ?? 0) > 0) {
       for (const o of this.alive()) {
@@ -3721,6 +3728,7 @@ export class Castle implements ServerMinigame {
     b.m.state = 'DIE';
     b.removeAt = t + DIE_SECONDS;
     this.specials.onDeath(b, t);
+    this.lords.onDeath(b, t);
     if (b.m.kind === 'BOMBER' || b.elite === 'EXPLODE') this.explode(b, t, false);
   }
 

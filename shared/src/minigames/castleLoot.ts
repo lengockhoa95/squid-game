@@ -28,6 +28,9 @@ export const BOSS_LOOT: Readonly<Partial<Record<MonsterKind, readonly LootId[]>>
   COLOSSUS: ['W:TITANFIST', 'G:C'],
   MINOTAUR: ['W:MACE', 'A:HORN'],
   DRAGON: ['W:DRAGONBOW', 'W:DRAGONBLADE', 'A:WINGS'],
+  SPIDER_QUEEN: ['W:WEBBOW', 'A:EGGS', 'A:SILK'],
+  WOLF_KING: ['W:CLAW', 'A:SPIRIT', 'A:FANG'],
+  DARK_LORD: ['W:DARKSTAFF', 'G:D'],
 };
 
 /** One line on what each boss weapon does (draft cards, shop). */
@@ -49,6 +52,14 @@ export function lootInfo(id: string, weapons: Readonly<Record<string, { name: st
   const a = ACCESSORIES[v as AccessoryId];
   return { name: a?.name ?? v, kind: 'Phụ kiện', desc: a?.desc ?? '', color: a?.color ?? '#ffffff' };
 }
+
+/** The three newer mid bosses. */
+export const LORDS = {
+  queenWebEvery: 6, queenWebRange: 20, queenBroodEvery: 8, queenBrood: 3, queenBroodLate: 5,
+  wolfPounceEvery: 5, wolfPounceRange: 14, wolfPounceRadius: 2.6, wolfPounceDamage: 20, wolfHowlEvery: 12, wolfPack: 4, wolfNight: 0x0c1436,
+  lordBlinkEvery: 8, lordWardEvery: 6, lordWardRange: 14, lordWardFrac: 0.3, lordRaiseEvery: 10, lordRaise: 4,
+  lordBoltEvery: 2.2, lordBoltRange: 24, lordBoltSpeed: 14, lordBoltRadius: 1.6, lordBoltDamage: 16, lordStand: 11, lordMimics: 3,
+} as const;
 
 /** Tuning of the boss items. */
 export const RELIC = {

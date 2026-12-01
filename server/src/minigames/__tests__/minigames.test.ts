@@ -1788,6 +1788,82 @@ describe('Castle (Thủ Thành)', () => {
     expect(segmentHitsKeep(1, -KEEP.lowHalf - 0.3, w.x, w.z)).toBe(false);
   });
 
+  it('Nhện Chúa webs someone off the wall and down to her, and hatches spiderlings', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MAP, WALL_TOP, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    const wall = sidePoint(0, (MAP.wallIn + MAP.wallOut) / 2, 6);
+    p.sim.reset(wall.x, wall.z, 0);
+    p.sim.state.y = WALL_TOP;
+    let t = run(game, players, 0, 0.1);
+    (game as unknown as Spawner).spawn('SPIDER_QUEEN', t, 3, 0, sidePoint(0, MAP.wallOut + 6, 6));
+    let pulled = false;
+    for (let i = 0; i < 80 && !pulled; i++) {
+      t = run(game, players, t, 0.1);
+      if (p.state.hookUntil > t) pulled = true;
+    }
+    expect(pulled).toBe(true);
+    t = run(game, players, t, 6);
+    expect(match.castle!.monsters.some((m) => m.kind === 'SPIDERLING')).toBe(true);
+  });
+
+  it('Lang Vương pounces on you and howls up a pack; at phase 2 the night falls', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MAP, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    const p = players[0]!;
+    const spot = sidePoint(0, MAP.wallOut + 4, 0);
+    p.sim.reset(spot.x, spot.z, 0);
+    let t = run(game, players, 0, 0.1);
+    const king = (game as unknown as Spawner).spawn('WOLF_KING', t, 3, 0, sidePoint(0, MAP.wallOut + 12, 0));
+    const hp = p.state.hp;
+    t = run(game, players, t, 7);
+    expect(kinds).toContain('CHARGE');
+    expect(p.state.hp).toBeLessThan(hp);
+    expect(match.castle!.monsters.some((m) => m.kind === 'WOLF')).toBe(true);
+    (king.m as unknown as { phase: number }).phase = 2;
+    run(game, players, t, 0.2);
+    expect(match.castle!.night).toBeGreaterThan(0);
+  });
+
+  it('Hắc Ám Pháp Vương blinks, wards, raises the fallen and throws dark bolts', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { MAP, sidePoint } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    const p = players[0]!;
+    const spot = sidePoint(0, MAP.wallOut + 4, 0);
+    p.sim.reset(spot.x, spot.z, 0);
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o: object): void };
+    g.spawn('DARK_LORD', t, 3, 0, sidePoint(0, MAP.wallOut + 11, 0));
+    const victim = g.spawn('SKELETON', t, 1, 0, sidePoint(0, MAP.wallOut + 9, 3));
+    g.damage(victim, 999, p, t, {});
+    t = run(game, players, t, 9);
+    expect(kinds).toContain('DARK_BOLT');
+    expect(kinds).toContain('BLINK');
+    expect(kinds).toContain('UNDYING'); // the skeleton got up again
+    expect(match.castle!.monsters.filter((m) => m.kind === 'SKELETON' && m.state !== 'DIE').length).toBeGreaterThan(0);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

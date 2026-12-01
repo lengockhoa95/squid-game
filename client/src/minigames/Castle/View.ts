@@ -30,7 +30,7 @@ const ANIM_FAR = 30;
 /** Where damage numbers start (above the head). */
 const MONSTER_TOP: Record<string, number> = {
   SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8,
-  WASP: 0.9, SKULL: 1.4, GHOST: 1.9, SPIDER: 1.2, SPIDERLING: 0.7, THROWER: 4.2, SHAMAN: 2.4, MOLE: 1.1, YETI: 3.4, TITAN_S: 3.9, TITAN_L: 8.2, WOLF: 1.5, WOLF_ALPHA: 2.1, THIEN_DE: 11, MIMIC: 2.6, MIMIC_SHOT: 2.6, MIMIC_L: 4.8,
+  WASP: 0.9, SKULL: 1.4, GHOST: 1.9, SPIDER: 1.2, SPIDERLING: 0.7, THROWER: 4.2, SHAMAN: 2.4, MOLE: 1.1, YETI: 3.4, TITAN_S: 3.9, TITAN_L: 8.2, WOLF: 1.5, WOLF_ALPHA: 2.1, THIEN_DE: 11, MIMIC: 2.6, MIMIC_SHOT: 2.6, MIMIC_L: 4.8, SPIDER_QUEEN: 3.8, WOLF_KING: 4, DARK_LORD: 4.8,
 };
 /** Elite affix colours. */
 const ELITE_COLOR: Record<string, number> = {
