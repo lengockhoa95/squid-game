@@ -6,7 +6,7 @@ import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
@@ -56,9 +56,9 @@ export class MysticFx {
         const owner = this.actorPos(e.owner);
         const start = new THREE.Vector3(e.x, (owner?.y ?? 0) + 1.5, e.z);
         const end = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
-        const sword = createWeaponModel('weapon-sword');
+        const sword = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
         if (!sword) return;
-        sword.scale.set(2.2, 3.4, 2.2); // a long flying blade
+        sword.scale.setScalar(3.2); // a long flying blade
         const holder = new THREE.Group();
         holder.add(sword);
         sword.rotation.x = Math.PI / 2; // point along +z of the holder
@@ -93,6 +93,58 @@ export class MysticFx {
           trail.set(dir.lengthSq() > 4 ? holder.position.clone().sub(dir.normalize().multiplyScalar(2.2)) : start, holder.position);
           if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.6, size1: 0.1 });
         }, () => halo.material.dispose());
+        break;
+      }
+      case 'GIANT_SWORD': {
+        // Kiếm Dài: a giant phantom sword repeats the cut — sweeping sideways or slamming down.
+        const overhead = Math.round(e.y1) === 1;
+        const size = e.y2 || 6;
+        const sword = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
+        if (!sword) return;
+        const mat = new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending });
+        sword.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.material = mat;
+        });
+        sword.scale.setScalar(size / 0.7);
+        const pivot = new THREE.Group();
+        pivot.add(sword);
+        const holder = new THREE.Group();
+        holder.add(pivot);
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const owner = this.actorPos(e.owner);
+        holder.position.set(e.x, (owner?.y ?? 0) + (overhead ? 0.4 : 1.1), e.z);
+        holder.rotation.y = yaw;
+        const life = overhead ? 0.42 : 0.36;
+        let landed = false;
+        fx.custom(holder, life, (f) => {
+          if (overhead) {
+            // From straight up to flat on the ground ahead.
+            const k = Math.min(1, f / 0.7);
+            pivot.rotation.x = (k * k) * (Math.PI / 2);
+            if (k >= 1 && !landed) {
+              landed = true;
+              for (let i = 1; i <= 6; i++) {
+                const t = i / 6;
+                const p = { x: e.x + (e.x2 - e.x) * t, y: 0.08, z: e.z + (e.z2 - e.z) * t };
+                fx.decal('scorch_01', 0x2a2a3a, p, Math.random() * 6, 0, 1.2, 1.8, 1.4, false, 0.6);
+                fx.sprite({ tex: 'smoke_01', color: 0xbfd8ff, pos: { x: p.x, y: 0.4, z: p.z }, vel: { x: 0, y: 2, z: 0 }, life: 0.5, size: 1, size1: 2, additive: false, opacity: 0.6 });
+              }
+              this.w.groundHit({ x: e.x2, y: 0.05, z: e.z2 }, 2.5);
+              shake(e.owner === localId ? 0.45 : 0.12);
+            }
+          } else {
+            // Lying flat, swinging across the front.
+            pivot.rotation.x = Math.PI / 2;
+            pivot.rotation.y = 0;
+            holder.rotation.y = yaw + 1.25 - 2.5 * Math.min(1, f / 0.8);
+          }
+          mat.opacity = 0.6 * (f > 0.75 ? (1 - f) / 0.25 : 1);
+        }, () => mat.dispose());
+        if (!overhead) {
+          fx.arc({ x: e.x, y: (owner?.y ?? 0) + 1, z: e.z }, yaw, size * 0.3, size, 1.25, 0, 0xbfe8ff, 0.35, true);
+          if (e.owner === localId) shake(0.2);
+        }
         break;
       }
       case 'PUNCH': {
@@ -178,9 +230,9 @@ export class MysticFx {
           const a = (k / 12) * Math.PI * 2;
           const to = new THREE.Vector3(e.x + Math.cos(a) * r * 0.8, 0.3, e.z + Math.sin(a) * r * 0.8);
           const from = to.clone().add(new THREE.Vector3(0, 12, 0));
-          const sword = createWeaponModel('weapon-sword');
+          const sword = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
           if (!sword) continue;
-          sword.scale.setScalar(2);
+          sword.scale.setScalar(3);
           sword.rotation.x = Math.PI; // point down
           const delay = k * 0.03;
           const holder = new THREE.Group();

@@ -1394,6 +1394,49 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.hp).toBeLessThan(50);
   });
 
+  it('Katana sends sword energy far; Kiếm Dài calls a giant phantom sword (sideways arc / overhead line)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    let t = run(game, players, 0, 0.1);
+    const use = (w: string, tier: number) => {
+      p.state.weapon = w;
+      p.state.weaponTier = tier;
+      p.state.bag = `${w}:${tier}`;
+    };
+    // Katana: a monster 7 m away (out of the cut's reach) is hit by the sword energy.
+    use('KATANA', 0);
+    const far = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 29 });
+    (far as unknown as { stunUntil: number }).stunUntil = t + 99;
+    const h0 = far.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).toContain('ESLASH');
+    expect(far.m.hp).toBeLessThan(h0);
+    // Truyền thuyết: three waves.
+    use('KATANA', 3);
+    kinds.length = 0;
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds.filter((k) => k === 'ESLASH').length).toBe(3);
+    // Kiếm Dài: the 3rd cut brings the giant sword (8 m out is reached).
+    use('LONGSWORD', 0);
+    kinds.length = 0;
+    for (let i = 0; i < 3; i++) {
+      t = run(game, players, t, 1);
+      game.handleAttack(p.id, t, 0, 0);
+    }
+    expect(kinds.filter((k) => k === 'GIANT_SWORD').length).toBe(1);
+  });
+
   it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { sidePoint, MAP } = await import('@sp/shared');

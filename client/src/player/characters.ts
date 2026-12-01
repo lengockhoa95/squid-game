@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RARITIES, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared';
 import { fxTexture } from '../fx/Particles.ts';
@@ -29,7 +30,48 @@ export const WEAPON_MODELS = [
   '../weapons/blaster/blaster-e', '../weapons/blaster/blaster-l', '../weapons/blaster/blaster-o',
   '../weapons/survival/tool-axe-upgraded', '../weapons/blaster/blaster-a', '../weapons/blaster/blaster-f',
   '../weapons/blaster/blaster-g', '../weapons/blaster/blaster-r',
+  // Quaternius LowPoly Medieval Weapons (CC0), OBJ + colormap.
+  'obj:Katana', 'obj:LongSword',
 ] as const;
+
+/** OBJ blades: their colormap, which end of z the tip is at, and the blade length we scale them to. */
+const OBJ_WEAPONS: Record<string, { tex: string; tip: 1 | -1; length: number }> = {
+  'obj:Katana': { tex: 'KatanaTexture', tip: 1, length: 0.62 },
+  'obj:LongSword': { tex: 'SwordTexture', tip: -1, length: 0.7 },
+};
+
+/** Load an OBJ blade, stood up along +y with the grip at the origin (like the Kenney weapons). */
+async function loadObjWeapon(name: string): Promise<THREE.Group> {
+  const info = OBJ_WEAPONS[name]!;
+  const file = name.slice(4);
+  const base = `${import.meta.env.BASE_URL ?? '/'}models/weapons/quaternius/`;
+  const [obj, map] = await Promise.all([new OBJLoader().loadAsync(`${base}${file}.obj`), new THREE.TextureLoader().loadAsync(`${base}${info.tex}.png`)]);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.NearestFilter;
+  const mat = new THREE.MeshLambertMaterial({ map });
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.material = mat;
+      mesh.castShadow = true;
+    }
+  });
+  // Tip along +y.
+  obj.rotation.x = info.tip === 1 ? -Math.PI / 2 : Math.PI / 2;
+  const holder = new THREE.Group();
+  holder.add(obj);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const len = box.max.y - box.min.y;
+  const k = info.length / len;
+  obj.scale.setScalar(k);
+  obj.rotation.x = info.tip === 1 ? -Math.PI / 2 : Math.PI / 2;
+  // Grip a little up from the pommel.
+  obj.position.y = -(box.min.y * k) - info.length * 0.1;
+  const scene = new THREE.Group();
+  scene.add(holder);
+  return scene;
+}
 
 const BASE = `${import.meta.env.BASE_URL ?? '/'}models/kenney/`;
 /** Kenney characters are ~0.67 m tall; scale them to our character size. */
@@ -54,7 +96,11 @@ export async function preloadCharacters(names: readonly string[] = [...SLOT_CHAR
     if (library.has(name)) return Promise.resolve();
     let job = loading.get(name);
     if (!job) {
-      job = loader.loadAsync(`${BASE}${name}.glb`).then((gltf) => {
+      job = name.startsWith('obj:')
+        ? loadObjWeapon(name).then((scene) => {
+          library.set(name, { scene } as unknown as GLTF);
+        })
+        : loader.loadAsync(`${BASE}${name}.glb`).then((gltf) => {
         gltf.scene.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {
             o.castShadow = true;
@@ -186,6 +232,8 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
 /** How each weapon sits in the hand: tilt around x, size, and the model-space height of the grip. */
 const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; rotY?: number }> = {
   'weapon-sword': { rotX: 0.35, scale: 1.7, gripY: 0 },
+  'obj:Katana': { rotX: 0.35, scale: 1.6, gripY: 0 },
+  'obj:LongSword': { rotX: 0.35, scale: 1.7, gripY: 0 },
   'proc:gauntlet': { rotX: 0, scale: 1.45, gripY: 0.08 },
   'proc:fist': { rotX: 0, scale: 1.45, gripY: 0.08 },
   'proc:flysword': { rotX: 0, scale: 1, gripY: 0 },
@@ -413,14 +461,14 @@ class KenneyBody implements CharacterBody {
     holder.name = 'fan';
     holder.position.set(0, 0.12, -0.33); // a little gap behind the back
     for (let i = 0; i < n; i++) {
-      const sw = createWeaponModel('weapon-sword');
+      const sw = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
       if (!sw) continue;
       sw.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
           const c = mt.clone() as THREE.MeshStandardMaterial;
-          if (c.emissive) c.emissive.copy(color).multiplyScalar(0.35 + tier * 0.1);
+          if (c.emissive) c.emissive.copy(color).multiplyScalar(0.12 + tier * 0.05);
           this.weaponMats.push(c);
           return c;
         });
@@ -431,7 +479,7 @@ class KenneyBody implements CharacterBody {
       const pivot = new THREE.Group();
       pivot.rotation.set(0, 0, a); // upright, spread sideways
       // Long, slim flying swords (stretched along the blade) with a soft glow.
-      sw.scale.set(0.9, 1.35, 0.9);
+      sw.scale.setScalar(1.05);
       sw.position.y = 0.12;
       pivot.add(sw);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.45 }));

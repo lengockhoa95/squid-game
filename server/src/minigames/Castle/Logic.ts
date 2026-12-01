@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -564,6 +564,10 @@ export class Castle implements ServerMinigame {
     }
     if (special === 'ELEMORB') {
       this.elementOrbs(p, w, roll, yaw, pitch, t);
+      return;
+    }
+    if (special === 'KATANA' || special === 'GREATSWORD') {
+      this.bladeWeapon(p, special, w, roll, yaw, t);
       return;
     }
     if (special === 'GATES') {
@@ -1597,6 +1601,86 @@ export class Castle implements ServerMinigame {
       this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, g.level, 0);
     }
     this.gates.set(p.id, g);
+  }
+
+  /** Katana (sword-energy waves) and Kiếm Dài (giant phantom sword). */
+  private bladeWeapon(p: GamePlayer, special: 'KATANA' | 'GREATSWORD', w: { damage: number; range: number; arc: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, t: number): void {
+    const s = p.sim.state;
+    const tier = p.state.weaponTier;
+    const chest = s.y + 0.9;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    // The cut itself.
+    this.ctx.flash?.('SLASH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
+    let first = true;
+    for (const b of this.alive()) {
+      const dx = b.m.x - s.x;
+      const dz = b.m.z - s.z;
+      const d = Math.hypot(dx, dz);
+      if (d > w.range + this.radius(b)) continue;
+      const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d || 1))));
+      if (d > this.radius(b) && ang > w.arc) continue;
+      if (Math.abs(this.centerY(b) - chest) > 1.6 + this.radius(b) * 0.5 || !this.los(s.x, chest, s.z, b.m.x, Math.min(this.centerY(b), s.y + 1.5), b.m.z)) continue;
+      const r = roll();
+      this.damage(b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: first });
+      first = false;
+    }
+    // A line of force from the player: everything within `width` of it, up to `len` (stops at walls).
+    const line = (a: number, len: number, width: number, mul: number, stun: number): number => {
+      const lx = Math.sin(a);
+      const lz = Math.cos(a);
+      const reach = this.wallT(s.x, chest, s.z, lx, 0, lz, len);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const along = dx * lx + dz * lz;
+        if (along < 0 || along > reach + this.radius(b) || Math.abs(dx * lz - dz * lx) > width + this.radius(b)) continue;
+        if (Math.abs(this.centerY(b) - chest) > 2 + this.radius(b)) continue;
+        const r = roll();
+        this.damage(b, r.dmg * mul, p, t, { crit: r.crit, magic: true });
+        if (stun > 0) b.stunUntil = Math.max(b.stunUntil, t + stun * (isBoss(b.m.kind) ? 0.3 : 1));
+      }
+      return reach;
+    };
+    if (special === 'KATANA') {
+      // Kiếm khí: blades of sword energy fly far.
+      const waves = tier >= ULT_TIER ? 3 : 1;
+      const len = KATANA_FX.range + KATANA_FX.rangePerTier * tier;
+      for (let k = 0; k < waves; k++) {
+        const a = yaw + (k - (waves - 1) / 2) * KATANA_FX.fan;
+        const reach = line(a, len, KATANA_FX.width, KATANA_FX.mul, 0);
+        this.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + Math.sin(a) * reach, s.z + Math.cos(a) * reach, -1, 1.2 + tier * 0.12);
+      }
+      return;
+    }
+    // Kiếm Dài: alternate sideways / overhead; the phantom giant sword repeats the cut.
+    const n = (this.swordCount.get(p.id) ?? 0) + 1;
+    this.swordCount.set(p.id, n);
+    const overhead = n % 2 === 0;
+    if (tier < ULT_TIER && n % GREATSWORD_FX.every !== 0) return;
+    if (overhead) {
+      const len = GREATSWORD_FX.lineLen + GREATSWORD_FX.linePerTier * tier;
+      const reach = line(yaw, len, GREATSWORD_FX.lineWidth, GREATSWORD_FX.lineMul, GREATSWORD_FX.stun);
+      this.ctx.flash?.('GIANT_SWORD', p.id, s.x, s.z, s.x + fx * reach, s.z + fz * reach, 1, reach);
+    } else {
+      const r = GREATSWORD_FX.arcRadius + GREATSWORD_FX.arcPerTier * tier;
+      this.ctx.flash?.('GIANT_SWORD', p.id, s.x, s.z, s.x + fx * r, s.z + fz * r, 0, r);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const d = Math.hypot(dx, dz);
+        if (d > r + this.radius(b)) continue;
+        const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d || 1))));
+        if (d > this.radius(b) && ang > GREATSWORD_FX.arcHalf) continue;
+        if (Math.abs(this.centerY(b) - chest) > 2.5 + this.radius(b)) continue;
+        const rr = roll();
+        this.damage(b, rr.dmg * GREATSWORD_FX.arcMul, p, t, { crit: rr.crit, magic: true });
+        if (!isBoss(b.m.kind)) {
+          b.m.x += (dx / (d || 1)) * 1.2;
+          b.m.z += (dz / (d || 1)) * 1.2;
+        }
+      }
+    }
   }
 
   /** Bát Môn: gates close one by one when the punching stops. */

@@ -25,14 +25,14 @@ export const CASTLE = {
 
 export type WeaponId =
   | 'FIST' | 'SWORD' | 'BOW' | 'GUN' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
-  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'BATMON';
+  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'BATMON' | 'KATANA' | 'LONGSWORD';
 
 /**
  * Special behaviour: SMASH = ground slam (area, knock-up, breaks shields), ARMOR = sniper round
  * (ignores shields/armour, pierces two), SPREAD = shotgun pellets in a cone, ORB = hand-cannon
  * shell that explodes where it lands. Models: Kenney Survival / Mini Dungeon / Blaster kits (CC0).
  */
-export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'GATES';
+export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'GATES' | 'KATANA' | 'GREATSWORD';
 
 export interface WeaponInfo {
   id: WeaponId;
@@ -71,15 +71,19 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.9, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
   // Bát Môn Độn Giáp: fists; keep punching to open the eight gates (faster, harder, then giant fist projections).
   BATMON: { id: 'BATMON', name: 'Bát Môn Độn Giáp', model: 'proc:fist', damage: 2.7, range: 2.8, arc: 1, ranged: false, cooldown: 0.27, special: 'GATES' },
+  // Katana: quick cuts, each sends a blade of sword energy flying far (three from Truyền thuyết).
+  KATANA: { id: 'KATANA', name: 'Katana', model: 'obj:Katana', damage: 3.2, range: 3.2, arc: 1.1, ranged: false, cooldown: 0.32, special: 'KATANA' },
+  // Kiếm Dài: heavy cuts, alternately sideways and overhead; a giant phantom sword repeats the cut.
+  LONGSWORD: { id: 'LONGSWORD', name: 'Kiếm Dài', model: 'obj:LongSword', damage: 5.5, range: 3.8, arc: 1.5, ranged: false, cooldown: 0.7, special: 'GREATSWORD' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
 export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   FIST: 0, SWORD: 15, BOW: 22, GUN: 25, AXE: 25, SHOTGUN: 30,
-  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70, SHURIKEN: 60, SEAL: 90, BATMON: 100, FLYSWORD: 120,
+  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70, SHURIKEN: 60, SEAL: 90, BATMON: 100, FLYSWORD: 120, KATANA: 130, LONGSWORD: 150,
 };
 /** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
-export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD'];
+export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD', 'KATANA', 'LONGSWORD'];
 export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
   return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(TIER_PRICE.length - 1, tier))] ?? 1));
@@ -284,7 +288,7 @@ export function isGemId(v: unknown): v is GemId {
 /** Weapon specials tuning. */
 export const WEAPON_FX = { smashRadius: 2.4, smashStun: 0.5, pellets: 6, orbRadius: 2.6, boltPierce: 2, flameBurn: 1.5 } as const;
 
-export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET', 'FLYSWORD', 'SEAL', 'SHURIKEN', 'BATMON'];
+export const DROP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'CROSSBOW', 'SHOTGUN', 'STAFF', 'AXE', 'MINIGUN', 'FROSTER', 'LASER', 'GAUNTLET', 'FLYSWORD', 'SEAL', 'SHURIKEN', 'BATMON', 'KATANA', 'LONGSWORD'];
 /** Găng Nguyên Tố: orbs = 1 + tier; each orb's share of the damage; blast radius by tier. */
 export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerTier: 0.3 } as const;
 /**
@@ -314,6 +318,13 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
 export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 5, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
+/** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
+export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1, mul: 0.75, fan: 0.22 } as const;
+/**
+ * Kiếm Dài: cuts alternate sideways / overhead; every `every`-th cut (every cut from Truyền thuyết) a
+ * giant phantom sword repeats it — a wide arc (sideways) or a long line with a stun (overhead).
+ */
+export const GREATSWORD_FX = { every: 3, arcRadius: 6, arcPerTier: 0.5, arcHalf: 1.2, arcMul: 1.6, lineLen: 9, linePerTier: 1, lineWidth: 1.6, lineMul: 2.2, stun: 0.5 } as const;
 export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
 
 export function isWeaponId(v: unknown): v is WeaponId {
@@ -734,7 +745,7 @@ export function formatPerks(p: Partial<Record<PerkId, number>>): string {
 /** Each weapon's own ultimate when it is Truyền thuyết. */
 export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
   FIST: 'POWER', SWORD: 'POWER', BOW: 'REACH', GUN: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
-  AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT', FLYSWORD: 'HASTE', SEAL: 'POWER', SHURIKEN: 'CRIT', BATMON: 'POWER',
+  AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT', FLYSWORD: 'HASTE', SEAL: 'POWER', SHURIKEN: 'CRIT', BATMON: 'POWER', KATANA: 'CRIT', LONGSWORD: 'POWER',
 };
 
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */
