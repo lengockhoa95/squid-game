@@ -102,8 +102,8 @@ export function isGuardId(v: unknown): v is GuardId {
   return v === 'R' || v === 'T';
 }
 /** "42:2:R" → kills, armour level (0–3), shield ('' = none). */
-export function parseKit(s: string): { kills: number; armor: number; guard: GuardId | '' } {
-  const [k, a, g] = s.split(':');
+export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | '' } {
+  const [k, a, g] = (s ?? '').split(':');
   return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '' };
 }
 export function formatKit(k: { kills: number; armor: number; guard: string }): string {
