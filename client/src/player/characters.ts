@@ -21,6 +21,8 @@ export const MINOTAUR_CHARACTER = 'character-zombie';
 export const COLOSSUS_CHARACTER = 'character-raider';
 /** Đêm Titan: small and big titans (original look: plain Kenney figures with flushed skin and glowing eyes). */
 export const TITAN_S_CHARACTER = 'character-male-d';
+/** Giáp: the Kenney knight's armoured body, worn over the player's own (same rig), tinted per level. */
+export const ARMOR_CHARACTER = 'character-knight';
 export const TITAN_L_CHARACTER = 'character-male-g';
 /** Weapon models (Kenney, same folder) held in Thủ Thành. */
 export const WEAPON_MODELS = [
@@ -90,7 +92,7 @@ const library = new Map<string, GLTF>();
 const loading = new Map<string, Promise<void>>();
 
 /** Load the given characters (default: one per slot + the minotaur). Resolves false if any failed. */
-export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, COLOSSUS_CHARACTER, TITAN_S_CHARACTER, TITAN_L_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
+export async function preloadCharacters(names: readonly string[] = [...SLOT_CHARACTERS, MINOTAUR_CHARACTER, COLOSSUS_CHARACTER, TITAN_S_CHARACTER, TITAN_L_CHARACTER, ARMOR_CHARACTER, ...WEAPON_MODELS]): Promise<boolean> {
   const loader = new GLTFLoader();
   const jobs = names.map((name) => {
     if (library.has(name)) return Promise.resolve();
@@ -230,7 +232,7 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
 }
 
 /** Giáp colours by level (Da, Sắt, Vàng). */
-const ARMOR_COLORS = [0x8a5a32, 0xa8b0c0, 0xffd23f];
+const ARMOR_COLORS = [0xc08a5a, 0xf0f2ff, 0xffd84a];
 
 /** How each weapon sits in the hand: tilt around x, size, and the model-space height of the grip. */
 const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; rotY?: number }> = {
@@ -474,35 +476,23 @@ class KenneyBody implements CharacterBody {
     for (const m of this.gearMats) m.dispose();
     this.gearMats.length = 0;
     const { armor, guard } = this.gear;
-    if (armor > 0) {
-      const color = new THREE.Color(ARMOR_COLORS[Math.min(3, armor) - 1]!);
-      const metal = new THREE.MeshLambertMaterial({ color, emissive: armor >= 3 ? 0x3a2600 : 0x000000 });
-      const trim = new THREE.MeshLambertMaterial({ color: armor >= 2 ? 0x5a6070 : 0x4a2a14 });
-      this.gearMats.push(metal, trim);
-      // Helmet: a cap over the head with a rim; chest plate with shoulder pads.
-      const helmet = new THREE.Group();
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.16, 0.64), metal);
-      cap.position.y = 0.36;
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.68), trim);
-      rim.position.y = 0.28;
-      helmet.add(cap, rim);
-      if (armor >= 3) {
-        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.4), metal);
-        crest.position.y = 0.5;
-        helmet.add(crest);
-      }
-      this.head.add(helmet);
-      const chest = new THREE.Group();
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.32), metal);
-      plate.position.set(0, 0.2, 0);
-      chest.add(plate);
-      for (const sx of [-1, 1]) {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.26), trim);
-        pad.position.set(sx * 0.26, 0.34, 0);
-        chest.add(pad);
-      }
-      this.torso.add(chest);
-      this.gearParts.push(helmet, chest);
+    // Giáp: the knight's armoured body replaces the player's body (the head and face stay theirs).
+    const own = this.inner.getObjectByName('body-mesh') as THREE.SkinnedMesh | undefined;
+    if (own) own.visible = true;
+    const knight = library.get(ARMOR_CHARACTER)?.scene.getObjectByName('body-mesh') as THREE.SkinnedMesh | undefined;
+    if (armor > 0 && own?.isSkinnedMesh && knight?.isSkinnedMesh) {
+      const base = (Array.isArray(knight.material) ? knight.material[0]! : knight.material) as THREE.MeshStandardMaterial;
+      const mat = base.clone();
+      mat.color.setHex(ARMOR_COLORS[Math.min(3, armor) - 1]!);
+      if (armor >= 3 && mat.emissive) mat.emissive.setHex(0x2a1c00);
+      this.gearMats.push(mat);
+      const suit = new THREE.SkinnedMesh(knight.geometry, mat);
+      suit.name = 'armor-suit';
+      suit.castShadow = true;
+      suit.bind(own.skeleton, own.bindMatrix);
+      own.parent?.add(suit);
+      own.visible = false;
+      this.gearParts.push(suit);
     }
     if (guard === 'R' || guard === 'T') {
       const sh = createWeaponModel(guard === 'R' ? '../weapons/dungeon/shield-round' : '../weapons/dungeon/shield-rectangle');
