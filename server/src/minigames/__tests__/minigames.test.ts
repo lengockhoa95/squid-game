@@ -1742,7 +1742,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(kinds).toContain('ALLY_WOLF');
   });
 
-  it('Cầu dây: you can walk from tower top to tower top over the wall, and from a tower to the keep terrace; the wall walk below stays open', async () => {
+  it('Cầu dây: you can walk from tower top to tower top along the wall, and from a tower to the keep terrace; the wall walk below stays open', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { CORNER, CASTLE_TOWER_TOP, WALL_TOP, MAP } = await import('@sp/shared');
     const { ctx, players } = makeContext(1);
@@ -1757,8 +1757,10 @@ describe('Castle (Thủ Thành)', () => {
         t = run(game, players, t, 0.1);
       }
     };
-    // Over the north wall: from the east tower top heading west.
-    p.sim.reset(CORNER.at, CORNER.at, 0);
+    // Along the north wall (just inside it): from the east tower top heading west.
+    const { castleRopeBridges } = await import('@sp/shared');
+    const north = castleRopeBridges()[0]!;
+    p.sim.reset(CORNER.at, north.az, 0);
     p.sim.state.y = CASTLE_TOWER_TOP;
     walk(-1, 0, 3);
     expect(p.sim.state.x).toBeLessThan(0);

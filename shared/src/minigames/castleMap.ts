@@ -101,13 +101,15 @@ export function sideBox(side: number, r0: number, r1: number, l0: number, l1: nu
 export const ROPE_BRIDGE = { width: 1.4, deck: 0.25 } as const;
 
 /**
- * Cầu dây at tower-top height: one over each wall between its two corner towers, and one from each
+ * Cầu dây at tower-top height: one along each wall (just inside it) between its two corner towers, and one from each
  * corner tower to the keep's terrace (diagonal). Each as a segment (x, z of both ends).
  */
 export function castleRopeBridges(): Array<{ ax: number; az: number; bx: number; bz: number }> {
-  const c = CORNER.at;
+  // Just inside the wall's inner face (the stairs up to the towers run along the wall walk itself).
+  const c = MAP.wallIn - ROPE_BRIDGE.width / 2 - 0.05;
   const i = CORNER.at - CORNER.half;
-  const k = KEEP.lowHalf;
+  // Ending on the keep terrace's corner, clear of the terrace stairs' top step.
+  const k = KEEP.lowHalf + 0.7;
   return [
     { ax: -i, az: c, bx: i, bz: c }, { ax: -i, az: -c, bx: i, bz: -c },
     { ax: c, az: -i, bx: c, bz: i }, { ax: -c, az: -i, bx: -c, bz: i },
