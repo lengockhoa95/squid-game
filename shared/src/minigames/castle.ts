@@ -178,7 +178,7 @@ export const SHOP_EXTRAS = {
   /** Đá Nguyên Tố: element +1 level. */
   ESTONE: { price: 50, name: 'Đá Nguyên Tố', desc: 'Nguyên tố của bạn lên 1 bậc (tối đa 5): mở hiệu ứng mới, bậc 3 mở lớp nhân vật, bậc 5 là chiêu thức tỉnh' },
   /** Đá Chuyển Hóa: pick the element again (once, in a break); another element costs a level. */
-  ESWAP: { price: 80, name: 'Đá Chuyển Hóa', desc: 'Chọn lại nguyên tố 1 lần trong lúc nghỉ; đổi sang nguyên tố khác thì mất 1 bậc' },
+  ESWAP: { price: 80, name: 'Đá Chuyển Hóa', desc: 'Chọn lại nguyên tố 1 lần, ngay lúc mua; đổi sang nguyên tố khác thì mất 1 bậc' },
   /** Gia Cố Cổng: every gate gets more max health (and heals by as much). */
   FORTIFY: { price: 40, name: 'Gia Cố Cổng', desc: '+25 máu tối đa cho cả 4 cổng', amount: 25 },
   /** Tháp Pháo: a ballista where you stand, shooting the nearest monster. */

@@ -234,7 +234,14 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                   title={stone ? undefined : SHOP_EXTRAS[id].desc}
                   {...(stone ? tip.bind(<StoneTip id={id} v={v} />) : {})}
                   disabled={v.gold < SHOP_EXTRAS[id].price || blocked !== ''}
-                  onClick={() => net.castleBuy(id)}
+                  onClick={() => {
+                    net.castleBuy(id);
+                    // Đá Chuyển Hóa: close the shop so the element pick (it opens right away) can be seen.
+                    if (id === 'ESWAP') {
+                      tip.hide();
+                      setShopOpen(false);
+                    }
+                  }}
                 >
                   <strong>{SHOP_EXTRAS[id].name}</strong> {blocked !== '' ? `· ${blocked}` : `◉ ${SHOP_EXTRAS[id].price}`}
                 </button>
@@ -434,7 +441,7 @@ function StoneTip({ id, v }: { id: 'ESTONE' | 'ESWAP'; v: BagView }) {
     <div className="stone-tip">
       <strong>{SHOP_EXTRAS[id].name}</strong>
       <p>{SHOP_EXTRAS[id].desc}</p>
-      {id === 'ESWAP' && <p className="stone-tip-hint">Mua xong, đóng cửa hàng: bảng chọn nguyên tố hiện ra trong lúc nghỉ.</p>}
+      {id === 'ESWAP' && <p className="stone-tip-hint">Mua xong là chọn lại được ngay (kể cả giữa đợt); bảng chọn ở lại tới khi bạn chọn.</p>}
       {v.element !== '' && <ElementTip id={v.element} level={v.elemLevel} next={id === 'ESTONE'} />}
     </div>
   );

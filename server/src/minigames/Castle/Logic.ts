@@ -2267,14 +2267,13 @@ export class Castle implements ServerMinigame {
   }
 
   /**
-   * Nguyên tố is chosen once: free before wave 1, afterwards only with a Đá Chuyển Hóa (during a
-   * break). Picking another element with the stone costs a level.
+   * Nguyên tố is chosen once: free before wave 1, afterwards only with a Đá Chuyển Hóa (right away,
+   * even mid-wave; the pick stays open until used). Picking another element costs a level.
    */
   allowElementPick(id?: string): boolean {
-    if (this.mode !== 'BREAK') return false;
-    if (this.state.wave === 0) return true;
     const p = id ? this.player(id) : undefined;
-    return p?.state.elementRepick === true;
+    if (p?.state.elementRepick === true) return true;
+    return this.mode === 'BREAK' && this.state.wave === 0;
   }
 
   onElementPicked(id: string, from: string, to: string): void {

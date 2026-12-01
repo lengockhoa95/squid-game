@@ -2373,6 +2373,8 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.gold).toBe(1000 - SHOP_EXTRAS.ESWAP.price);
     expect(p.state.elementRepick).toBe(true);
     expect(game.allowElementPick(p.id)).toBe(true);
+    (game as unknown as { mode: string }).mode = 'WAVE';
+    expect(game.allowElementPick(p.id)).toBe(true); // right away, even mid-wave
     game.onElementPicked(p.id, 'FIRE', 'WATER');
     expect(p.state.elementLevel).toBe(2);
     expect(p.state.elementRepick).toBe(false);

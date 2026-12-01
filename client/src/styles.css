@@ -1230,3 +1230,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .el-tip li.is-ult span { color: var(--el); font-weight: 700; }
 .element-pick-note { color: var(--muted); font-size: 12px; text-align: center; max-width: 640px; }
 .castle-elem-level { pointer-events: auto; cursor: help; }
+
+/* Bottom-left stack (class, element level, skill chips) — the weapon bag / mounts sit right above it. */
+.castle-left-stack { position: absolute; left: 12px; bottom: 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 340px; pointer-events: none; z-index: 5; }
+.castle-left-stack > * { position: static !important; transform: none !important; inset: auto !important; }
+.castle-left-stack .castle-perk-chips { max-width: 320px; }
+.castle-side { bottom: max(84px, calc(24px + var(--castle-left-h, 0px) + 10px)); }

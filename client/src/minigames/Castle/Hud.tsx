@@ -68,6 +68,19 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   const [slow, setSlow] = useState<Slow>(EMPTY);
   const sig = useRef('');
   const elemTip = useFloatingTip();
+  // The weapon bag (CastleShop) stacks above the bottom-left stack: share its height through a CSS variable.
+  const leftStack = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = leftStack.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--castle-left-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--castle-left-h');
+    };
+  }, []);
 
   useAnimationFrame(() => {
     const state = net.getState();
@@ -265,39 +278,42 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
             )}
           </div>
         )}
-        {slow.breakLeft > 0 && slow.wave !== '' && (!slow.canCall || slow.repick) && slow.offer.length === 0 && slow.classOffer === '' && !slow.looting && (
+        {(slow.repick || (slow.breakLeft > 0 && slow.wave !== '' && !slow.canCall && slow.offer.length === 0 && slow.classOffer === '' && !slow.looting)) && (
           <div className="castle-element-pick">
             <ElementPicker net={net} note={slow.repick ? vi.castleElemRepickNote : vi.castleElemFirstNote} />
           </div>
         )}
       </div>
-      {isClassId(slow.heroClass) && (
-        <div ref={skillBox} className="castle-class" style={{ '--cls': CLASSES[slow.heroClass].color } as CSSProperties} title={CLASSES[slow.heroClass].passive}>
-          <div className="class-skill">
-            <b>R</b>
-            <span ref={skillCd} />
+      {/* Bottom-left: class, element level, skill chips stacked (the bag sits above the stack). */}
+      <div ref={leftStack} className="castle-left-stack">
+        {isClassId(slow.heroClass) && (
+          <div ref={skillBox} className="castle-class" style={{ '--cls': CLASSES[slow.heroClass].color } as CSSProperties} title={CLASSES[slow.heroClass].passive}>
+            <div className="class-skill">
+              <b>R</b>
+              <span ref={skillCd} />
+            </div>
+            <div className="class-text">
+              <strong>{CLASSES[slow.heroClass].name}</strong>
+              <span>{CLASSES[slow.heroClass].skill.name}</span>
+            </div>
           </div>
-          <div className="class-text">
-            <strong>{CLASSES[slow.heroClass].name}</strong>
-            <span>{CLASSES[slow.heroClass].skill.name}</span>
+        )}
+        {slow.element !== '' && (
+          <div className="castle-elem-level" {...elemTip.bind(<ElementTip id={slow.element} level={slow.elemLevel} />)}>
+            {isElementId(slow.element) ? `${CASTLE_ELEMENTS[slow.element].name} · ` : ''}{vi.castleElemLevel} {slow.elemLevel}/{ELEMENT_MAX_LEVEL}
           </div>
-        </div>
-      )}
-      {slow.element !== '' && (
-        <div className="castle-elem-level" {...elemTip.bind(<ElementTip id={slow.element} level={slow.elemLevel} />)}>
-          {isElementId(slow.element) ? `${CASTLE_ELEMENTS[slow.element].name} · ` : ''}{vi.castleElemLevel} {slow.elemLevel}/{ELEMENT_MAX_LEVEL}
-        </div>
-      )}
+        )}
+        {slow.perks !== '' && (
+          <div className="perk-chips castle-perk-chips">
+            {(Object.keys(perks) as PerkId[]).map((id) => (
+              <span key={id} className={`perk-chip ${(perks[id] ?? 0) >= PERK_MAX ? 'is-max' : ''}`} style={{ '--perk': PERKS[id].color } as CSSProperties}>
+                {PERKS[id].name} {perks[id]}/{PERK_MAX}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
       {elemTip.view}
-      {slow.perks !== '' && (
-        <div className="perk-chips castle-perk-chips">
-          {(Object.keys(perks) as PerkId[]).map((id) => (
-            <span key={id} className={`perk-chip ${(perks[id] ?? 0) >= PERK_MAX ? 'is-max' : ''}`} style={{ '--perk': PERKS[id].color } as CSSProperties}>
-              {PERKS[id].name} {perks[id]}/{PERK_MAX}
-            </span>
-          ))}
-        </div>
-      )}
       <div className="game-hud castle-hud">
         <div className="castle-hp">
           <span>{vi.castleHp} <span ref={hpText} /></span>
