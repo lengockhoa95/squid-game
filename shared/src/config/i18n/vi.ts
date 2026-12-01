@@ -174,6 +174,8 @@ export const vi = {
   castleShopItems: 'Vật phẩm',
   castleShopWeapons: 'Vũ khí',
   castleShopHeld: 'Đang cầm · máu · cổng',
+  castleCall: 'Gọi sớm',
+  castleCallTip: 'Bắt đầu đợt sau ngay (quá nửa số người đồng ý). Cả đội +1 vàng mỗi giây bỏ qua, tối đa +10. Bấm lại để rút phiếu.',
   castleAvatarHint: 'Nâng vũ khí lên bậc cuối (Pháp Tướng) và mặc Giáp Vàng để kích hoạt Pháp Tướng: bạn đứng bên trong một bóng khổng lồ của chính mình — mọi đòn đánh (cả nắm đấm Bát Môn, phi kiếm, đạn…) do nó tung ra ở kích thước khổng lồ, và nó đỡ 30% sát thương.',
   castleAvatarOn: 'Pháp Tướng đã kích hoạt!',
   castleShopMounts: 'Thú cưỡi',

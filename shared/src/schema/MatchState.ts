@@ -211,6 +211,9 @@ export const CastleState = schema(
     waves: t.uint8(),
     /** Game time the break before the next wave ends (0 while a wave is on). */
     breakUntil: t.float32(),
+    /** Gọi sớm: ids of the players who want the next wave now (comma-separated), and how many are needed. */
+    callers: t.string().default(''),
+    callNeed: t.uint8(),
     /** Sàn sụp tiles (PIT_SOLID / PIT_CRACKING / PIT_GONE) and the moat sharks. */
     tiles: t.array('uint8'),
     sharks: t.array(SharkFin),

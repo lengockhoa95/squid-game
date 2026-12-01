@@ -1622,6 +1622,37 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.gold - gold).toBe(Math.floor(weaponPrice('BOW', 2) * GOLD.sellFrac) + Math.floor(weaponPrice('GUN', 0) * GOLD.sellFrac));
   });
 
+  it('Gọi sớm: a vote starts the next wave now and pays the team for the skipped seconds; not while someone is still picking', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    const [a, b] = players as [typeof players[0], typeof players[0]];
+    let t = run(game, players, 0, 1);
+    const g = game as unknown as { mode: string; elapsed: number };
+    g.mode = 'BREAK';
+    match.castle!.wave = 1;
+    match.castle!.breakUntil = t + CASTLE.breakSeconds;
+    a.state.perkOffer = '';
+    b.state.perkOffer = 'POWER,HASTE,CRIT';
+    const gold = a.state.gold;
+    game.handleBuy(a.id, 'CALL');
+    game.handleBuy(b.id, 'CALL');
+    expect(match.castle!.callNeed).toBe(2);
+    expect(match.castle!.breakUntil).toBeGreaterThan(t + 5); // b is still picking a card
+    b.state.perkOffer = '';
+    t = run(game, players, t, 0.1);
+    expect(match.castle!.breakUntil).toBeLessThan(t + 2);
+    expect(a.state.gold - gold).toBe(CASTLE.callGoldMax);
+    // Pressing again takes the vote back.
+    g.mode = 'BREAK';
+    match.castle!.breakUntil = g.elapsed + CASTLE.breakSeconds;
+    game.handleBuy(a.id, 'CALL');
+    game.handleBuy(a.id, 'CALL');
+    expect(match.castle!.callers).toBe('');
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

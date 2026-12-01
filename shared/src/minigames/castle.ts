@@ -20,6 +20,9 @@ export const CASTLE = {
   /** Break between waves (weapon card pick, shopping); once everyone picked a card, at least `readySeconds` more. */
   breakSeconds: 15,
   readySeconds: 10,
+  /** Gọi sớm: gold to everyone per second of break skipped (at most callGoldMax). */
+  callGoldPerSecond: 1,
+  callGoldMax: 10,
   /** Gates/keep repaired by this fraction of their max between waves (broken gates come back too). */
   gateRepair: 0.25,
 } as const;
@@ -284,10 +287,10 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
   | 'CARD' | 'ESTONE' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
   'CARD', 'ESTONE', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */

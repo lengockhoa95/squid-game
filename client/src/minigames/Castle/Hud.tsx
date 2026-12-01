@@ -18,6 +18,9 @@ interface Slow {
   bag: string;
   offer: PerkId[];
   breakLeft: number;
+  /** Gọi sớm: who wants the next wave now, how many are needed. */
+  callers: string;
+  callNeed: number;
   boss: string;
   bossPhase: number;
   downed: boolean;
@@ -31,7 +34,7 @@ interface Slow {
   heroClass: string;
 }
 
-const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -159,10 +162,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -204,6 +207,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
         <div className="hud-chip">{slow.wave} · <span ref={score} /></div>
 
         {slow.breakLeft > 0 && <div className="hud-chip castle-break">{vi.castleNextWave} {slow.breakLeft}s</div>}
+        {slow.breakLeft > 1 && slow.wave !== '' && <CallEarly net={net} callers={slow.callers} need={slow.callNeed} />}
         {slow.warn !== '' && <div className="hud-chip castle-warn">⚠ {vi.castleFrom} {slow.warn}!</div>}
       </div>
       {slow.downed && (
@@ -315,5 +319,26 @@ export function ClassPaths({ pick, perks, elemLevel, gems }: { pick: PerkId; per
         </span>
       ))}
     </span>
+  );
+}
+
+/** Gọi sớm: vote to start the next wave now (N); gold for everyone for the seconds skipped. */
+function CallEarly({ net, callers, need }: { net: MatchNetAdapter; callers: string; need: number }) {
+  const ids = callers ? callers.split(',') : [];
+  const mine = ids.includes(net.localId);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyN' || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      net.castleBuy('CALL');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [net]);
+  return (
+    <button type="button" className={`hud-chip castle-call ${mine ? 'is-on' : ''}`} title={vi.castleCallTip} onClick={() => net.castleBuy('CALL')}>
+      ⏩ {vi.castleCall} <kbd>N</kbd> {need > 0 ? `${ids.length}/${need}` : ''}
+    </button>
   );
 }

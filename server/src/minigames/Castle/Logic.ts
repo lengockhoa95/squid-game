@@ -1227,6 +1227,8 @@ export class Castle implements ServerMinigame {
       this.mountShop(p, item, pay);
     } else if (item in SHOP_EXTRAS) {
       this.buyExtra(p, item as ShopExtra, pay);
+    } else if (item === 'CALL') {
+      this.callEarly(p, this.elapsed);
     } else if (item === 'SELL_REST') {
       // Bán nhanh: every weapon in the bag except the one in hand.
       const bag = parseShop(st.bag).filter((b) => b !== null);
@@ -2395,9 +2397,39 @@ export class Castle implements ServerMinigame {
     return { boss, at, firstHpMul: list[0]?.hpMul ?? 1 };
   }
 
+  /**
+   * Gọi sớm: a vote to start the next wave now. Bots always agree; more than half of the people still
+   * in need to ask. It goes through once nobody is still picking a card; everyone gets gold for the
+   * seconds skipped.
+   */
+  private callEarly(p: GamePlayer, t: number): void {
+    const st = this.state;
+    if (this.mode !== 'BREAK' || st.wave === 0 || p.state.roundState !== 'ACTIVE') return;
+    const set = new Set(st.callers ? st.callers.split(',') : []);
+    if (set.has(p.id)) set.delete(p.id); // press again to take it back
+    else set.add(p.id);
+    st.callers = [...set].join(',');
+    this.tryCall(t);
+  }
+
+  private tryCall(t: number): void {
+    const st = this.state;
+    const people = this.ctx.players.filter((p) => p.state.roundState === 'ACTIVE' && !p.state.isBot);
+    st.callNeed = Math.floor(people.length / 2) + 1;
+    const yes = people.filter((p) => st.callers.split(',').includes(p.id)).length;
+    const picking = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && (p.state.perkOffer !== '' || p.state.classOffer !== ''));
+    if (people.length === 0 || yes < st.callNeed || picking || st.breakUntil - t <= 1) return;
+    const skipped = Math.min(CASTLE.callGoldMax, Math.floor((st.breakUntil - t) * CASTLE.callGoldPerSecond));
+    for (const o of this.ctx.players) if (o.state.roundState === 'ACTIVE') o.state.gold = Math.min(65535, o.state.gold + skipped);
+    st.breakUntil = t + 1;
+    st.callers = '';
+    this.banner(`⏩ GỌI SỚM! +◉ ${skipped} cho cả đội`, t, 2);
+  }
+
   private waveFlow(t: number): void {
     const st = this.state;
     if (this.mode === 'BREAK') {
+      if (st.callers) this.tryCall(t);
       const waiting = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && p.state.perkOffer !== '');
       // Everyone picked: still time to shop and get ready before the wave.
       if (st.wave > 0 && !waiting) st.breakUntil = Math.min(st.breakUntil, Math.max(t + CASTLE.readySeconds, st.breakUntil - CASTLE.breakSeconds + CASTLE.readySeconds));
@@ -2413,6 +2445,7 @@ export class Castle implements ServerMinigame {
       }
       st.wave++;
       st.breakUntil = 0;
+      st.callers = '';
       this.mode = 'WAVE';
       const main = this.pickSides(st.wave);
       st.sides = main.join(',');
