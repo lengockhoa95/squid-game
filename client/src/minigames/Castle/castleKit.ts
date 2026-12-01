@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CASTLE_TOWER_TOP, CORNER, KEEP, KEEP_TOP, MAP, WALL_TOP, castleLowWalls, enginePoint, sidePoint } from '@sp/shared';
+import { CASTLE_TOWER_TOP, CORNER, KEEP, KEEP_TOP, MAP, MOAT, WALL_TOP, castleLowWalls, enginePoint, sidePoint } from '@sp/shared';
 
 /**
  * Kenney "Castle Kit" (CC0) pieces for the Thủ Thành map. Each piece is a 1×1 tile (walls 1.31
@@ -154,7 +154,7 @@ export function buildCastle(): { root: THREE.Group; gates: Array<THREE.Object3D 
   }
   for (let i = 0; i < 16; i++) {
     const a = hash(i + 40) * Math.PI * 2;
-    const r = 23 + hash(i + 60) * 15;
+    const r = MOAT.rOut + 2 + hash(i + 60) * 12;
     add(piece('rocks-small', Math.cos(a) * r, 0, Math.sin(a) * r, 1.5, hash(i) * 6));
   }
   return { root, gates };

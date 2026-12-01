@@ -92,7 +92,7 @@ export class CastleStrategy implements NpcStrategy {
       }
     }
     // Defend near the castle: don't wander off into the maze / lairs after monsters.
-    const targets = view.monsters.filter((m) => m.state !== 'BURROW' && Math.max(Math.abs(m.x), Math.abs(m.z)) < 26 && (m.y < 1.5 + s.y || weapon.ranged));
+    const targets = view.monsters.filter((m) => m.state !== 'BURROW' && Math.max(Math.abs(m.x), Math.abs(m.z)) < MAP.wallOut + 12 && (m.y < 1.5 + s.y || weapon.ranged));
     if (targets.length === 0) {
       // Guard (inside) the gate this wave comes from.
       const main = Number(view.sides.split(',')[bot.state.slot % 2] ?? view.sides.split(',')[0] ?? bot.state.slot % 4);

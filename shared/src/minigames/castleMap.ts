@@ -20,16 +20,21 @@ const DIRS: ReadonlyArray<{ x: number; z: number }> = [
   { x: -1, z: 0 },
 ];
 
+/**
+ * The castle is 30 % bigger than it first was (yard 24 m → 31 m across): everything outside the
+ * wall sits GROW m further out than before.
+ */
+const GROW = 3.6;
 export const MAP = {
   /** Battlefield bounds (±). */
-  half: 44,
+  half: 48,
   /** Wall: inner face at r = wallIn, outer face at r = wallOut. */
-  wallIn: 12,
-  wallOut: 13.5,
+  wallIn: 12 + GROW,
+  wallOut: 13.5 + GROW,
   /** Doorway half-width (players walk through; monsters must break the gate). */
   door: 2.2,
   /** Lairs (monster spawns) at this distance. */
-  lairR: 40,
+  lairR: 40 + GROW,
   lairSpread: 9,
 } as const;
 
@@ -40,14 +45,14 @@ export const CASTLE_TOWER_TOP = 6;
 /** Keep roof. */
 export const KEEP_TOP = 10;
 /** Corner towers: centred on the wall corners. */
-export const CORNER = { at: 12.75, half: 2 } as const;
+export const CORNER = { at: 12.75 + GROW, half: 2 } as const;
 /** Keep: lower block (terrace at CASTLE_TOWER_TOP) and upper block (roof at KEEP_TOP). */
-export const KEEP = { lowHalf: 5, highHalf: 3 } as const;
+export const KEEP = { lowHalf: 6.5, highHalf: 3.9 } as const;
 
 /** Hào nước: a ring around the castle (like Vượt Biển Cá Mập), one bridge per side. */
-export const MOAT = { rIn: 17, rOut: 21, bridge: 2.5, slow: 0.5, sharkSpeed: 3.5, lungeSpeed: 7, biteRadius: 1.1, biteCooldown: 2.5 } as const;
+export const MOAT = { rIn: 17 + GROW, rOut: 21 + GROW, bridge: 2.5, slow: 0.5, sharkSpeed: 3.5, lungeSpeed: 7, biteRadius: 1.1, biteCooldown: 2.5 } as const;
 /** Sàn sụp in front of each lair (like Sàn Sụp). */
-export const PIT = { rIn: 27, rows: 2, cols: 8, tile: 3, crackSeconds: 1.2, goneSeconds: 6, every: 1.4, maxGone: 10 } as const;
+export const PIT = { rIn: 27 + GROW, rows: 2, cols: 8, tile: 3, crackSeconds: 1.2, goneSeconds: 6, every: 1.4, maxGone: 10 } as const;
 export const PIT_TILES_PER_SIDE = PIT.rows * PIT.cols;
 export const PIT_TILE_COUNT = PIT_TILES_PER_SIDE * 4;
 export const PIT_SOLID = 0;
@@ -61,7 +66,7 @@ export function enginePoint(side: number): { x: number; z: number } {
 }
 
 /** Bệ nhảy just outside the wall (one per side): launch onto the walkway. */
-export const PAD = { r: 15, l: -7, half: 0.9, launch: 14, push: 3.2 } as const;
+export const PAD = { r: 15 + GROW, l: -7, half: 0.9, launch: 14, push: 3.2 } as const;
 
 export function sideDir(side: number): { x: number; z: number } {
   return DIRS[((side % 4) + 4) % 4]!;
@@ -176,7 +181,7 @@ export function castleStairs(): Box[] {
     out.push(...flight(side, WALL_TOP, CASTLE_TOWER_TOP, false, CORNER.at - CORNER.half - 6.6, CORNER.at - CORNER.half, MAP.wallIn, MAP.wallOut));
   }
   // Keep: ground → terrace along the east face; terrace → roof along the north part of the terrace.
-  out.push(...flight(1, 0, CASTLE_TOWER_TOP, false, 4.6, -4.6, KEEP.lowHalf, KEEP.lowHalf + 1.4));
+  out.push(...flight(1, 0, CASTLE_TOWER_TOP, false, KEEP.lowHalf - 0.4, -(KEEP.lowHalf - 0.4), KEEP.lowHalf, KEEP.lowHalf + 1.4));
   out.push(...flight(0, CASTLE_TOWER_TOP, KEEP_TOP, false, KEEP.lowHalf - 0.2, -KEEP.highHalf, KEEP.highHalf, KEEP.lowHalf));
   return out;
 }
@@ -243,7 +248,7 @@ export function shuffleTerrain(rng: () => number): string {
 }
 
 /** Mê Cung: hedge rows between the pits and the lair, a gap at alternating ends. */
-export const CASTLE_MAZE = { rows: [40, 37, 34] as readonly number[], half: 16, gap: 3.6, thick: 0.8, top: 3.4, lairR: 42.6, bigRadius: 1 } as const;
+export const CASTLE_MAZE = { rows: [40 + GROW, 37 + GROW, 34 + GROW] as readonly number[], half: 16, gap: 3.6, thick: 0.8, top: 3.4, lairR: 42.6 + GROW, bigRadius: 1 } as const;
 /** Lateral centre of row k's gap (+ end for even rows, − for odd). */
 export function mazeGap(k: number): number {
   return (k % 2 === 0 ? 1 : -1) * (CASTLE_MAZE.half - CASTLE_MAZE.gap / 2);
@@ -280,16 +285,16 @@ export function mazeWaypoint(r: number, l: number): { r: number; l: number } | n
 }
 
 /** Bãi Parkour: stone pillars climbing to two sniper platforms outside the moat (side frame: r0, r1, l0, l1, top). */
-export const CASTLE_PARKOUR: ReadonlyArray<readonly [number, number, number, number, number]> = [
+export const CASTLE_PARKOUR: ReadonlyArray<readonly [number, number, number, number, number]> = ([
   [24, 25.2, 11.4, 12.8, 1.4], [22.6, 24, 13.2, 14.6, 2.6], [24, 25.4, 15, 16.4, 3.8], [22.8, 26, 17, 20, 5.2],
   [24, 25.2, -12.8, -11.4, 1.4], [22.6, 24, -14.6, -13.2, 2.6], [24, 25.4, -16.4, -15, 3.8], [22.8, 26, -20, -17, 5.2],
-];
+] as const).map(([r0, r1, l0, l1, top]) => [r0 + GROW, r1 + GROW, l0, l1, top] as const);
 export function parkourBoxes(side: number): Box[] {
   return CASTLE_PARKOUR.map(([r0, r1, l0, l1, top]) => sideBox(side, r0, r1, l0, l1, top));
 }
 
 /** Cầu Kéo: stand at the winch (inner bank, beside the bridge) to raise / lower it; up, it drops after upSeconds. */
-export const WINCH = { r: 15.6, l: 4.2, reach: 1.6, pull: 1.4, upSeconds: 15 } as const;
+export const WINCH = { r: 15.6 + GROW, l: 4.2, reach: 1.6, pull: 1.4, upSeconds: 15 } as const;
 export function winchPoint(side: number): { x: number; z: number } {
   return sidePoint(side, WINCH.r, WINCH.l);
 }
@@ -317,7 +322,7 @@ export function applyTerrain(cw: CastleWorld, terrain: string): void {
 export function castleLowWalls(): Box[] {
   const out: Box[] = [];
   for (let side = 0; side < 4; side++) {
-    for (const l of [-9, 9]) out.push(sideBox(side, 24, 25, l - 2, l + 2, 1));
+    for (const l of [-9, 9]) out.push(sideBox(side, 24 + GROW, 25 + GROW, l - 2, l + 2, 1));
   }
   return out;
 }

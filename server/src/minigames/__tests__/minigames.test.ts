@@ -565,7 +565,7 @@ describe('Castle (Thủ Thành)', () => {
 
   it('map (4 sides): pit holes, the moat slows, pads and stairs lead up, doorways let players into the yard', async () => {
     const sh = await import('@sp/shared');
-    const { castleStep, createCastleWorld, applyPitTiles, pitTileBox, PIT_GONE, PIT_TILE_COUNT, padPoint, sidePoint, WALL_TOP, CASTLE_TOWER_TOP, KEEP_TOP, KEEP } = sh;
+    const { castleStep, createCastleWorld, applyPitTiles, pitTileBox, PIT_GONE, PIT_TILE_COUNT, padPoint, sidePoint, WALL_TOP, CASTLE_TOWER_TOP, KEEP_TOP, KEEP, MOAT, MAP } = sh;
     const createCharacter = sh.createCharacterState;
     const cw = createCastleWorld();
     const step = castleStep(cw);
@@ -581,8 +581,9 @@ describe('Castle (Thủ Thành)', () => {
     walk(faller, 0, 0, 1);
     expect(faller.y).toBeLessThan(-1);
     // Moat (north side, off the bridge) is slower than dry land.
-    const wade = createCharacter(sidePoint(0, 19, 8).x, sidePoint(0, 19, 8).z);
-    const dry = createCharacter(sidePoint(0, 30, 8).x, sidePoint(0, 30, 8).z);
+    const mid = (MOAT.rIn + MOAT.rOut) / 2;
+    const wade = createCharacter(sidePoint(0, mid, 8).x, sidePoint(0, mid, 8).z);
+    const dry = createCharacter(sidePoint(0, MOAT.rOut + 2.5, 8).x, sidePoint(0, MOAT.rOut + 2.5, 8).z);
     const x0 = wade.x;
     const x1 = dry.x;
     walk(wade, 1, 0, 0.5);
@@ -597,23 +598,23 @@ describe('Castle (Thủ Thành)', () => {
     }
     expect(top).toBeCloseTo(WALL_TOP, 1);
     // South doorway: walk straight in from outside, stopped by the keep.
-    const walker = createCharacter(0, 18);
+    const walker = createCharacter(0, MAP.wallOut + 4.5);
     walk(walker, 0, -1, 3);
-    expect(walker.z).toBeLessThan(12);
+    expect(walker.z).toBeLessThan(MAP.wallIn);
     expect(walker.z).toBeGreaterThan(KEEP.lowHalf);
     // Yard stairs (north side, lateral −8.4…−6) up to the walkway, then on to the corner tower top.
-    const climber = createCharacter(sidePoint(0, 6.5, -7.2).x, sidePoint(0, 6.5, -7.2).z);
+    const climber = createCharacter(sidePoint(0, MAP.wallIn - 5.5, -7.2).x, sidePoint(0, MAP.wallIn - 5.5, -7.2).z);
     walk(climber, 0, -1, 0.95); // north = −z
     expect(climber.y).toBeCloseTo(WALL_TOP, 1);
-    walk(climber, 1, 0, 3); // along the walkway toward +x, over the doorway, up the tower stairs
+    walk(climber, 1, 0, 3.8); // along the walkway toward +x, over the doorway, up the tower stairs
     expect(climber.y).toBeCloseTo(CASTLE_TOWER_TOP, 1);
     // Keep: east stairs up to the terrace, then the north flight to the roof.
-    const keeper = createCharacter(5.7, 4.8);
-    walk(keeper, 0, -1, 1.45);
+    const keeper = createCharacter(KEEP.lowHalf + 0.7, KEEP.lowHalf - 0.2);
+    walk(keeper, 0, -1, (KEEP.lowHalf * 2) / 6 + 0.1);
     expect(keeper.y).toBeCloseTo(CASTLE_TOWER_TOP, 1);
-    keeper.x = 4.95;
-    keeper.z = -4;
-    walk(keeper, -1, 0, 1.15); // up the roof flight
+    keeper.x = KEEP.lowHalf - 0.05;
+    keeper.z = -(KEEP.highHalf + KEEP.lowHalf) / 2;
+    walk(keeper, -1, 0, (KEEP.lowHalf - 0.05 + KEEP.highHalf - 0.5) / 6.5); // up the roof flight, to its top step
     walk(keeper, 0, 1, 0.5);
     expect(keeper.y).toBeCloseTo(KEEP_TOP, 1);
   });

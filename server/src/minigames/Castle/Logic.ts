@@ -116,7 +116,7 @@ const DIE_SECONDS = 1.2;
 const REVIVE_INVULN = 3;
 /** Thiên Đế floats this high (a gentle bob on top, see Specials). */
 const THIEN_DE_HOVER = 1.5;
-const DRAGON_CIRCLE = 24;
+const DRAGON_CIRCLE = MAP.wallOut + 10.5;
 /** A normal wave comes this many times (each lot once the last is cleared): twice the kills, same crowd. */
 const WAVE_SURGES = 2;
 /** Breather before the next lot. */

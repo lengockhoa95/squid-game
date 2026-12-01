@@ -216,7 +216,7 @@ export class CastleElements {
         if (L >= 5) {
           for (let k = 0; k < 3; k++) {
             const angle = (k / 3) * Math.PI * 2;
-            this.zones.push({ kind: 'VORTEX', e: this.spawn('VORTEX', p, 0, 0, 6, 6), owner: p, x: Math.cos(angle) * 18, z: Math.sin(angle) * 18, r: 6, until: t + 6, level: L, tick: 0, orbit: { angle, radius: 18 } });
+            this.zones.push({ kind: 'VORTEX', e: this.spawn('VORTEX', p, 0, 0, 6, 6), owner: p, x: Math.cos(angle) * (MAP.wallIn + 6), z: Math.sin(angle) * (MAP.wallIn + 6), r: 6, until: t + 6, level: L, tick: 0, orbit: { angle, radius: MAP.wallIn + 6 } });
           }
         }
         return true;
