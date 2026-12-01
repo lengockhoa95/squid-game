@@ -413,17 +413,19 @@ function groundStart(players: Array<{ state: { slot: number }; sim: { reset(x: n
 }
 
 describe('Castle (Thủ Thành)', () => {
-  it('waves follow the host setting with a boss every 5th wave', async () => {
+  it('waves follow the host setting: two normal waves then a boss, the last wave always Thiên Đế', async () => {
     const { castleWave, isBossWave, castleWaveCount } = await import('@sp/shared');
     expect(castleWaveCount(15)).toBe(15);
     expect(castleWaveCount(7)).toBe(10); // unknown values fall back to the default
-    expect(isBossWave(5) && isBossWave(10) && !isBossWave(4)).toBe(true);
-    const { isBoss } = await import('@sp/shared');
-    // Bosses rotate (Cự Nhân → Minotaur → Vua Slime …); the final wave is always the dragon.
-    expect(castleWave(5, 4, 15)[0]!.kind).toBe('COLOSSUS');
-    expect(castleWave(10, 4, 15)[0]!.kind).toBe('MINOTAUR');
+    expect(isBossWave(3) && isBossWave(6) && isBossWave(9) && !isBossWave(4) && !isBossWave(5)).toBe(true);
+    expect(isBossWave(10, 10)).toBe(true); // the last wave, even off the rhythm
+    const { isBoss, MID_BOSSES } = await import('@sp/shared');
+    // Mid bosses in the match's order (default: the listed one); the final wave is always Thiên Đế.
+    expect(castleWave(3, 4, 15)[0]!.kind).toBe(MID_BOSSES[0]);
+    expect(castleWave(6, 4, 15)[0]!.kind).toBe(MID_BOSSES[1]);
     expect(castleWave(10, 4, 10)[0]!.kind).toBe('THIEN_DE');
-    expect(castleWave(3, 4).some((s) => isBoss(s.kind))).toBe(false);
+    expect(castleWave(3, 4, 15, undefined, ['DRAGON', 'COLOSSUS'])[0]!.kind).toBe('DRAGON');
+    expect(castleWave(4, 4).some((s) => isBoss(s.kind))).toBe(false);
     expect(castleWave(9, 4)[0]!.hpMul).toBeGreaterThan(castleWave(1, 4)[0]!.hpMul);
   });
 
@@ -955,9 +957,12 @@ describe('Castle (Thủ Thành)', () => {
   it('Cự Nhân: boss order, nape hits deal x5, it slams players on the wall, the hook climbs its back', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { bossFor, COLOSSUS, MAP, WALL_TOP, sidePoint } = await import('@sp/shared');
-    expect(bossFor(5, 10)).toBe('COLOSSUS');
+    expect(bossFor(3, 10)).toBe('COLOSSUS');
     expect(bossFor(10, 10)).toBe('THIEN_DE');
-    expect([5, 10, 15, 20].map((w) => bossFor(w, 20))).toEqual(['COLOSSUS', 'MINOTAUR', 'DRAGON', 'THIEN_DE']);
+    expect([3, 6, 9, 10].map((w) => bossFor(w, 10))).toEqual(['COLOSSUS', 'MINOTAUR', 'DRAGON', 'THIEN_DE']);
+    // Shuffled per match: every mid boss still comes, in some order.
+    const { shuffleBosses, MID_BOSSES, createRng } = await import('@sp/shared');
+    expect([...shuffleBosses(createRng(5))].sort()).toEqual([...MID_BOSSES].sort());
     const { ctx, players } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);
@@ -1088,11 +1093,11 @@ describe('Castle (Thủ Thành)', () => {
     const seen = new Set<string>();
     for (let w = 1; w <= 30; w++) for (const x of castleWave(w, 2, 30)) seen.add(x.kind);
     for (const k of Object.keys(MONSTER_NAMES)) if (k !== 'SPIDERLING') expect(seen.has(k), k).toBe(true);
-    expect(waveTheme(3)?.night).toBe(true); // every 3rd wave is a night
-    expect(waveTheme(6)?.night).toBe(true);
-    expect(waveTheme(4)?.name).toContain('ONG');
+    expect(waveTheme(2)?.night).toBe(true); // the wave before each boss is a night
+    expect(waveTheme(5)?.night).toBe(true);
     expect(waveTheme(4)?.night).toBeFalsy();
-    expect(waveTheme(5)).toBeNull();
+    expect(waveTheme(4)).not.toBeNull();
+    expect(waveTheme(3)).toBeNull(); // boss wave
     const total = castleWave(1, 1).reduce((a, x) => a + x.count, 0);
     expect(total).toBeGreaterThanOrEqual(5);
   });
@@ -1489,7 +1494,7 @@ describe('Castle (Thủ Thành)', () => {
     run(game, players, 0, 1);
     for (const p of players) expect(p.sim.state.y).toBeCloseTo(KEEP_TOP, 1);
     let dragonWave = 0;
-    for (let w = 1; w <= 30 && !dragonWave; w++) if (w % 5 === 0 && bossFor(w, 30) === 'DRAGON') dragonWave = w;
+    for (let w = 1; w <= 30 && !dragonWave; w++) if (w % 3 === 0 && bossFor(w, 30) === 'DRAGON') dragonWave = w;
     const boss = castleWave(dragonWave, 4, 30).find((s) => s.kind === 'DRAGON')!;
     expect(boss.count).toBe(DRAGON_FLIGHT);
   });

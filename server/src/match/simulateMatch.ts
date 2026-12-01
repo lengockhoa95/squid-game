@@ -14,7 +14,7 @@ export interface SimulatedMatch {
   phasesSeen: Set<string>;
 }
 
-const MAX_TICKS = 60 * 60 * 15; // 15 simulated minutes: a match must end well before this
+const MAX_TICKS = 60 * 60 * 30; // 30 simulated minutes: a match must end well before this (Thủ Thành alone can take ~20)
 
 /** Run a full bots-only match headless at the fixed simulation step. Throws if it never ends. */
 

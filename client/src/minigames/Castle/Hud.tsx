@@ -153,7 +153,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     if (score.current) score.current.textContent = `${me.score} ${vi.points}`;
     const waveText = castle.wave === 0
       ? `${vi.castleWave} 1/${castle.waves}`
-      : `${isBossWave(castle.wave) ? `${vi.castleBoss} · ` : ''}${vi.castleWave} ${castle.wave}/${castle.waves}`;
+      : `${isBossWave(castle.wave, castle.waves) ? `${vi.castleBoss} · ` : ''}${vi.castleWave} ${castle.wave}/${castle.waves}`;
     const breakLeft = castle.breakUntil > 0 ? Math.max(0, Math.ceil(castle.breakUntil - state.gameTime)) : 0;
     const weapon: WeaponId = isWeaponId(me.weapon) ? me.weapon : 'FIST';
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';

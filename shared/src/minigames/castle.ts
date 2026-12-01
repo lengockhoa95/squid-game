@@ -575,10 +575,23 @@ export function isBoss(kind: string): boolean {
   return (BOSS_KINDS as readonly string[]).includes(kind);
 }
 
-/** Which boss comes on a boss wave: Cự Nhân → Minotaur → Hỏa Long → …, and always Thiên Đế last. */
-export function bossFor(wave: number, waves: number): MonsterKind {
+/**
+ * Which boss comes on a boss wave: the mid bosses in `order` (shuffled per match; default the listed
+ * order), and always Thiên Đế last.
+ */
+export function bossFor(wave: number, waves: number, order: readonly MonsterKind[] = MID_BOSSES): MonsterKind {
   if (wave >= waves) return 'THIEN_DE';
-  return MID_BOSSES[(Math.floor(wave / BOSS_EVERY) - 1) % MID_BOSSES.length]!;
+  return order[(Math.floor(wave / BOSS_EVERY) - 1) % order.length]!;
+}
+
+/** A fresh order of the mid bosses for one match. */
+export function shuffleBosses(rng: () => number): MonsterKind[] {
+  const out = [...MID_BOSSES];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
 }
 
 /**
@@ -671,14 +684,17 @@ export const SLIME_KING = { hopEvery: 4.5, hopSeconds: 0.8, hopHeight: 3, slamRa
 /** Host setting: how many waves (a boss every BOSS_EVERY waves, the last wave is always a boss). */
 export const CASTLE_WAVE_OPTIONS = [5, 10, 15, 20] as const;
 export const CASTLE_DEFAULT_WAVES = 10;
-export const BOSS_EVERY = 5;
+/** Two normal waves, then a boss (waves 3, 6, 9…); the last wave is always Thiên Đế. */
+export const BOSS_EVERY = 3;
+/** Difficulty climbs in stages of this many waves (monster health, extra kinds). */
+export const STAGE_WAVES = 5;
 
 export function castleWaveCount(v: number): number {
   return (CASTLE_WAVE_OPTIONS as readonly number[]).includes(v) ? v : CASTLE_DEFAULT_WAVES;
 }
 
-export function isBossWave(wave: number): boolean {
-  return wave > 0 && wave % BOSS_EVERY === 0;
+export function isBossWave(wave: number, waves?: number): boolean {
+  return wave > 0 && (wave % BOSS_EVERY === 0 || (waves !== undefined && wave >= waves));
 }
 
 /** Round time limit for a castle with this many waves (generous: waves end when cleared). */
@@ -739,8 +755,9 @@ export function shuffleThemes(rng: () => number): number[] {
 
 /** Every 3rd wave is a night (unless it is a boss wave). */
 export const NIGHT_EVERY = 3;
+/** Nights fall on the wave before each boss (2, 5, 8…). */
 export function isNightWave(wave: number): boolean {
-  return wave > 0 && wave % NIGHT_EVERY === 0 && !isBossWave(wave);
+  return wave > 0 && wave % NIGHT_EVERY === NIGHT_EVERY - 1 && !isBossWave(wave);
 }
 
 /** The night sky of `wave` (0 = day). */
@@ -771,14 +788,14 @@ export const DRAGON_FLIGHT = 3;
 export const DRAGON_FLIGHT_HP = 0.75;
 
 /** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */
-export function castleWave(wave: number, players: number, waves = 99, order?: readonly number[]): WaveSpawn[] {
-  const stage = Math.floor((wave - 1) / BOSS_EVERY); // 0 for waves 1–5, 1 for 6–10…
+export function castleWave(wave: number, players: number, waves = 99, order?: readonly number[], bosses?: readonly MonsterKind[]): WaveSpawn[] {
+  const stage = Math.floor((wave - 1) / STAGE_WAVES); // 0 for waves 1–5, 1 for 6–10…
   const hpMul = 1 + (wave - 1) * 0.25 + stage * 0.4;
   const n = Math.max(1, players);
   // About 30% more monsters than before (1.25 → 1.6 per player).
   const count = (perPlayer: number) => Math.max(1, Math.round(perPlayer * 1.5 * n * (1 + (wave - 1) * 0.08 + stage * 0.2)));
-  if (isBossWave(wave)) {
-    const boss = bossFor(wave, waves);
+  if (isBossWave(wave, waves)) {
+    const boss = bossFor(wave, waves, bosses);
     // Hỏa Long comes as a flight of DRAGON_FLIGHT, each a bit weaker.
     const flight = boss === 'DRAGON' ? DRAGON_FLIGHT : 1;
     const out: WaveSpawn[] = [{ kind: boss, count: flight, hpMul: (1 + stage * 0.7) * (flight > 1 ? DRAGON_FLIGHT_HP : 1) }];
