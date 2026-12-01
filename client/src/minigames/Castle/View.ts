@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   MAP, MOAT, MONSTERS, PIT, PLAYER_HP, castleStairs, sidePoint, RARITIES, WEAPONS, applyPitTiles, applyTerrain, castleStep, swimming, createCastleWorld, isBoss, isWeaponId,
   type MonsterKind, type QualityPreset,
+  maxHpFor, parseKit,
 } from '@sp/shared';
 import type { MatchState } from '@sp/shared/schema';
 import { CastleHazardsView } from './hazardsView.ts';
@@ -532,7 +533,7 @@ class CastleView implements MinigameView {
       b.x += (p.x - b.x) * k;
       b.y += (p.y - b.y) * k;
       b.z += (p.z - b.z) * k;
-      const ratio = Math.max(0, Math.min(1, p.hp / PLAYER_HP.max));
+      const ratio = Math.max(0, Math.min(1, p.hp / maxHpFor(parseKit(p.kit).armor)));
       const y = b.y + (p.downed ? 0.9 : 2.25);
       b.bg.position.set(b.x, y, b.z);
       b.bg.scale.set(0.9, 0.09, 1);

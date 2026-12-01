@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -172,6 +172,8 @@ export class Castle implements ServerMinigame {
   private readonly swordCount = new Map<string, number>();
   /** Just revived: nothing hurts until then. */
   private readonly invulnUntil = new Map<string, number>();
+  /** Khiên: next block flash per player. */
+  private readonly blockFx = new Map<string, number>();
   /** Bát Môn: gates open per player, punches toward the next, last punch time. */
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   /** Găng Nguyên Tố giant-orb spheres lingering on the field. */
@@ -821,7 +823,8 @@ export class Castle implements ServerMinigame {
       this.lastMount.set(p.id, mount);
     } else {
       p.state.mount = '';
-      p.state.moveMul = 1;
+      const g = parseKit(p.state.kit).guard;
+      p.state.moveMul = g ? 1 - GUARDS[g].slow : 1;
     }
   }
 
@@ -945,8 +948,7 @@ export class Castle implements ServerMinigame {
     const bag = parseShop(st.bag);
     if (!bag[slot]) return;
     if (pend.from === 'S') {
-      const offers = parseShop(st.shop);
-      const offer = offers[pend.ref];
+      const offer = shopOffers()[pend.ref];
       const price = weaponPrice(pend.weapon, pend.tier);
       if (!offer || offer.weapon !== pend.weapon || offer.tier !== pend.tier || st.gold < price) return;
       st.gold -= price;
@@ -992,7 +994,7 @@ export class Castle implements ServerMinigame {
       return true;
     };
     if (item === 'POTION') {
-      if (st.hp < PLAYER_HP.max && pay(GOLD.potion)) st.hp = Math.min(PLAYER_HP.max, st.hp + GOLD.potionHeal);
+      if (st.hp < this.maxHp(p) && pay(GOLD.potion)) st.hp = Math.min(this.maxHp(p), st.hp + GOLD.potionHeal);
     } else if (item === 'REPAIR') {
       const gates = this.state.gates;
       let worst = 0;
@@ -1000,6 +1002,8 @@ export class Castle implements ServerMinigame {
       if ((gates[worst] ?? 0) < this.state.gateMax && pay(GOLD.repair)) gates[worst] = Math.min(this.state.gateMax, (gates[worst] ?? 0) + this.state.gateMax * GOLD.repairFrac);
     } else if (item === 'UPGRADE') {
       if (isWeaponId(st.weapon) && st.weapon !== 'FIST' && st.weaponTier < MAX_TIER && pay(upgradePrice(st.weaponTier))) this.giveWeapon(p, st.weapon, st.weaponTier + 1);
+    } else if (item === 'ARMOR' || item.startsWith('GUARD_')) {
+      this.buyGear(p, item, pay);
     } else if (item.startsWith('G_')) {
       this.setGem(p, item.slice(2), pay);
     } else if (/^[MURX]_/.test(item)) {
@@ -1017,8 +1021,7 @@ export class Castle implements ServerMinigame {
       }
     } else {
       const slot = Number(item.slice(1));
-      const offers = parseShop(st.shop);
-      const offer = offers[slot];
+      const offer = shopOffers()[slot];
       if (!offer || st.gold < weaponPrice(offer.weapon, offer.tier)) return;
       if (this.offerWeapon(p, offer.weapon, offer.tier, `S${slot}`) === 'pending') return;
       pay(weaponPrice(offer.weapon, offer.tier));
@@ -1076,11 +1079,11 @@ export class Castle implements ServerMinigame {
         return;
       case 'MEDIC': {
         const anyone = this.ctx.players.some((o) => o.state.downed && o.state.roundState === 'ACTIVE');
-        if ((st.hp >= PLAYER_HP.max && !anyone) || !pay(price)) return;
-        st.hp = PLAYER_HP.max;
+        if ((st.hp >= this.maxHp(p) && !anyone) || !pay(price)) return;
+        st.hp = this.maxHp(p);
         for (const o of this.ctx.players) {
           if (!o.state.downed || o.state.roundState !== 'ACTIVE') continue;
-          this.standUp(o, PLAYER_HP.max, t);
+          this.standUp(o, this.maxHp(o), t);
           this.ctx.tryRescue?.(o.id);
           this.ctx.flash?.('RESCUE', o.id, o.sim.state.x, o.sim.state.z);
         }
@@ -1118,9 +1121,31 @@ export class Castle implements ServerMinigame {
   }
 
   /** Four random weapons for this break (better ones later on). */
-  /** The shop sells every weapon at Thường (Nâng upgrades it). */
-  private stockShop(p: GamePlayer): void {
-    p.state.shop = SHOP_WEAPONS.map((w) => `${w}:0`).join(',');
+  /** The shop sells every weapon at Thường (Nâng upgrades it): nothing to stock any more. */
+  private stockShop(_p: GamePlayer): void {
+    // (kept so the wave break code reads the same)
+  }
+
+  /** Max health (Giáp adds to it). */
+  private maxHp(p: GamePlayer): number {
+    return maxHpFor(parseKit(p.state.kit).armor);
+  }
+
+  /** Giáp: the next armour level; Khiên: a shield (the tower shield slows you a little). */
+  private buyGear(p: GamePlayer, item: string, pay: (n: number) => boolean): void {
+    const kit = parseKit(p.state.kit);
+    if (item === 'ARMOR') {
+      if (kit.armor >= ARMOR.length || !pay(ARMOR[kit.armor]!.price)) return;
+      kit.armor++;
+      p.state.kit = formatKit(kit);
+      p.state.hp = Math.min(this.maxHp(p), p.state.hp + ARMOR[kit.armor - 1]!.hp - (kit.armor > 1 ? ARMOR[kit.armor - 2]!.hp : 0));
+      return;
+    }
+    const g = item.slice(6);
+    if (!isGuardId(g) || kit.guard === g || !pay(GUARDS[g].price)) return;
+    kit.guard = g;
+    p.state.kit = formatKit(kit);
+    if (!p.state.mount) p.state.moveMul = 1 - GUARDS[g].slow;
   }
 
   private dropGold(x: number, z: number, value: number, t: number): void {
@@ -2084,7 +2109,7 @@ export class Castle implements ServerMinigame {
       if (isMountId(p.state.mount)) p.state.mountHp = mountHpMax(p.state.mount, mountLevelOf(p.state.mounts, p.state.mount));
       this.stockShop(p);
       if (p.state.downed) this.standUp(p, PLAYER_HP.reviveHp, t);
-      p.state.hp = Math.min(PLAYER_HP.max, p.state.hp + PLAYER_HP.waveHeal);
+      p.state.hp = Math.min(this.maxHp(p), p.state.hp + PLAYER_HP.waveHeal);
     }
   }
 
@@ -2132,7 +2157,7 @@ export class Castle implements ServerMinigame {
     p.state.revive = 0;
     p.state.hookUntil = 0;
     p.state.gold = 0;
-    p.state.shop = '';
+    p.state.kit = '0:0:';
     p.state.bag = '';
     p.state.pendingWeapon = '';
     p.state.heroClass = '';
@@ -2989,6 +3014,11 @@ export class Castle implements ServerMinigame {
     m.fx = '';
     b.removeAt = t + DIE_SECONDS;
     this.kills.set(by.id, (this.kills.get(by.id) ?? 0) + 1);
+    {
+      const kit = parseKit(by.state.kit);
+      kit.kills = this.kills.get(by.id) ?? 0;
+      by.state.kit = formatKit(kit);
+    }
     this.specials.onDeath(b, t);
     if (by.state.weaponTier >= SOUL_TIER) by.state.souls = Math.min(SOULS.max, by.state.souls + 1);
     // Ngọc Độc: a monster dying of poison passes it on.
@@ -3057,11 +3087,11 @@ export class Castle implements ServerMinigame {
       const acc = (this.regen.get(by.id) ?? 0) + heal;
       const whole = Math.floor(acc);
       this.regen.set(by.id, acc - whole);
-      by.state.hp = Math.min(PLAYER_HP.max, by.state.hp + whole);
+      by.state.hp = Math.min(this.maxHp(by), by.state.hp + whole);
       if (vamp >= PERK_MAX && whole > 0) {
         for (const o of this.ctx.players) {
           if (o === by || o.state.downed || Math.hypot(o.sim.state.x - by.sim.state.x, o.sim.state.z - by.sim.state.z) > 6) continue;
-          o.state.hp = Math.min(PLAYER_HP.max, o.state.hp + whole);
+          o.state.hp = Math.min(this.maxHp(o), o.state.hp + whole);
         }
       }
     }
@@ -3353,6 +3383,24 @@ export class Castle implements ServerMinigame {
   private hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void {
     amount *= monsterDamageMul(this.state.wave);
     if (p.state.downed || t < (this.invulnUntil.get(p.id) ?? 0)) return;
+    const kit = parseKit(p.state.kit);
+    // Giáp: less damage from the second level.
+    if (kit.armor > 0) amount *= 1 - ARMOR[kit.armor - 1]!.reduce;
+    // Khiên: blocks part of what comes from the front.
+    if (kit.guard && (fromX !== p.sim.state.x || fromZ !== p.sim.state.z)) {
+      const s0 = p.sim.state;
+      const ax = fromX - s0.x;
+      const az = fromZ - s0.z;
+      const ad = Math.hypot(ax, az) || 1;
+      const front = Math.acos(Math.max(-1, Math.min(1, (ax * Math.sin(s0.yaw) + az * Math.cos(s0.yaw)) / ad)));
+      if (front < GUARD_ARC) {
+        amount *= 1 - GUARDS[kit.guard].block;
+        if (t >= (this.blockFx.get(p.id) ?? 0)) {
+          this.blockFx.set(p.id, t + 0.3);
+          this.ctx.flash?.('BLOCK', p.id, s0.x, s0.z, fromX, fromZ, s0.y + 1, 0);
+        }
+      }
+    }
     // Khiên Phép soaks damage first.
     if (p.state.shield > 0) {
       const soak = Math.min(p.state.shield, Math.round(amount));
@@ -3424,11 +3472,11 @@ export class Castle implements ServerMinigame {
         continue;
       }
       if (!p.state.downed) {
-        if (t - (this.hurtAt.get(p.id) ?? -99) > PLAYER_HP.regenDelay && p.state.hp < PLAYER_HP.max) {
+        if (t - (this.hurtAt.get(p.id) ?? -99) > PLAYER_HP.regenDelay && p.state.hp < this.maxHp(p)) {
           const acc = (this.regen.get(p.id) ?? 0) + PLAYER_HP.regenPerSecond * dt;
           const whole = Math.floor(acc);
           this.regen.set(p.id, acc - whole);
-          if (whole > 0) p.state.hp = Math.min(PLAYER_HP.max, p.state.hp + whole);
+          if (whole > 0) p.state.hp = Math.min(this.maxHp(p), p.state.hp + whole);
         }
         continue;
       }

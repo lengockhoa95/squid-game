@@ -6,7 +6,7 @@ import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, autoReach, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, autoReach, parseKit, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -647,6 +647,10 @@ class MatchScene implements GameScene {
       if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
       actor.model.setSouls?.(p.souls ?? 0);
+      if (state.currentGame === 'CASTLE') {
+        const kit = parseKit(p.kit ?? '');
+        actor.model.setGear?.(kit.armor, kit.guard);
+      }
       if (p.id === this.net.localId) this.syncLocal(p, actor, now);
       else actor.interp.push(now, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz), p.grounded);
     });

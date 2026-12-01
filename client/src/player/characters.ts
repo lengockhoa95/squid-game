@@ -26,7 +26,7 @@ export const TITAN_L_CHARACTER = 'character-male-g';
 export const WEAPON_MODELS = [
   'weapon-sword', 'weapon-spear', 'weapon-bow', 'weapon-shooter',
   // Other Kenney kits (CC0), each in its own folder with its own colormap.
-  '../weapons/survival/tool-hammer-upgraded', '../weapons/dungeon/weapon-sword',
+  '../weapons/survival/tool-hammer-upgraded', '../weapons/dungeon/weapon-sword', '../weapons/dungeon/shield-round', '../weapons/dungeon/shield-rectangle',
   '../weapons/blaster/blaster-e', '../weapons/blaster/blaster-l', '../weapons/blaster/blaster-o',
   '../weapons/survival/tool-axe-upgraded', '../weapons/blaster/blaster-a', '../weapons/blaster/blaster-f',
   '../weapons/blaster/blaster-g', '../weapons/blaster/blaster-r',
@@ -229,6 +229,9 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
   return null;
 }
 
+/** Giáp colours by level (Da, Sắt, Vàng). */
+const ARMOR_COLORS = [0x8a5a32, 0xa8b0c0, 0xffd23f];
+
 /** How each weapon sits in the hand: tilt around x, size, and the model-space height of the grip. */
 const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; rotY?: number }> = {
   'weapon-sword': { rotX: 0.35, scale: 1.7, gripY: 0 },
@@ -287,6 +290,10 @@ class KenneyBody implements CharacterBody {
   private souls = 0;
   private soulSprites: THREE.Sprite[] = [];
   private weaponScale = 1;
+  /** Giáp (helmet + chest plate) and Khiên (in the free hand, else on the back). */
+  private gear = { armor: 0, guard: '' };
+  private gearParts: THREE.Object3D[] = [];
+  private readonly gearMats: THREE.Material[] = [];
   /** Phi Kiếm: swords fanned behind the back (hidden while one is flying). */
   private fan: THREE.Object3D[] = [];
   private fanAway: number[] = [];
@@ -421,6 +428,7 @@ class KenneyBody implements CharacterBody {
     // Thần Thoại and up: a copy in the left hand too (fists always come in pairs).
     if ((tier >= 4 || model === 'proc:fist') && model !== 'proc:flysword') this.addLeft(model, g, tier);
     if (model === 'proc:flysword') this.addFan(tier);
+    if (this.gear.guard) this.buildGear(); // the shield moves to the back if both hands are full
     if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
@@ -451,6 +459,73 @@ class KenneyBody implements CharacterBody {
     weapon.add(halo);
     this.weaponGlow = halo;
     if (tier >= 3) this.trail = new SwingTrail(tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff3b4f : 0xffd23f);
+  }
+
+  /** Giáp / Khiên: rebuild the pieces (also after a weapon change: the free hand may change). */
+  setGear(armor: number, guard: string): void {
+    if (armor === this.gear.armor && guard === this.gear.guard && this.gearParts.length > 0 === (armor > 0 || guard !== '')) return;
+    this.gear = { armor, guard };
+    this.buildGear();
+  }
+
+  private buildGear(): void {
+    for (const o of this.gearParts) o.removeFromParent();
+    this.gearParts = [];
+    for (const m of this.gearMats) m.dispose();
+    this.gearMats.length = 0;
+    const { armor, guard } = this.gear;
+    if (armor > 0) {
+      const color = new THREE.Color(ARMOR_COLORS[Math.min(3, armor) - 1]!);
+      const metal = new THREE.MeshLambertMaterial({ color, emissive: armor >= 3 ? 0x3a2600 : 0x000000 });
+      const trim = new THREE.MeshLambertMaterial({ color: armor >= 2 ? 0x5a6070 : 0x4a2a14 });
+      this.gearMats.push(metal, trim);
+      // Helmet: a cap over the head with a rim; chest plate with shoulder pads.
+      const helmet = new THREE.Group();
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.16, 0.64), metal);
+      cap.position.y = 0.36;
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.68), trim);
+      rim.position.y = 0.28;
+      helmet.add(cap, rim);
+      if (armor >= 3) {
+        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.4), metal);
+        crest.position.y = 0.5;
+        helmet.add(crest);
+      }
+      this.head.add(helmet);
+      const chest = new THREE.Group();
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.32), metal);
+      plate.position.set(0, 0.2, 0);
+      chest.add(plate);
+      for (const sx of [-1, 1]) {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.26), trim);
+        pad.position.set(sx * 0.26, 0.34, 0);
+        chest.add(pad);
+      }
+      this.torso.add(chest);
+      this.gearParts.push(helmet, chest);
+    }
+    if (guard === 'R' || guard === 'T') {
+      const sh = createWeaponModel(guard === 'R' ? '../weapons/dungeon/shield-round' : '../weapons/dungeon/shield-rectangle');
+      if (sh) {
+        const holder = new THREE.Group();
+        holder.add(sh);
+        if (!this.weaponL) {
+          // In the free left hand, held up in front.
+          // In front on the left side (the free hand's side), facing forward.
+          sh.scale.setScalar(guard === 'R' ? 1.4 : 1.3);
+          holder.position.set(0.34, guard === 'T' ? -0.02 : 0.1, 0.3);
+          holder.rotation.y = 0.35;
+          this.torso.add(holder);
+        } else {
+          // Both hands busy: slung on the back.
+          sh.scale.setScalar(guard === 'R' ? 1.3 : 1.2);
+          sh.rotation.y = Math.PI;
+          holder.position.set(0, 0.05, -0.24);
+          this.torso.add(holder);
+        }
+        this.gearParts.push(holder);
+      }
+    }
   }
 
   /** Phi Kiếm: 3 + tier swords spread like a fan behind the back, points up and out. */
@@ -588,6 +663,7 @@ class KenneyBody implements CharacterBody {
 
   dispose(): void {
     this.clearMythic();
+    for (const m of this.gearMats) m.dispose();
     if (this.disposed) return;
     this.disposed = true;
     this.look?.dispose();

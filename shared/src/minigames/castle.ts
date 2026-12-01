@@ -84,8 +84,42 @@ export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   // The special weapons all cost the same.
   GAUNTLET: 80, SHURIKEN: 80, SEAL: 80, BATMON: 80, FLYSWORD: 80, KATANA: 80, LONGSWORD: 80,
 };
+/** Giáp: three levels, each more health (and from the second, less damage taken). */
+export const ARMOR = [
+  { name: 'Giáp Da', price: 40, hp: 25, reduce: 0, color: '#8a5a32' },
+  { name: 'Giáp Sắt', price: 70, hp: 50, reduce: 0.1, color: '#a8b0c0' },
+  { name: 'Giáp Vàng', price: 110, hp: 75, reduce: 0.2, color: '#ffd23f' },
+] as const;
+/** Khiên: blocks part of whatever hits you from the front (held in the free hand, or on the back). */
+export type GuardId = 'R' | 'T';
+export const GUARDS: Readonly<Record<GuardId, { name: string; price: number; block: number; slow: number; model: string; desc: string }>> = {
+  R: { name: 'Khiên Tròn', price: 50, block: 0.4, slow: 0, model: 'shield-round', desc: 'Chặn 40% sát thương đánh tới từ phía trước' },
+  T: { name: 'Khiên Tháp', price: 90, block: 0.6, slow: 0.1, model: 'shield-rectangle', desc: 'Chặn 60% sát thương phía trước, đi chậm hơn 10%' },
+};
+/** Front arc (half-angle, rad) a shield covers. */
+export const GUARD_ARC = 1.2;
+export function isGuardId(v: unknown): v is GuardId {
+  return v === 'R' || v === 'T';
+}
+/** "42:2:R" → kills, armour level (0–3), shield ('' = none). */
+export function parseKit(s: string): { kills: number; armor: number; guard: GuardId | '' } {
+  const [k, a, g] = s.split(':');
+  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '' };
+}
+export function formatKit(k: { kills: number; armor: number; guard: string }): string {
+  return `${k.kills}:${k.armor}:${k.guard}`;
+}
+/** Max health with this armour level. */
+export function maxHpFor(armor: number): number {
+  return 100 + (armor > 0 ? ARMOR[Math.min(ARMOR.length, armor) - 1]!.hp : 0);
+}
+
 /** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
 export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD', 'KATANA', 'LONGSWORD'];
+/** The shop's offers (every weapon at Thường), as parseShop would return them. */
+export function shopOffers(): Array<{ weapon: WeaponId; tier: number; gem: '' }> {
+  return SHOP_WEAPONS.map((weapon) => ({ weapon, tier: 0, gem: '' as const }));
+}
 export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
   return Math.round(WEAPON_PRICE[id] * (TIER_PRICE[Math.max(0, Math.min(TIER_PRICE.length - 1, tier))] ?? 1));
@@ -245,10 +279,10 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
   | 'CARD' | 'ESTONE' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
   'CARD', 'ESTONE', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */

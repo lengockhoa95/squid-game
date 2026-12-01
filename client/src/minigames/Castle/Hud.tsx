@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BOSS_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
   type MonsterKind, type PerkId, type WeaponId,
+  maxHpFor, parseKit,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
 import { CastleMinimap, CastleShop } from './ShopAndMap.tsx';
@@ -73,12 +74,12 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       if (isBoss(m.kind) && m.state !== 'DIE') found = { hp: m.hp, maxHp: m.maxHp, kind: m.kind };
     });
     const d = found as { hp: number; maxHp: number; kind: string } | null;
-    const ratio = Math.max(0, Math.min(1, me.hp / PLAYER_HP.max));
+    const ratio = Math.max(0, Math.min(1, me.hp / maxHpFor(parseKit(me.kit).armor)));
     if (hp.current) {
       hp.current.style.transform = `scaleX(${ratio})`;
       hp.current.classList.toggle('is-low', ratio < 0.35);
     }
-    if (hpText.current) hpText.current.textContent = `${me.hp}/${PLAYER_HP.max}`;
+    if (hpText.current) hpText.current.textContent = `${me.hp}/${maxHpFor(parseKit(me.kit).armor)}`;
     if (revive.current) revive.current.style.transform = `scaleX(${me.revive})`;
     if (me.downed && downSince.current === 0) downSince.current = state.gameTime;
     if (!me.downed) downSince.current = 0;

@@ -16,6 +16,8 @@ export interface LobbyPlayer {
   team: number;
   element: string;
   points: number;
+  /** Thủ Thành: monsters killed this round (0 elsewhere). */
+  kills: number;
   cards: string;
   cardOffer: string;
   lives: number;

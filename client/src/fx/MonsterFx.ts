@@ -9,7 +9,7 @@ const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f
 
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
-  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE',
+  'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE', 'BLOCK',
 ]);
 
 /**
@@ -149,6 +149,14 @@ export class MonsterFx {
           chunk.rotation.x += 0.08;
           chunk.rotation.y += 0.05;
         });
+        break;
+      }
+      case 'BLOCK': {
+        // Khiên: sparks off the shield, toward the hit.
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const c = { x: e.x + Math.sin(yaw) * 0.6, y: e.y1 || 1, z: e.z + Math.cos(yaw) * 0.6 };
+        fx.sprite({ tex: 'light_01', color: 0xdfe8ff, pos: c, life: 0.15, size: 1.2, size1: 0.3 });
+        fx.sparks(c, 0xffe08a, 6, 4);
         break;
       }
       case 'BRIDGE': {

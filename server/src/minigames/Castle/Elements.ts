@@ -1,4 +1,4 @@
-import { MAP, isBoss, sidePoint, type MonsterKind } from '@sp/shared';
+import { maxHpFor, parseKit, MAP, isBoss, sidePoint, type MonsterKind } from '@sp/shared';
 import type { ElementEffect, Monster } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 
@@ -448,7 +448,7 @@ export class CastleElements {
               const whole = Math.floor(this.healAcc.get(p.id)!);
               if (whole > 0) {
                 this.healAcc.set(p.id, this.healAcc.get(p.id)! - whole);
-                p.state.hp = Math.min(100, p.state.hp + whole);
+                p.state.hp = Math.min(maxHpFor(parseKit(p.state.kit).armor), p.state.hp + whole);
               }
             }
           }

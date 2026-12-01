@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, SOULS, SOUL_TIER, upgradePrice,
+  ARMOR, GUARDS, parseKit, shopOffers,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
@@ -34,10 +35,10 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     const castle = state?.castle;
     if (!me || !castle) return;
     const open = castle.breakUntil > 0;
-    const next = `${me.gold}|${me.bag}|${me.shop}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.souls}`;
+    const next = `${me.gold}|${me.bag}|${me.kit}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.souls}`;
     if (next === sig.current) return;
     sig.current = next;
-    setV({ gold: me.gold, bag: me.bag, shop: me.shop, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, souls: me.souls });
+    setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, souls: me.souls });
   });
   // Open / closed: opens by itself when a break starts, B or the button toggles it any time.
   const [shopOpen, setShopOpen] = useState(false);
@@ -84,7 +85,8 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [v.offer, v.bag, v.pending, net]);
-  const shop = parseShop(v.shop);
+  const shop = shopOffers();
+  const kit = parseKit(v.shop);
   const held = v.weapon in WEAPONS ? (v.weapon as WeaponId) : null;
   const heldGem = bag.find((b) => b?.weapon === v.weapon)?.gem ?? '';
   return (
@@ -169,6 +171,21 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             <button type="button" disabled={!held || held === 'FIST'} onClick={() => net.castleBuy('SELL')}>
               {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
             </button>
+          </div>
+          <h4>{vi.castleGear}</h4>
+          <div className="shop-extras shop-goods shop-gear">
+            {kit.armor < ARMOR.length ? (
+              <button type="button" title={`+${ARMOR[kit.armor]!.hp} máu tối đa${ARMOR[kit.armor]!.reduce ? `, giảm ${ARMOR[kit.armor]!.reduce * 100}% sát thương` : ''}`} style={{ '--gem': ARMOR[kit.armor]!.color } as CSSProperties} disabled={v.gold < ARMOR[kit.armor]!.price} onClick={() => net.castleBuy('ARMOR')}>
+                <strong>{ARMOR[kit.armor]!.name}</strong> ◉ {ARMOR[kit.armor]!.price}
+              </button>
+            ) : (
+              <button type="button" disabled className="is-set" style={{ '--gem': ARMOR[ARMOR.length - 1]!.color } as CSSProperties}><strong>{ARMOR[ARMOR.length - 1]!.name}</strong> · {vi.castleMountMax}</button>
+            )}
+            {(['R', 'T'] as const).map((g) => (
+              <button key={g} type="button" title={GUARDS[g].desc} className={kit.guard === g ? 'is-set' : ''} style={{ '--gem': '#9fb3d6' } as CSSProperties} disabled={kit.guard === g || v.gold < GUARDS[g].price} onClick={() => net.castleBuy(`GUARD_${g}`)}>
+                <strong>{GUARDS[g].name}</strong> {kit.guard === g ? `· ${vi.castleOwned}` : `◉ ${GUARDS[g].price}`}
+              </button>
+            ))}
           </div>
           <h4>{vi.castleGems}{held && held !== 'FIST' ? ` · ${WEAPONS[held].name}` : ''}</h4>
           <div className="shop-extras shop-goods shop-gems">

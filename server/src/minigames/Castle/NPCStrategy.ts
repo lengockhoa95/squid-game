@@ -1,4 +1,4 @@
-import { KEEP, MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, parseShop, weaponPrice, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
+import { shopOffers, KEEP, MAP, MONSTERS, WEAPONS, isBoss, isWeaponId, parsePerks, parseShop, weaponPrice, sideOf, sidePoint, type Difficulty, type MonsterKind } from '@sp/shared';
 import type { NPCBot, BotIO, NpcStrategy } from '../../npc/NPCBot.ts';
 import type { Castle } from './Logic.ts';
 
@@ -40,8 +40,8 @@ export class CastleStrategy implements NpcStrategy {
     }
 
     // Shopping between waves: the best weapon they can afford, a potion when hurt.
-    if (bot.state.shop !== '' && bot.chance(dt * 0.6)) {
-      const offers = parseShop(bot.state.shop);
+    if (bot.chance(dt * 0.6)) {
+      const offers = shopOffers();
       const mine = isWeaponId(bot.state.weapon) ? weaponPrice(bot.state.weapon, bot.state.weaponTier) : 0;
       let best = -1;
       let bestPrice = mine;

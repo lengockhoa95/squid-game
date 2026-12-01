@@ -1,4 +1,4 @@
-import { CLASSES, ELEMENT_IDS, isBoss, isClassId, type ClassId, type MonsterKind } from '@sp/shared';
+import { maxHpFor, parseKit, CLASSES, ELEMENT_IDS, isBoss, isClassId, type ClassId, type MonsterKind } from '@sp/shared';
 import type { ElementEffect, Monster } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 
@@ -272,7 +272,7 @@ export class CastleClasses {
         for (const o of this.ctx.players) {
           if (o.state.downed || o.state.roundState !== 'ACTIVE') continue;
           if (Math.hypot(o.sim.state.x - p.sim.state.x, o.sim.state.z - p.sim.state.z) > 6) continue;
-          o.state.hp = Math.min(100, o.state.hp + whole);
+          o.state.hp = Math.min(maxHpFor(parseKit(o.state.kit).armor), o.state.hp + whole);
         }
         break;
       }
@@ -596,7 +596,7 @@ export class CastleClasses {
             const acc = (this.healAcc.get(`holy:${o.id}`) ?? 0) + 8 * dt;
             const whole = Math.floor(acc);
             this.healAcc.set(`holy:${o.id}`, acc - whole);
-            if (whole > 0) o.state.hp = Math.min(100, o.state.hp + whole);
+            if (whole > 0) o.state.hp = Math.min(maxHpFor(parseKit(o.state.kit).armor), o.state.hp + whole);
           }
           for (const b of this.within(zn.x, zn.z, zn.r)) {
             this.chill(b, t, 0.5, 0.5);

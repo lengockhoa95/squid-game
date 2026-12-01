@@ -3,6 +3,7 @@ import {
   MSG, ROOM_NAME, isDifficulty, vi,
   CARDS, parseCards,
   type CardId, type Difficulty, type ElementId, type ErrorMessage, type GameAction, type MinigameId, type MoveBatch, type NpcConfigMessage, type Phase,
+  parseKit,
 } from '@sp/shared';
 import { MatchState } from '@sp/shared/schema';
 import { getServerUrl } from './serverUrl.ts';
@@ -279,7 +280,7 @@ class NetworkManager {
 
     let signature = '';
     state.players.forEach((p) => {
-      signature += `${p.id}|${p.nickname}|${p.slot}|${p.isBot}|${p.difficulty}|${p.ready}|${p.connected}|${p.alive}|${p.roundState}|${p.team}|${p.element}|${p.points}|${p.cards}|${p.cardOffer}|${p.lives}|${p.character};`;
+      signature += `${p.id}|${p.nickname}|${p.slot}|${p.isBot}|${p.difficulty}|${p.ready}|${p.connected}|${p.alive}|${p.roundState}|${p.team}|${p.element}|${p.points}|${p.cards}|${p.cardOffer}|${p.lives}|${p.character}|${p.kit};`;
     });
     if (signature === this.lobbySignature) return;
     this.lobbySignature = signature;
@@ -288,7 +289,7 @@ class NetworkManager {
       players.push({
         id: p.id, nickname: p.nickname, slot: p.slot, isBot: p.isBot, difficulty: p.difficulty, ready: p.ready,
         connected: p.connected, alive: p.alive, roundState: p.roundState, team: p.team, element: p.element, points: p.points,
-        cards: p.cards, cardOffer: p.cardOffer, lives: p.lives, character: p.character,
+        cards: p.cards, cardOffer: p.cardOffer, lives: p.lives, character: p.character, kills: parseKit(p.kit).kills,
       });
       this.detectAwakening(p.id, p.nickname, p.cards);
     });

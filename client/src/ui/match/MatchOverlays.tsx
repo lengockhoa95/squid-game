@@ -162,6 +162,7 @@ export function PlayerList() {
             <span className="hud-name">{p.nickname}{p.id === myId ? ` (${vi.you})` : ''}</span>
             {p.isBot && <span className="tag tag-bot">{vi.bot}</span>}
             {!p.connected && !p.isBot && <em>{vi.disconnected}</em>}
+            {inMatch && p.kills > 0 && <span className="hud-kills" title={vi.killsHint}>⚔ {p.kills}</span>}
             {noElim && inMatch && <span className="hud-points">{p.points}</span>}
           </li>
         );
