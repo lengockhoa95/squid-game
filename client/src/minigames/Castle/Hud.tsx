@@ -70,11 +70,19 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       el.classList.toggle('is-attacked', castle.sides.split(',').includes(String(i)));
     });
     if (keep.current) keep.current.style.transform = `scaleX(${castle.keepMax > 0 ? castle.keep / castle.keepMax : 0})`;
-    let found: { hp: number; maxHp: number; kind: string; phase: number } | null = null;
+    // Several of the same boss (Hỏa Long comes three at a time): one bar for all of them.
+    let found: { hp: number; maxHp: number; kind: string; phase: number; n: number } | null = null;
     castle.monsters.forEach((m) => {
-      if (isBoss(m.kind) && m.state !== 'DIE') found = { hp: m.hp, maxHp: m.maxHp, kind: m.kind, phase: m.phase };
+      if (!isBoss(m.kind) || m.state === 'DIE') return;
+      const f = found as { hp: number; maxHp: number; kind: string; phase: number; n: number } | null;
+      if (f && f.kind === m.kind) {
+        f.hp += m.hp;
+        f.maxHp += m.maxHp;
+        f.phase = Math.max(f.phase, m.phase);
+        f.n++;
+      } else found = { hp: m.hp, maxHp: m.maxHp, kind: m.kind, phase: m.phase, n: 1 };
     });
-    const d = found as { hp: number; maxHp: number; kind: string; phase: number } | null;
+    const d = found as { hp: number; maxHp: number; kind: string; phase: number; n: number } | null;
     const ratio = Math.max(0, Math.min(1, me.hp / maxHpFor(parseKit(me.kit).armor)));
     if (hp.current) {
       hp.current.style.transform = `scaleX(${ratio})`;
@@ -146,7 +154,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       : `${isBossWave(castle.wave) ? `${vi.castleBoss} · ` : ''}${vi.castleWave} ${castle.wave}/${castle.waves}`;
     const breakLeft = castle.breakUntil > 0 ? Math.max(0, Math.ceil(castle.breakUntil - state.gameTime)) : 0;
     const weapon: WeaponId = isWeaponId(me.weapon) ? me.weapon : 'FIST';
-    const bossName = d ? BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon : '';
+    const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
     const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}`;

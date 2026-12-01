@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, upgradePrice,
-  ARMOR, GUARDS, parseKit, shopOffers,
+  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
@@ -39,11 +39,11 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     sig.current = next;
     setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon });
   });
-  // Open / closed: opens by itself when a break starts, B or the button toggles it any time.
+  // Open / closed: B or the button (it glows during a break); closes when the next wave starts.
+  // Full screen, so it does not open by itself over the break's cards / element pick.
   const [shopOpen, setShopOpen] = useState(false);
   const wasBreak = useRef(false);
   useEffect(() => {
-    if (v.open && !wasBreak.current) setShopOpen(true);
     if (!v.open && wasBreak.current) setShopOpen(false);
     wasBreak.current = v.open;
   }, [v.open]);
@@ -56,6 +56,10 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        setShopOpen(false);
+        return;
+      }
       if (e.code !== 'KeyB' || e.repeat) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
@@ -91,7 +95,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
   return (
     <>
       <div className="castle-gold">◉ {v.gold}</div>
-      <button type="button" className={`castle-shop-toggle ${shopOpen ? 'is-open' : ''}`} onClick={toggleShop}>
+      <button type="button" className={`castle-shop-toggle ${shopOpen ? 'is-open' : ''} ${v.open && !shopOpen ? 'is-break' : ''}`} onClick={toggleShop}>
         {shopOpen ? vi.castleShopClose : vi.castleShop} <kbd>B</kbd>
       </button>
       <AutoFightToggle />
@@ -136,11 +140,16 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
         </div>
       )}
       {shopOpen && (
-        <div className="castle-shop">
+        <div className="castle-shop-backdrop" onClick={toggleShop}>
+        <div className="castle-shop" onClick={(e) => e.stopPropagation()}>
           <h3>
             {vi.castleShop} · ◉ {v.gold}
             <button type="button" className="shop-close" aria-label={vi.castleShopClose} onClick={toggleShop}>✕</button>
           </h3>
+          <p className={`shop-hint ${hasAvatar(v.tier, kit.armor) ? 'is-on' : ''}`}>✦ {hasAvatar(v.tier, kit.armor) ? vi.castleAvatarOn : vi.castleAvatarHint}</p>
+          <div className="shop-body">
+          <section className="shop-col">
+          <h4>{vi.castleShopWeapons}</h4>
           <div className="shop-items">
             {shop.map((o, i) => {
               if (!o) return <div key={i} className="shop-item is-sold">{vi.castleSold}</div>;
@@ -165,6 +174,8 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               {vi.castleSell}{held && held !== 'FIST' ? ` +◉ ${Math.floor(weaponPrice(held, v.tier) * GOLD.sellFrac)}` : ''}
             </button>
           </div>
+          </section>
+          <section className="shop-col">
           <h4>{vi.castleGear}</h4>
           <div className="shop-extras shop-goods shop-gear">
             {kit.armor < ARMOR.length ? (
@@ -220,6 +231,9 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               );
             })}
           </div>
+          </section>
+          </div>
+        </div>
         </div>
       )}
     </>

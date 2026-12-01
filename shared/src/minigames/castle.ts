@@ -739,6 +739,10 @@ export function waveTheme(wave: number, order?: readonly number[]): WaveTheme | 
   return WAVE_THEMES[isNightWave(wave) ? nights[n % nights.length]! : days[d % days.length]!]!;
 }
 
+/** Hỏa Long boss wave: this many dragons at once, each with this share of a boss's health. */
+export const DRAGON_FLIGHT = 3;
+export const DRAGON_FLIGHT_HP = 0.75;
+
 /** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */
 export function castleWave(wave: number, players: number, waves = 99, order?: readonly number[]): WaveSpawn[] {
   const stage = Math.floor((wave - 1) / BOSS_EVERY); // 0 for waves 1–5, 1 for 6–10…
@@ -747,7 +751,10 @@ export function castleWave(wave: number, players: number, waves = 99, order?: re
   // About 30% more monsters than before (1.25 → 1.6 per player).
   const count = (perPlayer: number) => Math.max(1, Math.round(perPlayer * 1.5 * n * (1 + (wave - 1) * 0.08 + stage * 0.2)));
   if (isBossWave(wave)) {
-    const out: WaveSpawn[] = [{ kind: bossFor(wave, waves), count: 1, hpMul: 1 + stage * 0.7 }];
+    const boss = bossFor(wave, waves);
+    // Hỏa Long comes as a flight of DRAGON_FLIGHT, each a bit weaker.
+    const flight = boss === 'DRAGON' ? DRAGON_FLIGHT : 1;
+    const out: WaveSpawn[] = [{ kind: boss, count: flight, hpMul: (1 + stage * 0.7) * (flight > 1 ? DRAGON_FLIGHT_HP : 1) }];
     if (stage > 0) out.push({ kind: 'BAT', count: count(0.5 + stage * 0.25), hpMul }, { kind: 'WASP', count: count(0.6), hpMul });
     return out;
   }

@@ -387,6 +387,16 @@ export function castleSpawn(slot: number): { x: number; z: number; yaw: number }
   return { x: p.x, z: p.z, yaw: Math.atan2(d.x, d.z) };
 }
 
+/** Round start: on the keep roof (KEEP_TOP), one corner per slot, facing that slot's side. */
+export function castleStart(slot: number): { x: number; y: number; z: number; yaw: number } {
+  const side = slot % 4;
+  const d = sideDir(side);
+  // Corners of the roof, a step in from the edge (8 players: the inner ring for slots 4–7).
+  const r = slot < 4 ? KEEP.highHalf - 0.9 : KEEP.highHalf - 2;
+  const a = (side / 4) * Math.PI * 2 + Math.PI / 4;
+  return { x: Math.cos(a) * r, y: KEEP_TOP, z: Math.sin(a) * r, yaw: Math.atan2(d.x, d.z) };
+}
+
 /** Where the monsters of a side attack its gate (just outside the doorway). */
 export function gatePoint(side: number, radius: number): { x: number; z: number } {
   return sidePoint(side, MAP.wallOut + radius, 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRIDGE, RACE, RLGL, TILE_BROKEN, TILE_SAFE, bridgeFinishZ, bridgeRowZ, tileIndex } from '@sp/shared';
+import { BRIDGE, castleSpawn, RACE, RLGL, TILE_BROKEN, TILE_SAFE, bridgeFinishZ, bridgeRowZ, tileIndex } from '@sp/shared';
 import { RedLightGreenLight } from '../RedLightGreenLight/Logic.ts';
 import { GlassBridge } from '../GlassBridge/Logic.ts';
 import { ObstacleRace } from '../ObstacleRace/Logic.ts';
@@ -404,6 +404,14 @@ describe('Shark Swim', () => {
   });
 });
 
+/** Thủ Thành tests written for the old start: put everyone back down in the courtyard. */
+function groundStart(players: Array<{ state: { slot: number }; sim: { reset(x: number, z: number, yaw: number): void } }>): void {
+  for (const p of players) {
+    const s = castleSpawn(p.state.slot);
+    p.sim.reset(s.x, s.z, s.yaw);
+  }
+}
+
 describe('Castle (Thủ Thành)', () => {
   it('waves follow the host setting with a boss every 5th wave', async () => {
     const { castleWave, isBossWave, castleWaveCount } = await import('@sp/shared');
@@ -426,6 +434,7 @@ describe('Castle (Thủ Thành)', () => {
     match.castleWaves = 5;
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players); // (these start down in the courtyard, not on the keep roof)
     expect(match.castle!.waves).toBe(5);
     let t = run(game, players, 0, CASTLE.prepSeconds + 0.1);
     expect(match.castle!.wave).toBe(1);
@@ -536,6 +545,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players); // (these start down in the courtyard, not on the keep roof)
     const [a, b] = players as [typeof players[0], typeof players[0]];
     expect(a.state.hp).toBe(PLAYER_HP.max);
     // Hurt a to 0 through the private helper (what monsters do on contact).
@@ -681,6 +691,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players); // (these start down in the courtyard, not on the keep roof)
     let t = run(game, players, 0, CASTLE.prepSeconds + 20);
     const p = players[0]!;
     const alive = () => match.castle!.monsters.filter((m) => m.state !== 'DIE');
@@ -1443,6 +1454,26 @@ describe('Castle (Thủ Thành)', () => {
     expect(m.m.hp).toBeLessThan(hp);
   });
 
+  it('everyone starts on the keep roof; the Hỏa Long boss wave is a flight of three', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { castleWave, bossFor, DRAGON_FLIGHT, KEEP, KEEP_TOP } = await import('@sp/shared');
+    const { ctx, players } = makeContext(4);
+    const game = new Castle();
+    game.initialize(ctx);
+    for (const p of players) {
+      expect(p.sim.state.y).toBe(KEEP_TOP);
+      expect(Math.abs(p.sim.state.x)).toBeLessThan(KEEP.highHalf);
+      expect(Math.abs(p.sim.state.z)).toBeLessThan(KEEP.highHalf);
+    }
+    // Still standing up there a moment later (on the roof, not falling through).
+    run(game, players, 0, 1);
+    for (const p of players) expect(p.sim.state.y).toBeCloseTo(KEEP_TOP, 1);
+    let dragonWave = 0;
+    for (let w = 1; w <= 30 && !dragonWave; w++) if (w % 5 === 0 && bossFor(w, 30) === 'DRAGON') dragonWave = w;
+    const boss = castleWave(dragonWave, 4, 30).find((s) => s.kind === 'DRAGON')!;
+    expect(boss.count).toBe(DRAGON_FLIGHT);
+  });
+
   it('Truyền thuyết: the bow rains arrows every 4th shot, the frost gun leaves icy ground', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { LEGEND } = await import('@sp/shared');
@@ -1875,6 +1906,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players); // (these start down in the courtyard, not on the keep roof)
     const p = players[0]!;
     p.state.gold = 200;
     game.handleBuy(p.id, 'M_DRAGON');
