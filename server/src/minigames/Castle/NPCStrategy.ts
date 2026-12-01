@@ -12,6 +12,12 @@ const ATTACK_CHANCE: Record<Difficulty, number> = { EASY: 0.35, NORMAL: 0.6, HAR
 export class CastleStrategy implements NpcStrategy {
   private readonly game: Castle;
 
+  /** Pickups each bot went for, and when it gives up on them. */
+  private readonly chase = new Map<string, number>();
+  private readonly bots = new Set<string>();
+  /** Rough game clock (seconds), advanced by every bot's update share. */
+  private clock = 0;
+
   constructor(game: Castle) {
     this.game = game;
   }
@@ -24,6 +30,7 @@ export class CastleStrategy implements NpcStrategy {
   }
 
   update(bot: NPCBot, io: BotIO, dt: number): void {
+    this.clock += dt / Math.max(1, this.bots.add(bot.id).size);
     const s = bot.sim.state;
     const view = this.game.view();
     const weapon = WEAPONS[isWeaponId(bot.state.weapon) ? bot.state.weapon : 'FIST'];
@@ -72,10 +79,14 @@ export class CastleStrategy implements NpcStrategy {
     }
 
     // A better weapon nearby (or bare-handed): go get it.
-    const better = view.pickups.filter((pk) => weapon.id === 'FIST' || pk.tier > bot.state.weaponTier);
+    // (Given up on after PICKUP_PATIENCE seconds: it may be somewhere it cannot climb to.)
+    const now = this.clock;
+    const better = view.pickups.filter((pk) => (weapon.id === 'FIST' || pk.tier > bot.state.weaponTier) && now < (this.chase.get(`${bot.id}:${pk.id}`) ?? Infinity));
     if (better.length > 0) {
       const pk = [...better].sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0]!;
       if (Math.hypot(pk.x - s.x, pk.z - s.z) < 12) {
+        const key = `${bot.id}:${pk.id}`;
+        if (!this.chase.has(key)) this.chase.set(key, now + PICKUP_PATIENCE);
         this.go(bot, pk.x, pk.z);
         return;
       }
@@ -142,6 +153,9 @@ function inside(x: number, z: number): boolean {
  * Next waypoint toward (tx, tz) around the castle: walls block straight lines, so leave / enter
  * through the gate on the target's side, and go round the corners outside.
  */
+/** A bot gives up on a weapon pickup it has not reached in this long. */
+const PICKUP_PATIENCE = 8;
+
 export function castleWaypoint(x: number, z: number, tx: number, tz: number): { x: number; z: number } {
   const meIn = inside(x, z);
   const goalIn = inside(tx, tz);

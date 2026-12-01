@@ -24,6 +24,8 @@ export interface SpecialHost {
   los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
   /** Shrugs off every status (Bát Môn gates open). */
   immune(p: GamePlayer): boolean;
+  /** Áo Choàng Tơ: webs do not stick. */
+  webProof(p: GamePlayer): boolean;
 }
 
 interface Shot {
@@ -602,7 +604,7 @@ export class CastleSpecials {
       for (const p of players) {
         const s = p.sim.state;
         const d = Math.hypot(s.x - m.x, s.z - m.z);
-        if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil || h.immune(p)) continue;
+        if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil || h.immune(p) || h.webProof(p)) continue;
         if (!h.los(m.x, h.centerY(b), m.z, s.x, s.y + 1, s.z)) continue; // web can't pass walls
         best = d;
         target = p;

@@ -33,6 +33,8 @@ export interface ElementStatus {
   /** Thủ Thành: weapon in hand — shapes the double jump (see jumpStyle). */
   weapon?: string;
   weaponTier?: number;
+  /** Thủ Thành kit ("kills:armor:guard:acc"): Cánh Hỏa Long glides. */
+  kit?: string;
 }
 
 /** Flying mounts' starting height (the dragon); Space / C move it by FLY_STEP within the limits. */
@@ -46,6 +48,9 @@ export const HOOK_SPEED = 24;
 
 /** Everyone can jump once more in mid-air. */
 export const AIR_JUMPS = 1;
+/** Cánh Hỏa Long: fall no faster than this (m/s); travel this much farther after the double jump. */
+const WINGS_FALL = 4.5;
+const WINGS_AIR = 1.25;
 /** The air jump is a bit weaker than a ground jump. */
 const AIR_JUMP_POWER = 0.85;
 
@@ -121,7 +126,10 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
         }
       }
       // After the double jump: some weapons carry you farther until you land.
-      const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.weaponTier).air : 1;
+      // Cánh Hỏa Long: farther after the double jump, and a slow glide down.
+      const wings = !status.mount && status.kit !== undefined && status.kit.endsWith(':WINGS');
+      const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.weaponTier).air * (wings ? WINGS_AIR : 1) : 1;
+      if (wings && !s.grounded && s.vy < -WINGS_FALL) s.vy = -WINGS_FALL;
       const speedMul = mods.speedMul * (status.moveMul || 1) * air;
       if (speedMul !== 1 && mul > 0) {
         s.x += s.vx * dt * (speedMul - 1);

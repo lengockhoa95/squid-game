@@ -1653,6 +1653,91 @@ describe('Castle (Thủ Thành)', () => {
     expect(match.castle!.callers).toBe('');
   });
 
+  it('Đồ boss: the team drafts the boss loot in order of cống hiến; picks on your turn, the best left on timeout, gold for the rest', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { BOSS_LOOT, RELIC, parseDraft, parseKit } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(3);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const [a, b, c] = players as [typeof players[0], typeof players[0], typeof players[0]];
+    for (const p of players) {
+      p.state.weapon = 'SWORD';
+      p.state.bag = 'SWORD:0';
+    }
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner & { relics: { bossFightStart(): void; bossDefeated(k: string, t: number): number }; damage(b: unknown, n: number, by: unknown, t: number, o: object): void };
+    g.relics.bossFightStart();
+    const boss = g.spawn('MINOTAUR', t, 5, 0, { x: 30, z: 30 });
+    g.damage(boss, 30, b, t, {}); // b did the most
+    g.damage(boss, 10, a, t, {});
+    g.relics.bossDefeated('MINOTAUR', t);
+    let d = parseDraft(match.castle!.loot)!;
+    expect(d.items).toEqual([...BOSS_LOOT.MINOTAUR!]);
+    expect(d.order[0]).toBe(b.id);
+    expect(d.order[1]).toBe(a.id);
+    // Not a's turn yet.
+    game.handleBuy(a.id, 'L0');
+    expect(parseDraft(match.castle!.loot)!.items.length).toBe(2);
+    // b takes the phụ kiện (Vòng Sừng).
+    game.handleBuy(b.id, 'L1');
+    expect(parseKit(b.state.kit).acc).toBe('HORN');
+    // a waits too long: the best item left (the mace) is theirs.
+    t = run(game, players, t, RELIC.pickSeconds + 0.2);
+    expect(a.state.bag).toContain('MACE:3');
+    expect(a.state.weapon).toBe('SWORD'); // still holding their own weapon
+    // Nothing left for c: paid in gold instead.
+    expect(match.castle!.loot).toBe('');
+    expect(c.state.gold).toBeGreaterThan(0);
+    void d;
+  });
+
+  it('boss weapons and phụ kiện: Cung Hỏa Long bursts into fire, Chùy Gai stuns, Cánh Hỏa Long speeds you up, Linh Hồn Sói follows you', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { RELIC } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null; spawnEffect?: (kind: string) => { until: number; x: number; z: number; y: number; yaw: number; y1: number; y2: number } }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    (ctx as { spawnEffect?: (kind: string) => object }).spawnEffect = (kind) => {
+      kinds.push(kind);
+      return { until: 99, x: 0, z: 0, y: 0, yaw: 0, y1: 0, y2: 0 };
+    };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'DRAGONBOW';
+    p.state.bag = 'DRAGONBOW:3';
+    p.state.weaponTier = 3;
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner;
+    const m = g.spawn('YETI', t, 50, 2, { x: 30, z: 30 });
+    (m as unknown as { stunUntil: number; burnUntil: number }).stunUntil = t + 99;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).toContain('EXPLODE');
+    expect((m as unknown as { burnUntil: number }).burnUntil).toBeGreaterThan(t);
+    // Chùy Gai: a hit stuns.
+    p.state.weapon = 'MACE';
+    p.state.bag = 'MACE:3';
+    const near = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 23.6 }) as unknown as { stunUntil: number };
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(near.stunUntil).toBeGreaterThan(t);
+    // Cánh Hỏa Long: faster on foot.
+    const before = p.state.moveMul;
+    p.state.kit = '0:0::WINGS';
+    t = run(game, players, t, 0.1);
+    expect(p.state.moveMul).toBeCloseTo(before * (1 + RELIC.wingsSpeed), 3);
+    // Linh Hồn Sói: a spirit wolf appears at your side.
+    p.state.kit = '0:0::SPIRIT';
+    run(game, players, t, 0.1);
+    expect(kinds).toContain('ALLY_WOLF');
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

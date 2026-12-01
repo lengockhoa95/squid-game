@@ -27,6 +27,6 @@ for (let seed = 1; seed <= rounds; seed++) {
   const c = new MatchController({ state, sims, npcs, rng, rttOf: () => 0, onMatchOver: () => {} }, [game]);
   c.begin();
   let ticks = 0;
-  while (state.phase !== 'ROUND_RESULT' && ticks++ < 60 * 1300) c.update(SIM_DT);
+  while (state.phase !== 'ROUND_RESULT' && ticks++ < 60 * 2000) c.update(SIM_DT);
   console.log(`seed ${seed} (${state.gameTime.toFixed(0)}s${state.castle ? '' : ''}): ${state.results.map((r) => `${r.nickname}: ${r.detail}`).join(' | ')}`);
 }

@@ -15,7 +15,7 @@ export const TORNADO_TINT = [0x7bffb0, 0xff7a2f, 0xbff4ff, 0xfff27a, 0x3a9fff, 0
 /** Effects a class creates as a persistent object (moved / animated every frame). */
 const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'ICE_FIELD', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
 /** One-shot class flashes (particles only). */
-const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN', 'ARROW_RAIN', 'OVERHEAT']);
+const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN', 'ARROW_RAIN', 'OVERHEAT', 'LOOT', 'WEB_NET', 'SHIELD_UP']);
 
 /**
  * Visuals for the Thức Tỉnh class passives and R skills: flying element slashes, lightning arcs,
@@ -250,6 +250,34 @@ export class ClassFx {
             fx.sprite({ tex: idx === 4 ? 'flame_01' : 'spark_01', color: color.getHex(), pos: { x: sx + (e.x2 - sx) * ff, y: e.y + 0.9, z: sz + (e.z2 - sz) * ff }, life: 0.3, size: 0.5 * size, size1: 0.1, vel: { x: 0, y: 0.8, z: 0 } });
           }
         });
+        break;
+      }
+      case 'LOOT': {
+        // Đồ boss received: a golden column of light and sparkles.
+        const base = { x: e.x, y: (e.y1 || 0) + 0.2, z: e.z };
+        fx.sprite({ tex: 'light_01', color: 0xffd23f, pos: { x: e.x, y: base.y + 1, z: e.z }, life: 0.7, size: 1.5, size1: 4, opacity: 0.8 });
+        for (let k = 0; k < 14; k++) {
+          fx.sprite({ tex: 'star_01', color: k % 2 ? 0xffe9a0 : 0xffffff, pos: { x: e.x + (Math.random() - 0.5) * 1.2, y: base.y, z: e.z + (Math.random() - 0.5) * 1.2 }, vel: { x: 0, y: 3 + Math.random() * 3, z: 0 }, life: 0.9, size: 0.4, size1: 0.1 });
+        }
+        fx.decal('circle_01', 0xffd23f, base, 0, 0, 0.5, 3, 0.6, true, 0.8);
+        break;
+      }
+      case 'WEB_NET': {
+        // Cung Tơ Nhện / Áo Choàng Tơ: a white web thrown over the spot.
+        const r = e.y2 || 2;
+        fx.decal('circle_01', 0xf0f4ff, { x: e.x, y: 0.1, z: e.z }, 0, 0, r * 0.6, r * 2.2, 0.9, false, 0.85);
+        fx.decal('twirl_01', 0xffffff, { x: e.x, y: 0.12, z: e.z }, Math.random() * 6, 0, r * 2, r * 2, 1.6, false, 0.7);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          this.w.ribbon(new THREE.Vector3(e.x, 0.15, e.z), new THREE.Vector3(e.x + Math.cos(a) * r, 0.15, e.z + Math.sin(a) * r), 0xffffff, 0.06, 1.2, 0.1, 'beam');
+        }
+        break;
+      }
+      case 'SHIELD_UP': {
+        // Khiên Hắc Ám: a violet bubble wraps the player.
+        const c = { x: e.x, y: (e.y || 0) + 1, z: e.z };
+        fx.sprite({ tex: 'circle_01', color: 0xb07dff, pos: c, life: 0.5, size: 0.8, size1: 2.6, opacity: 0.8 });
+        fx.sprite({ tex: 'magic_01', color: 0x8a5aff, pos: c, life: 0.6, size: 2.4, size1: 1.2, spin: 3 });
         break;
       }
       case 'ARROW_RAIN': {

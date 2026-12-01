@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, upgradePrice,
-  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar,
+  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar, ACCESSORIES, isAccessoryId,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
 } from '@sp/shared';
@@ -199,6 +199,12 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               </button>
             ))}
           </div>
+          {(kit.guard === 'C' || kit.guard === 'D' || isAccessoryId(kit.acc)) && (
+            <div className="shop-worn">
+              {(kit.guard === 'C' || kit.guard === 'D') && <span title={GUARDS[kit.guard].desc}>🛡 <b>{GUARDS[kit.guard].name}</b> — {GUARDS[kit.guard].desc}</span>}
+              {isAccessoryId(kit.acc) && <span title={ACCESSORIES[kit.acc].desc} style={{ '--acc': ACCESSORIES[kit.acc].color } as CSSProperties}>✦ <b>{ACCESSORIES[kit.acc].name}</b> — {ACCESSORIES[kit.acc].desc}</span>}
+            </div>
+          )}
           <h4>{vi.castleGems}{held && held !== 'FIST' ? ` · ${WEAPONS[held].name}` : ''}</h4>
           <div className="shop-extras shop-goods shop-gems">
             {GEM_IDS.map((g) => (

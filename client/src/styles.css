@@ -1124,3 +1124,23 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-call { cursor: pointer; pointer-events: auto; border: 1px solid #7bffb0; background: rgba(20, 40, 28, 0.85); color: #b8ffd6; font: inherit; font-weight: 800; }
 .castle-call kbd { margin: 0 2px; padding: 0 5px; border-radius: 4px; background: #7bffb0; color: #10221a; font-size: 11px; }
 .castle-call.is-on { background: rgba(123, 255, 176, 0.3); color: #fff; box-shadow: 0 0 10px rgba(123, 255, 176, 0.6); }
+/* Đồ boss: the draft panel (top centre, during the break). */
+.loot-panel { position: absolute; top: 200px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 24px)); padding: 12px 14px; border-radius: 14px; border: 2px solid #ffd23f; background: rgba(16, 14, 28, 0.94); color: #fff; pointer-events: auto; z-index: 30; }
+.loot-panel h3 { margin: 0 0 4px; color: #ffd23f; font-size: 18px; }
+.loot-turn { margin: 0 0 10px; font-weight: 800; opacity: 0.85; }
+.loot-turn.is-mine { color: #7bffb0; opacity: 1; animation: shop-glow 0.9s ease-in-out infinite alternate; border-radius: 8px; padding: 2px 6px; display: inline-block; }
+.loot-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.loot-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--loot); background: rgba(255, 255, 255, 0.05); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.loot-item:disabled { cursor: default; opacity: 0.75; }
+.loot-item:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 0 0 3px color-mix(in srgb, var(--loot) 40%, transparent); }
+.loot-item small { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.7; }
+.loot-item strong { color: var(--loot); font-size: 16px; }
+.loot-item span { font-size: 12px; line-height: 1.35; opacity: 0.9; }
+.loot-shares { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.loot-share { display: grid; grid-template-columns: 160px 1fr 44px; align-items: center; gap: 8px; font-size: 12px; }
+.loot-share i { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ffb020, #ffd23f); }
+.loot-share b { text-align: right; }
+.loot-share.is-turn span { color: #7bffb0; font-weight: 800; }
+.loot-share.is-done { opacity: 0.5; }
+.shop-worn { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; font-size: 12px; opacity: 0.92; }
+.shop-worn b { color: var(--acc, #ffd23f); }

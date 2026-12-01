@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BOSS_NAMES, BOSS_PHASES, PHASE_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
-  type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS, classPaths, parseShop,
+  type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS, classPaths, parseShop, parseDraft, lootInfo, GUARDS, type LootDraft,
   maxHpFor, parseKit,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
@@ -21,6 +21,8 @@ interface Slow {
   /** Gọi sớm: who wants the next wave now, how many are needed. */
   callers: string;
   callNeed: number;
+  /** Đồ boss being shared out (the card pick waits). */
+  looting: boolean;
   boss: string;
   bossPhase: number;
   downed: boolean;
@@ -34,7 +36,7 @@ interface Slow {
   heroClass: string;
 }
 
-const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, looting: false, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -162,10 +164,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}|${castle.loot !== ''}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed, looting: castle.loot !== '' });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -222,7 +224,8 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
           <ElementPicker net={net} />
         </div>
       )}
-      {(slow.offer.length > 0 || slow.classOffer !== '') && (
+      <LootPanel net={net} />
+      {(slow.offer.length > 0 || slow.classOffer !== '') && !slow.looting && (
         <div className="perk-pick" role="dialog" aria-label={vi.castlePickPerk}>
           <h3>{vi.castlePickPerk}</h3>
           <div className="perk-cards">
@@ -340,5 +343,55 @@ function CallEarly({ net, callers, need }: { net: MatchNetAdapter; callers: stri
     <button type="button" className={`hud-chip castle-call ${mine ? 'is-on' : ''}`} title={vi.castleCallTip} onClick={() => net.castleBuy('CALL')}>
       ⏩ {vi.castleCall} <kbd>N</kbd> {need > 0 ? `${ids.length}/${need}` : ''}
     </button>
+  );
+}
+
+/** Đồ boss: the draft — items left, cống hiến of each player, whose turn it is (click to pick on yours). */
+function LootPanel({ net }: { net: MatchNetAdapter }) {
+  const [view, setView] = useState<{ key: string; draft: LootDraft | null; shares: Array<{ id: string; name: string; pct: number }>; left: number }>({ key: '', draft: null, shares: [], left: 0 });
+  useAnimationFrame(() => {
+    const state = net.getState();
+    const castle = state?.castle;
+    const draft = castle ? parseDraft(castle.loot) : null;
+    const left = draft && state ? Math.max(0, Math.ceil(draft.until - state.gameTime)) : 0;
+    const key = `${castle?.loot ?? ''}|${castle?.lootShare ?? ''}|${left}`;
+    if (key === view.key) return;
+    const shares = (castle?.lootShare ?? '').split(',').filter(Boolean).map((s) => {
+      const [id = '', pct] = s.split(':');
+      return { id, name: state?.players.get(id)?.nickname ?? id, pct: Number(pct) || 0 };
+    });
+    setView({ key, draft, shares, left });
+  });
+  const d = view.draft;
+  if (!d) return null;
+  const turnId = d.order[d.turn] ?? '';
+  const mine = turnId === net.localId;
+  const turnName = view.shares.find((s) => s.id === turnId)?.name ?? turnId;
+  return (
+    <div className="loot-panel" role="dialog" aria-label={vi.castleLoot}>
+      <h3>🎁 {vi.castleLoot}</h3>
+      <p className={`loot-turn ${mine ? 'is-mine' : ''}`}>{mine ? vi.castleLootYourTurn : `${vi.castleLootTurn} ${turnName}`} · {view.left}s</p>
+      <div className="loot-items">
+        {d.items.map((id, i) => {
+          const info = lootInfo(id, WEAPONS, GUARDS);
+          return (
+            <button key={id} type="button" className="loot-item" style={{ '--loot': info.color } as CSSProperties} disabled={!mine} onClick={() => net.castleBuy(`L${i}` as 'L0')}>
+              <small>{info.kind}</small>
+              <strong>{info.name}</strong>
+              <span>{info.desc}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="loot-shares">
+        {view.shares.map((s, i) => (
+          <div key={s.id} className={`loot-share ${s.id === turnId ? 'is-turn' : ''} ${i < d.turn ? 'is-done' : ''}`}>
+            <span>{i + 1}. {s.name}{s.id === net.localId ? ` ${vi.castleYou}` : ''}</span>
+            <i style={{ width: `${Math.max(3, s.pct)}%` }} />
+            <b>{s.pct}%</b>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

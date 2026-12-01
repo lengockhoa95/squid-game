@@ -1,5 +1,6 @@
 export * from './castleMap.ts';
 export * from './castleClasses.ts';
+export * from './castleLoot.ts';
 
 /**
  * Thủ Thành: defend the castle gate against waves of monsters (slimes, skeletons, bats); every
@@ -29,14 +30,17 @@ export const CASTLE = {
 
 export type WeaponId =
   | 'FIST' | 'SWORD' | 'BOW' | 'GUN' | 'CROSSBOW' | 'SHOTGUN' | 'STAFF'
-  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'BATMON' | 'KATANA' | 'LONGSWORD';
+  | 'AXE' | 'MINIGUN' | 'FROSTER' | 'LASER' | 'GAUNTLET' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'BATMON' | 'KATANA' | 'LONGSWORD'
+  // Boss drops (never in the shop).
+  | 'TITANFIST' | 'MACE' | 'DRAGONBOW' | 'DRAGONBLADE' | 'WEBBOW' | 'CLAW' | 'DARKSTAFF';
 
 /**
  * Special behaviour: SMASH = ground slam (area, knock-up, breaks shields), ARMOR = sniper round
  * (ignores shields/armour, pierces two), SPREAD = shotgun pellets in a cone, ORB = hand-cannon
  * shell that explodes where it lands. Models: Kenney Survival / Mini Dungeon / Blaster kits (CC0).
  */
-export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'GATES' | 'KATANA' | 'GREATSWORD';
+export type WeaponSpecial = 'SMASH' | 'ARMOR' | 'SPREAD' | 'ORB' | 'SPRAY' | 'FLAME' | 'FROST' | 'BEAM' | 'ELEMORB' | 'FLYSWORD' | 'SEAL' | 'SHURIKEN' | 'GATES' | 'KATANA' | 'GREATSWORD'
+  | 'TITANFIST' | 'MACE' | 'DRAGONBOW' | 'DRAGONBLADE' | 'WEBBOW' | 'CLAW' | 'DARKSTAFF';
 
 export interface WeaponInfo {
   id: WeaponId;
@@ -79,6 +83,20 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   KATANA: { id: 'KATANA', name: 'Katana', model: 'obj:Katana', damage: 3.2, range: 3.2, arc: 1.1, ranged: false, cooldown: 0.32, special: 'KATANA' },
   // Kiếm Dài: heavy cuts, alternately sideways and overhead; a giant phantom sword repeats the cut.
   LONGSWORD: { id: 'LONGSWORD', name: 'Kiếm Dài', model: 'obj:LongSword', damage: 5.5, range: 3.8, arc: 1.5, ranged: false, cooldown: 0.7, special: 'GREATSWORD' },
+  // --- Boss drops (see castleLoot.ts) ---
+  // Cự Nhân: a stone fist; every punch sends a shock ring, every 4th throws a boulder.
+  TITANFIST: { id: 'TITANFIST', name: 'Găng Cự Nhân', model: 'proc:stonefist', damage: 6, range: 3, arc: 1.2, ranged: false, cooldown: 0.75, special: 'TITANFIST' },
+  // Minotaur: every hit stuns; every 3rd smashes the ground and throws monsters up.
+  MACE: { id: 'MACE', name: 'Chùy Gai', model: 'proc:mace', damage: 7, range: 3.2, arc: 1.4, ranged: false, cooldown: 0.8, special: 'MACE' },
+  // Hỏa Long: arrows burst into fire; the great sword sends a wave of fire with each cut.
+  DRAGONBOW: { id: 'DRAGONBOW', name: 'Cung Hỏa Long', model: 'tint:ff5a1f:weapon-bow', damage: 5, range: 26, arc: 0, ranged: true, cooldown: 0.6, special: 'DRAGONBOW' },
+  DRAGONBLADE: { id: 'DRAGONBLADE', name: 'Đại Kiếm Hỏa Long', model: 'tint:ff4a1a:obj:LongSword', damage: 6.5, range: 3.8, arc: 1.5, ranged: false, cooldown: 0.62, special: 'DRAGONBLADE' },
+  // Nhện Chúa: arrows bind; every 5th throws a net over the spot.
+  WEBBOW: { id: 'WEBBOW', name: 'Cung Tơ Nhện', model: 'tint:dfe6f0:weapon-bow', damage: 4, range: 26, arc: 0, ranged: true, cooldown: 0.45, special: 'WEBBOW' },
+  // Lang Vương: very fast claws, every 3rd bleeds; stronger at night.
+  CLAW: { id: 'CLAW', name: 'Vuốt Lang Vương', model: 'proc:claw', damage: 2.8, range: 2.6, arc: 1.2, ranged: false, cooldown: 0.26, special: 'CLAW' },
+  // Hắc Ám Pháp Vương: dark bolts; what they kill gets up as a skeleton on your side.
+  DARKSTAFF: { id: 'DARKSTAFF', name: 'Trượng Hắc Ám', model: 'proc:darkstaff', damage: 4.2, range: 22, arc: 0, ranged: true, cooldown: 0.7, special: 'DARKSTAFF' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
@@ -87,6 +105,8 @@ export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45,
   // The special weapons all cost the same.
   GAUNTLET: 80, SHURIKEN: 80, SEAL: 80, BATMON: 80, FLYSWORD: 80, KATANA: 80, LONGSWORD: 80,
+  // Boss drops: not sold in the shop; this is what selling them is worth.
+  TITANFIST: 100, MACE: 100, DRAGONBOW: 100, DRAGONBLADE: 100, WEBBOW: 100, CLAW: 100, DARKSTAFF: 100,
 };
 /** Giáp: three levels, each more health (and from the second, less damage taken). */
 export const ARMOR = [
@@ -95,23 +115,26 @@ export const ARMOR = [
   { name: 'Giáp Vàng', price: 110, hp: 75, reduce: 0.2, color: '#ffd23f' },
 ] as const;
 /** Khiên: blocks part of whatever hits you from the front (held in the free hand, or on the back). */
-export type GuardId = 'R' | 'T';
+export type GuardId = 'R' | 'T' | 'C' | 'D';
 export const GUARDS: Readonly<Record<GuardId, { name: string; price: number; block: number; slow: number; model: string; desc: string }>> = {
   R: { name: 'Khiên Tròn', price: 50, block: 0.4, slow: 0, model: 'shield-round', desc: 'Chặn 40% sát thương đánh tới từ phía trước' },
   T: { name: 'Khiên Tháp', price: 90, block: 0.6, slow: 0.1, model: 'shield-rectangle', desc: 'Chặn 60% sát thương phía trước, đi chậm hơn 10%' },
+  // Boss drops (not in the shop).
+  C: { name: 'Khiên Cự Nhân', price: 0, block: 0.7, slow: 0, model: 'shield-rectangle', desc: 'Chặn 70% sát thương phía trước, không chậm; đỡ đòn thì phát vòng chấn động đẩy quái ra' },
+  D: { name: 'Khiên Hắc Ám', price: 0, block: 0.45, slow: 0, model: 'shield-round', desc: 'Chặn 45% sát thương phía trước; cứ 30 giây tự tạo một lớp Khiên Phép' },
 };
 /** Front arc (half-angle, rad) a shield covers. */
 export const GUARD_ARC = 1.2;
 export function isGuardId(v: unknown): v is GuardId {
-  return v === 'R' || v === 'T';
+  return v === 'R' || v === 'T' || v === 'C' || v === 'D';
 }
-/** "42:2:R" → kills, armour level (0–3), shield ('' = none). */
-export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | '' } {
-  const [k, a, g] = (s ?? '').split(':');
-  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '' };
+/** "42:2:R:WINGS" → kills, armour level (0–3), shield ('' = none), phụ kiện ('' = none). */
+export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | ''; acc: string } {
+  const [k, a, g, acc] = (s ?? '').split(':');
+  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '', acc: acc ?? '' };
 }
-export function formatKit(k: { kills: number; armor: number; guard: string }): string {
-  return `${k.kills}:${k.armor}:${k.guard}`;
+export function formatKit(k: { kills: number; armor: number; guard: string; acc?: string }): string {
+  return `${k.kills}:${k.armor}:${k.guard}${k.acc ? `:${k.acc}` : ''}`;
 }
 /** Max health with this armour level. */
 export function maxHpFor(armor: number): number {
@@ -287,10 +310,10 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'L0' | 'L1' | 'L2' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
   | 'CARD' | 'ESTONE' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'L0', 'L1', 'L2', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
   'CARD', 'ESTONE', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
@@ -801,7 +824,9 @@ export function castleWave(wave: number, players: number, waves = 99, order?: re
     const boss = bossFor(wave, waves, bosses);
     // Hỏa Long comes as a flight of DRAGON_FLIGHT, each a bit weaker.
     const flight = boss === 'DRAGON' ? DRAGON_FLIGHT : 1;
-    const out: WaveSpawn[] = [{ kind: boss, count: flight, hpMul: (1 + stage * 0.7) * (flight > 1 ? DRAGON_FLIGHT_HP : 1) }];
+    // Early bosses (wave 3) come in a little weaker: full strength from wave 6.
+    const early = Math.min(1, 0.4 + wave * 0.1);
+    const out: WaveSpawn[] = [{ kind: boss, count: flight, hpMul: (1 + stage * 0.7) * early * (flight > 1 ? DRAGON_FLIGHT_HP : 1) }];
     if (stage > 0) out.push({ kind: 'BAT', count: count(0.5 + stage * 0.25), hpMul }, { kind: 'WASP', count: count(0.6), hpMul });
     return out;
   }
@@ -936,6 +961,7 @@ export function formatPerks(p: Partial<Record<PerkId, number>>): string {
 export const WEAPON_ULT: Readonly<Record<WeaponId, PerkId>> = {
   FIST: 'POWER', SWORD: 'POWER', BOW: 'REACH', GUN: 'HASTE', CROSSBOW: 'CRIT', SHOTGUN: 'HASTE', STAFF: 'REACH',
   AXE: 'POWER', MINIGUN: 'HASTE', FROSTER: 'CRIT', LASER: 'REACH', GAUNTLET: 'CRIT', FLYSWORD: 'HASTE', SEAL: 'POWER', SHURIKEN: 'CRIT', BATMON: 'POWER', KATANA: 'CRIT', LONGSWORD: 'POWER',
+  TITANFIST: 'POWER', MACE: 'POWER', DRAGONBOW: 'REACH', DRAGONBLADE: 'POWER', WEBBOW: 'REACH', CLAW: 'HASTE', DARKSTAFF: 'CRIT',
 };
 
 /** Ultimates this player can fire (all maxed perk lines, plus the weapon's own at Truyền thuyết). */

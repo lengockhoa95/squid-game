@@ -214,6 +214,9 @@ export const CastleState = schema(
     /** Gọi sớm: ids of the players who want the next wave now (comma-separated), and how many are needed. */
     callers: t.string().default(''),
     callNeed: t.uint8(),
+    /** Đồ boss: the draft in progress (see parseDraft), and each player's cống hiến share ("p1:42,p2:31"). */
+    loot: t.string().default(''),
+    lootShare: t.string().default(''),
     /** Sàn sụp tiles (PIT_SOLID / PIT_CRACKING / PIT_GONE) and the moat sharks. */
     tiles: t.array('uint8'),
     sharks: t.array(SharkFin),

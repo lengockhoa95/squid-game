@@ -14,6 +14,7 @@ import { CastleElements } from './Elements.ts';
 import { CastleClasses } from './Classes.ts';
 import { CastleMounts } from './Mounts.ts';
 import { CastleSpecials } from './Specials.ts';
+import { CastleRelics } from './Relics.ts';
 
 export interface MonsterBrain {
   m: Monster;
@@ -120,6 +121,9 @@ const DRAGON_CIRCLE = 24;
 const WAVE_SURGES = 2;
 /** Breather before the next lot. */
 const SURGE_PAUSE = 3;
+/** A walker that has not moved a metre in this long is stuck (checked every STUCK_CHECK s). */
+const STUCK_SECONDS = 20;
+const STUCK_CHECK = 2;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
@@ -195,6 +199,11 @@ export class Castle implements ServerMinigame {
   private surge = 0;
   /** Mid bosses in the order this match meets them. */
   private bossOrder: MonsterKind[] = [];
+  /** The boss of the current wave (null on a normal wave). */
+  private waveBoss: MonsterKind | null = null;
+  /** Quái kẹt: where each walker was and since when (see unstick). */
+  private readonly stuckAt = new WeakMap<MonsterBrain, { x: number; z: number; since: number }>();
+  private stuckCheckAt = 0;
   /** separate(): scratch arrays. */
   private sepX = new Float64Array(64);
   private sepZ = new Float64Array(64);
@@ -217,6 +226,8 @@ export class Castle implements ServerMinigame {
   private readonly thornsAt = new Map<string, number>();
   private mountSkills!: CastleMounts;
   private specials!: CastleSpecials;
+  /** Đồ boss: cống hiến, the loot draft, boss weapons / shields / phụ kiện, allies. */
+  private relics!: CastleRelics;
   private brains: MonsterBrain[] = [];
   private pending: Array<{ at: number; kind: MonsterKind; hpMul: number; side: number }> = [];
   private waves = 10;
@@ -374,6 +385,26 @@ export class Castle implements ServerMinigame {
       spawn: (kind, t, hpMul, side, at) => this.spawn(kind, t, hpMul, side, at),
       los: (ax, ay, az, bx, by, bz) => this.los(ax, ay, az, bx, by, bz),
       immune: (p) => this.immune(p),
+      webProof: (p) => this.relics.webProof(p),
+    });
+    this.relics = new CastleRelics({
+      ctx,
+      state: this.state,
+      alive: () => this.alive(),
+      radius: (b) => this.radius(b),
+      centerY: (b) => this.centerY(b),
+      damage: (b, amount, by, t, opts) => this.damage(b, amount, by, t, opts ?? {}),
+      schedule: (at, run) => this.specials.schedule(at, run),
+      giveWeapon: (p, weapon, tier) => this.giveRelicWeapon(p, weapon, tier),
+      energyLine: (p, yaw, len, width, dmg, knock, t) => this.energyLine(p, yaw, len, width, dmg, knock, t),
+      dash: (p, x, y, z, seconds, t) => {
+        p.state.hookX = x;
+        p.state.hookY = y;
+        p.state.hookZ = z;
+        p.state.hookUntil = t + seconds;
+      },
+      weaponDamage: (p) => weaponStats(isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST', p.state.weaponTier, parsePerks(p.state.perks)).damage,
+      banner: (text, t, seconds) => this.banner(text, t, seconds),
     });
     this.mountSkills = new CastleMounts({
       ctx,
@@ -611,6 +642,7 @@ export class Castle implements ServerMinigame {
     const w = weaponStats(weapon, p.state.weaponTier, perks);
     w.crit += this.classes.critBonus(p);
     if (this.classes.pierces(p)) w.pierce = true;
+    w.cooldown *= this.relics.cooldownMul(p, t);
     this.attackReady.set(id, t + w.cooldown);
     if (this.echoing) w.damage *= this.echoMul;
     const ults = ultimatesFor(perks, weapon, p.state.weaponTier);
@@ -689,6 +721,7 @@ export class Castle implements ServerMinigame {
         const r = roll();
         this.damage(h.b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: special === 'ARMOR' });
       }
+      this.relics.onShot(p, weapon, struck[0]?.b ?? null, { x: s.x + dx * reach, y: eyeY + dy * reach, z: s.z + dz * reach }, w.damage * fire, t);
       const bounces = perks.BOUNCE ?? 0;
       if (bounces > 0 && struck[0]) this.bounce(struck[0].b, bounces, w.damage * SKILL.bounceDamage * fire, p, t);
       if (legend) this.rangedLegend(p, weapon, w.damage * fire, struck[0]?.b ?? null, { x: s.x + dx * reach, y: eyeY + dy * reach, z: s.z + dz * reach }, t);
@@ -701,6 +734,7 @@ export class Castle implements ServerMinigame {
         : Math.abs(this.centerY(b) - (s.y + 0.9)) <= 1.6 + this.radius(b) * 0.5;
     const meleeOk = (b: MonsterBrain) => reachable(b) && this.los(s.x, s.y + 0.9, s.z, b.m.x, Math.min(this.centerY(b), s.y + 1.5), b.m.z);
     const hitNow = new Set<MonsterBrain>();
+    const meleeHits: MonsterBrain[] = [];
     const pierce = perks.PIERCE ?? 0;
     if (pierce > 0) {
       const len = w.range * (1 + SKILL.pierceReach * pierce);
@@ -736,11 +770,13 @@ export class Castle implements ServerMinigame {
       if (d > this.radius(b) && ang > w.arc) continue;
       const r = roll();
       this.damage(b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true });
+      meleeHits.push(b);
       if (!isBoss(b.m.kind) && d > 0.01) {
         b.m.x += (dx / d) * 0.8;
         b.m.z += (dz / d) * 0.8;
       }
     }
+    this.relics.onMelee(p, weapon, meleeHits, yaw, w.damage * fire, t);
     // Truyền thuyết: Kiếm Khí (sword) / Lốc Rìu (axe).
     if (p.state.weaponTier >= ULT_TIER) {
       if (weapon === 'SWORD') {
@@ -1227,6 +1263,8 @@ export class Castle implements ServerMinigame {
       this.mountShop(p, item, pay);
     } else if (item in SHOP_EXTRAS) {
       this.buyExtra(p, item as ShopExtra, pay);
+    } else if (item === 'L0' || item === 'L1' || item === 'L2') {
+      this.relics.pick(p, Number(item[1]), this.elapsed);
     } else if (item === 'CALL') {
       this.callEarly(p, this.elapsed);
     } else if (item === 'SELL_REST') {
@@ -1999,6 +2037,44 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** A boss weapon into the bag: a full bag sells its cheapest weapon (never the one in hand) to make room. */
+  private giveRelicWeapon(p: GamePlayer, weapon: WeaponId, tier: number): void {
+    const bag = parseShop(p.state.bag).filter((x) => x !== null);
+    if (bag.length >= BAG_SIZE && !bag.some((b) => b.weapon === weapon)) {
+      const spare = bag.filter((b) => b.weapon !== p.state.weapon).sort((a, b) => weaponPrice(a.weapon, a.tier) - weaponPrice(b.weapon, b.tier))[0];
+      if (spare) {
+        p.state.gold = Math.min(65535, p.state.gold + Math.floor(weaponPrice(spare.weapon, spare.tier) * GOLD.sellFrac));
+        p.state.bag = bag.filter((b) => b !== spare).map(formatBagEntry).join(',');
+      }
+    }
+    this.giveWeapon(p, weapon, tier, false);
+  }
+
+  /**
+   * Quái kẹt: a walker that has not got anywhere for STUCK_SECONDS (snagged on terrain, a corner)
+   * is put back in front of the gate it is after, so a wave can always be finished.
+   */
+  private unstick(t: number): void {
+    if (t < this.stuckCheckAt) return;
+    this.stuckCheckAt = t + STUCK_CHECK;
+    for (const b of this.alive()) {
+      const m = b.m;
+      const was = this.stuckAt.get(b);
+      if (!was || Math.hypot(m.x - was.x, m.z - was.z) > 1 || m.state !== 'WALK' || isBoss(m.kind) || MONSTERS[m.kind as MonsterKind].fly > 0 || t < b.stunUntil) {
+        this.stuckAt.set(b, { x: m.x, z: m.z, since: t });
+        continue;
+      }
+      if (t - was.since < STUCK_SECONDS) continue;
+      const g = gatePoint(b.side, this.radius(b) + 1.5);
+      m.x = g.x;
+      m.z = g.z;
+      m.y = 0;
+      b.inside = false;
+      this.stuckAt.set(b, { x: m.x, z: m.z, since: t });
+      this.ctx.flash?.('POP', '', g.x, g.z, g.x, g.z, 0, 1.2);
+    }
+  }
+
   /** Gems set in the weapons of a bag (Thức Tỉnh requirements). */
   private bagGems(st: { bag: string }): string[] {
     return parseShop(st.bag).map((e) => e?.gem ?? '').filter(Boolean);
@@ -2012,7 +2088,7 @@ export class Castle implements ServerMinigame {
   /** On-foot speed: the shield slows, each weapon tier and each open gate speeds up. */
   private footSpeed(p: GamePlayer): number {
     const g = parseKit(p.state.kit).guard;
-    return (g ? 1 - GUARDS[g].slow : 1) * (1 + TIER_SPEED * (p.state.weaponTier || 0) + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0));
+    return (g ? 1 - GUARDS[g].slow : 1) * (1 + TIER_SPEED * (p.state.weaponTier || 0) + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0)) * this.relics.speedMul(p, this.elapsed);
   }
 
   /** A gate opened or closed: new speed, and statuses already on you are shaken off. */
@@ -2215,6 +2291,7 @@ export class Castle implements ServerMinigame {
   update(dt: number, t: number): void {
     this.elapsed = t;
     this.waveFlow(t);
+    this.unstick(t);
     // Tử thủ: the keep is about to fall — everyone fights harder.
     const stand = this.state.keep > 0 && this.state.keep < this.state.keepMax * LAST_STAND.at;
     if (stand && !this.state.lastStand) this.banner('⚠ TỬ THỦ! Cả đội +30% sát thương', t, 3);
@@ -2235,6 +2312,7 @@ export class Castle implements ServerMinigame {
     this.updateSpheres(t);
     this.updateGates(t);
     this.updateLeaps(active, t);
+    this.relics.tick(dt, t);
     this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);
     this.updateFireballs(t, standing);
@@ -2417,7 +2495,7 @@ export class Castle implements ServerMinigame {
     const people = this.ctx.players.filter((p) => p.state.roundState === 'ACTIVE' && !p.state.isBot);
     st.callNeed = Math.floor(people.length / 2) + 1;
     const yes = people.filter((p) => st.callers.split(',').includes(p.id)).length;
-    const picking = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && (p.state.perkOffer !== '' || p.state.classOffer !== ''));
+    const picking = st.loot !== '' || this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && (p.state.perkOffer !== '' || p.state.classOffer !== ''));
     if (people.length === 0 || yes < st.callNeed || picking || st.breakUntil - t <= 1) return;
     const skipped = Math.min(CASTLE.callGoldMax, Math.floor((st.breakUntil - t) * CASTLE.callGoldPerSecond));
     for (const o of this.ctx.players) if (o.state.roundState === 'ACTIVE') o.state.gold = Math.min(65535, o.state.gold + skipped);
@@ -2429,6 +2507,7 @@ export class Castle implements ServerMinigame {
   private waveFlow(t: number): void {
     const st = this.state;
     if (this.mode === 'BREAK') {
+      if (st.loot) return; // the boss loot is being shared out
       if (st.callers) this.tryCall(t);
       const waiting = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && p.state.perkOffer !== '');
       // Everyone picked: still time to shop and get ready before the wave.
@@ -2454,6 +2533,8 @@ export class Castle implements ServerMinigame {
       this.sharkWave = waveTheme(st.wave, this.themeOrder)?.sharks === true;
       this.surge = 0;
       const { boss, at, firstHpMul } = this.queueWave(t, main);
+      this.waveBoss = boss;
+      if (boss) this.relics.bossFightStart();
       this.leaderAt = boss ? 0 : at + 1;
       this.leaderWave = { side: main[0]!, hpMul: firstHpMul };
       const theme = waveTheme(st.wave, this.themeOrder)?.name;
@@ -2491,6 +2572,13 @@ export class Castle implements ServerMinigame {
     this.sharkWave = false;
     st.sides = '';
     this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
+    // A boss fell: its loot is drafted (in order of cống hiến); the break lasts until that is done.
+    if (this.waveBoss) {
+      const done = this.relics.bossDefeated(this.waveBoss, t);
+      st.breakUntil = Math.max(st.breakUntil, done + CASTLE.readySeconds);
+      this.waveBoss = null;
+    }
+
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);
     st.keep = Math.min(st.keepMax, st.keep + st.keepMax * 0.1);
     this.arrows.length = 0;
@@ -2840,6 +2928,7 @@ export class Castle implements ServerMinigame {
     b.hitReady = t + MONSTER_HIT.cooldown * (m.enraged ? ENRAGE.cooldownMul : 1);
     m.state = 'ATTACK';
     this.hurt(p, PLAYER_HP.hit[m.kind as MonsterKind] * (b.elite ? 1.4 : 1), m.x, m.z, t, MONSTER_HIT.knockback, MONSTER_HIT.stun);
+    this.relics.onHurtBy(b, p, t);
   }
 
   // --- monster kinds -----------------------------------------------------------------------------
@@ -3440,6 +3529,7 @@ export class Castle implements ServerMinigame {
     }
     const dealt = Math.min(m.hp, dmg);
     m.hp -= dealt;
+    this.relics.onDamage(b, by, dealt);
     m.hitAt = t;
     m.crit = opts.crit === true;
     if (!opts.ult) by.state.rage = Math.min(1, by.state.rage + dealt / RAGE_DAMAGE);
@@ -3488,6 +3578,7 @@ export class Castle implements ServerMinigame {
     m.state = 'DIE';
     m.fx = '';
     b.removeAt = t + DIE_SECONDS;
+    this.relics.onKill(by, b, t);
     this.kills.set(by.id, (this.kills.get(by.id) ?? 0) + 1);
     {
       const kit = parseKit(by.state.kit);
@@ -3842,6 +3933,7 @@ export class Castle implements ServerMinigame {
         if (t >= (this.blockFx.get(p.id) ?? 0)) {
           this.blockFx.set(p.id, t + 0.3);
           this.ctx.flash?.('BLOCK', p.id, s0.x, s0.z, fromX, fromZ, s0.y + 1, 0);
+          this.relics.onBlock(p, t);
         }
       }
     }
@@ -3932,6 +4024,7 @@ export class Castle implements ServerMinigame {
         this.standUp(p, PLAYER_HP.reviveHp, t);
         this.ctx.tryRescue?.(p.id);
         if (helper) this.addPoints(helper.id, 3);
+        if (helper) this.relics.onRevive(helper);
         continue;
       }
       if (t - (this.downAt.get(p.id) ?? t) >= PLAYER_HP.autoReviveSeconds) {

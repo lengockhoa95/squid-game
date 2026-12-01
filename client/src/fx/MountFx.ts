@@ -5,6 +5,8 @@ import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { MonsterModel, loadMonsters } from '../minigames/Castle/monsters.ts';
 
+/** Đồ boss allies and the monster model each one uses. */
+const ALLY_MODEL: Partial<Record<string, 'WOLF' | 'SPIDERLING' | 'SKELETON'>> = { ALLY_WOLF: 'WOLF', ALLY_SPIDER: 'SPIDERLING', ALLY_SKELETON: 'SKELETON' };
 const ONE_SHOT = new Set(['HOWL', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE']);
 
 /**
@@ -15,6 +17,11 @@ export class MountFx {
   private readonly fx: Particles;
   private readonly w: WeaponFx;
   private readonly ghostMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+  /** Đồ boss allies: spiderlings (green), raised skeletons (violet). */
+  private readonly allyMats: Record<string, THREE.MeshBasicMaterial> = {
+    ALLY_SPIDER: new THREE.MeshBasicMaterial({ color: 0xb0ff6a, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }),
+    ALLY_SKELETON: new THREE.MeshBasicMaterial({ color: 0xc08aff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }),
+  };
   private readonly spirits = new Map<THREE.Object3D, MonsterModel>();
 
   constructor(fx: Particles, weapons: WeaponFx) {
@@ -23,19 +30,21 @@ export class MountFx {
   }
 
   handles(kind: string): boolean {
-    return kind === 'SPIRIT_WOLF' || ONE_SHOT.has(kind);
+    return kind === 'SPIRIT_WOLF' || kind in ALLY_MODEL || ONE_SHOT.has(kind);
   }
 
   /** Sói ma: a see-through glowing wolf. */
   create(e: ElementEffect): THREE.Object3D | null {
     if (ONE_SHOT.has(e.kind)) return new THREE.Group();
-    if (e.kind !== 'SPIRIT_WOLF') return null;
+    const ally = ALLY_MODEL[e.kind];
+    if (e.kind !== 'SPIRIT_WOLF' && !ally) return null;
     void loadMonsters();
-    const model = new MonsterModel('WOLF', this.ghostMat);
+    const mat = this.allyMats[e.kind] ?? this.ghostMat;
+    const model = new MonsterModel(ally ?? 'WOLF', mat);
     model.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
-        mesh.material = this.ghostMat;
+        mesh.material = mat;
         mesh.castShadow = false;
       }
     });
@@ -48,7 +57,7 @@ export class MountFx {
 
   animate(o: THREE.Object3D, e: ElementEffect, _age: number, f: number, dt: number): boolean {
     if (ONE_SHOT.has(e.kind)) return true;
-    if (e.kind !== 'SPIRIT_WOLF') return false;
+    if (e.kind !== 'SPIRIT_WOLF' && !ALLY_MODEL[e.kind]) return false;
     const model = this.spirits.get(o);
     if (!model) return true;
     const moved = Math.hypot(o.position.x - e.x, o.position.z - e.z);
@@ -56,6 +65,7 @@ export class MountFx {
     let d = e.yaw - o.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     o.rotation.y += d * Math.min(1, dt * 10);
+    if (ALLY_MODEL[e.kind]) model.play(e.y1 >= 1 ? 'attack' : moved > 0.02 ? 'move' : 'idle');
     model.update(dt * (moved > 0.02 ? 2 : 1));
     if (f > 0.85) o.scale.setScalar(Math.max(0.01, (1 - f) / 0.15) * (e.y2 >= 3 ? 1.15 : 1));
     if (Math.random() < dt * 10) this.fx.sprite({ tex: 'star_01', color: 0x9fe8ff, pos: { x: o.position.x, y: 0.5 + Math.random() * 0.5, z: o.position.z }, vel: { x: 0, y: 0.8, z: 0 }, life: 0.5, size: 0.3, size1: 0.05 });
@@ -156,5 +166,6 @@ export class MountFx {
   dispose(): void {
     for (const o of [...this.spirits.keys()]) this.release(o);
     this.ghostMat.dispose();
+    for (const m of Object.values(this.allyMats)) m.dispose();
   }
 }
