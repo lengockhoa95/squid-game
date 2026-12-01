@@ -132,7 +132,7 @@ export class MonsterModel {
   private tinted: THREE.MeshPhongMaterial[] = [];
   private readonly baseColors: THREE.Color[] = [];
 
-  constructor(kind: MonsterKind | MountId, fallbackMaterial: THREE.Material, materials?: MaterialLibrary, opts: { mount?: boolean } = {}) {
+  constructor(kind: MonsterKind | Exclude<MountId, 'SWORD'>, fallbackMaterial: THREE.Material, materials?: MaterialLibrary, opts: { mount?: boolean } = {}) {
     if (kind === 'COLOSSUS' && materials) {
       const body = createNamedBody(materials, COLOSSUS_CHARACTER);
       if (body) {

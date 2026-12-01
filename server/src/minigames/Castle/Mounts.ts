@@ -178,6 +178,28 @@ export class CastleMounts {
         }
         return true;
       }
+      case 'SWORD': {
+        // Kiếm Khí Trảm: sword-energy waves at the nearest monsters, piercing the line.
+        const list = this.near(s.x, s.z, info.range).sort((a, b) => Math.hypot(a.m.x - s.x, a.m.z - s.z) - Math.hypot(b.m.x - s.x, b.m.z - s.z));
+        if (!this.worth(list, info.minTargets)) return false;
+        const n = lvl >= 3 ? 5 : 3;
+        for (let k = 0; k < Math.min(n, list.length); k++) {
+          const tgt = list[k]!;
+          const a = Math.atan2(tgt.m.x - s.x, tgt.m.z - s.z);
+          const fx = Math.sin(a);
+          const fz = Math.cos(a);
+          const len = info.range;
+          ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + fx * len, s.z + fz * len, -1, 2.2);
+          for (const b of this.ops.alive()) {
+            const dx = b.m.x - s.x;
+            const dz = b.m.z - s.z;
+            const along = dx * fx + dz * fz;
+            if (along < 0 || along > len || Math.abs(dx * fz - dz * fx) > 1.4 + this.ops.radius(b)) continue;
+            this.ops.damage(b, FX.horseDamage * pow, p, t, { magic: true });
+          }
+        }
+        return true;
+      }
       case 'DRAGON': {
         // Toward the densest direction: try each monster in range as the cone's centre.
         const list = this.near(s.x, s.z, info.range);

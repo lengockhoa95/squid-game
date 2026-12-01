@@ -929,7 +929,11 @@ export class Castle implements ServerMinigame {
       }
       if (!target) continue;
       this.mountReady.set(p.id, t + info.every);
-      if (id === 'EAGLE') {
+      if (id === 'SWORD') {
+        // A small sword-energy cut down at the nearest monster.
+        this.ctx.flash?.('ESLASH', p.id, s.x, s.z, target.m.x, target.m.z, -1, 1.2);
+        this.damage(target, dmg, p, t, { magic: true });
+      } else if (id === 'EAGLE') {
         this.ctx.flash?.('FEATHER', p.id, s.x, s.z, target.m.x, target.m.z, s.y + 0.8, this.centerY(target));
         this.damage(target, dmg, p, t, { magic: true });
       } else if (id === 'DRAGON') {

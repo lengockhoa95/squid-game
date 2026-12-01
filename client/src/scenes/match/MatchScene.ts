@@ -4,6 +4,7 @@ import { skillAim } from '../../core/CameraManager.ts';
 import type { MatchState } from '@sp/shared/schema';
 import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
+import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
   CARDS, CLASSES, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
@@ -475,7 +476,7 @@ class MatchScene implements GameScene {
   }
 
   /** Thú cưỡi: a mount model under each rider (rider lifted onto its back); its look follows its level. */
-  private readonly mounts = new Map<string, { kind: string; level: number; model: MonsterModel; x: number; z: number }>();
+  private readonly mounts = new Map<string, { kind: string; level: number; model: MonsterModel | SwordMount; x: number; z: number }>();
 
   private updateMounts(dt: number, state: MatchState): void {
     for (const [id, a] of this.actors) {
@@ -491,7 +492,7 @@ class MatchScene implements GameScene {
       if (!isMountId(kind)) continue;
       if (!m) {
         void loadMonsters();
-        const model = new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials, { mount: true });
+        const model = kind === 'SWORD' ? new SwordMount(level) : new MonsterModel(kind, this.mountFallback ??= this.ctx.materials.lambert(0x8a6a48), this.ctx.materials, { mount: true });
         if (kind === 'DRAGON') {
           // Lie the (upright) flying dragon down so there is a back to sit on.
           model.root.scale.setScalar(0.42); // the boss model is 6 m: the mount is a small dragon
@@ -501,7 +502,7 @@ class MatchScene implements GameScene {
             body.position.set(0, 1.83, -2); // (1.1, -1.2) at the old 0.7 scale
           }
         }
-        dressMount(model, kind, level);
+        if (model instanceof MonsterModel) dressMount(model, kind, level);
         this.root.add(model.root);
         m = { kind, level, model, x: a.model.group.position.x, z: a.model.group.position.z };
         this.mounts.set(id, m);
@@ -707,7 +708,8 @@ class MatchScene implements GameScene {
       const pose: Pose =
         p.roundState === 'OUT' || p.downed ? 'fallen' : p.roundState === 'FINISHED' || (phase === 'MATCH_END' && p.id === winnerId) ? 'cheer' : 'normal';
       // On a mount: sit (not stand) on its back.
-      actor.model.setPose(pose === 'normal' && isMountId(p.mount) ? 'ride' : pose);
+      // (On the flying sword you stand.)
+      actor.model.setPose(pose === 'normal' && isMountId(p.mount) && p.mount !== 'SWORD' ? 'ride' : pose);
       this.updateShield(p, actor);
       // Somersault on the mid-air jump (the local player flips from its own prediction instead).
       if (p.airJumps > actor.airJumps && !(p.id === this.net.localId && this.local)) actor.model.flip();

@@ -9,9 +9,10 @@ const LOOK: Record<MountId, ReadonlyArray<readonly [number, number, number, numb
   BULL: [[0x7a3a16, 1, 0, 0], [0x4a2410, 1, 0, 0], [0x2a120a, 1, 0xff4a10, 0.3]],
   EAGLE: [[0x8a5a30, 0.85, 0, 0], [0x4a3020, 0.92, 0, 0], [0xffc23f, 0.9, 0xff9a20, 0.25]],
   DRAGON: [null, [0x8a1a1a, 0.45, 0, 0], [0x2a6aff, 0.6, 0x3fa0ff, 0.35]],
+  SWORD: [null, null, null],
 };
 /** Aura colour of a level-3 mount. */
-const AURA: Record<MountId, number> = { WOLF: 0x7fdcff, HORSE: 0xffd23f, BULL: 0xff5a1a, EAGLE: 0xffc23f, DRAGON: 0x3fa0ff };
+const AURA: Record<MountId, number> = { WOLF: 0x7fdcff, HORSE: 0xffd23f, BULL: 0xff5a1a, EAGLE: 0xffc23f, DRAGON: 0x3fa0ff, SWORD: 0x9fd8ff };
 
 /** Rider height on this mount at this level (bigger mounts at higher levels). */
 export function mountSeat(kind: MountId, level: number): number {
