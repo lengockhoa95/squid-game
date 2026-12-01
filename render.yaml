@@ -1,0 +1,32 @@
+# Render Blueprint (free plan): the game server (Docker, Singapore) + the client as a static site.
+# Render → New → Blueprint → pick this repo. When asked for VITE_SERVER_URL, enter the server's
+# public URL (https://<server name>.onrender.com, shown on the server's page once it is created).
+services:
+  - type: web
+    name: survival-party-server
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    autoDeploy: true
+
+  - type: web
+    name: survival-party
+    runtime: static
+    buildCommand: npm ci -w @sp/client -w @sp/shared --include-workspace-root && npm run build -w @sp/client
+    staticPublishPath: ./client/dist
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_SERVER_URL
+        sync: false
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

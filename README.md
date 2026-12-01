@@ -56,6 +56,16 @@ docker compose down
 - `server/Dockerfile`: `node:24-alpine`, chỉ cài dependency production của `server` + `shared`.
 - `client/Dockerfile`: build bằng `node:24-slim`, phục vụ file tĩnh bằng `nginx:alpine` (SPA fallback, cache asset 1 năm).
 
+## Deploy miễn phí lên Render
+
+`render.yaml` tạo 2 dịch vụ trên gói free của Render: server game (Docker, vùng Singapore) và client (trang tĩnh).
+
+1. Đăng nhập [render.com](https://render.com) bằng GitHub → **New → Blueprint** → chọn repo này.
+2. Khi được hỏi `VITE_SERVER_URL`, nhập địa chỉ server: `https://survival-party-server.onrender.com` (nếu Render đổi tên thì lấy địa chỉ trên trang của dịch vụ server, rồi sửa biến này ở client và bấm **Manual Deploy**).
+3. Mở địa chỉ của client (`https://survival-party.onrender.com` hoặc tên Render cấp) và gửi cho mọi người.
+
+Gói free: server ngủ sau 15 phút không ai chơi, lần vào đầu tiên chờ khoảng 1 phút để thức dậy. Mỗi lần push lên `main`, Render tự deploy lại.
+
 ## Lệnh
 
 | Lệnh | Mô tả |
