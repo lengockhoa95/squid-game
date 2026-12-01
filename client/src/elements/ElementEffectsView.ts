@@ -12,6 +12,7 @@ import { WeaponFx } from '../fx/WeaponFx.ts';
 import { MountFx } from '../fx/MountFx.ts';
 import { MonsterFx } from '../fx/MonsterFx.ts';
 import { MysticFx } from '../fx/MysticFx.ts';
+import { MoveFx } from '../fx/MoveFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
@@ -71,6 +72,8 @@ export class ElementEffectsView {
   private readonly monsterFx = new MonsterFx(this.fx, this.weapons);
   /** Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu. */
   private readonly mysticFx = new MysticFx(this.fx, this.weapons);
+  /** Chạy / nhảy theo vũ khí. */
+  readonly moveFx = new MoveFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 

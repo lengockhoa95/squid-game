@@ -403,6 +403,25 @@ export function autoReach(weapon: WeaponId, tier: number, range: number, gate = 
 export const GREATSWORD_FX = { every: 3, arcRadius: 6, arcPerTier: 0.5, arcHalf: 1.2, arcMul: 1.6, lineLen: 9, linePerTier: 1, lineWidth: 1.6, lineMul: 2.2, stun: 0.5 } as const;
 export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
 
+/** Súng: the double jump fires a recoil shot down (the shotgun kicks hardest). */
+const RECOIL_JUMP: Partial<Record<WeaponId, number>> = { SHOTGUN: 1.45, GUN: 1.2, CROSSBOW: 1.2, MINIGUN: 1.2, LASER: 1.2, FROSTER: 1.2, STAFF: 1.25 };
+const SWORD_JUMP = new Set<string>(['SWORD', 'KATANA', 'LONGSWORD']);
+/** Bát Môn: this many gates open turns the double jump into a leap that lands with a shockwave. */
+export const GATES_LEAP_AT = 5;
+/**
+ * Double jump per weapon: `vy` scales its height, `air` how fast you travel until you land.
+ * Guns kick higher, Bát Môn leaps farther the more gates are open (read from its speed bonus),
+ * swords spin (looks only), every other weapon jumps farther.
+ */
+export function jumpStyle(weapon: string | undefined, moveMul = 1): { vy: number; air: number } {
+  if (!weapon || !isWeaponId(weapon) || weapon === 'FIST') return { vy: 1, air: 1 };
+  const recoil = RECOIL_JUMP[weapon];
+  if (recoil) return { vy: recoil, air: 1 };
+  if (SWORD_JUMP.has(weapon)) return { vy: 1, air: 1.15 };
+  if (weapon === 'BATMON') return { vy: 1.1, air: 1.3 + Math.max(0, moveMul - 1) * 3.5 };
+  return { vy: 1.1, air: 1.45 };
+}
+
 export function isWeaponId(v: unknown): v is WeaponId {
   return typeof v === 'string' && v in WEAPONS;
 }

@@ -7,7 +7,7 @@ import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, ULT_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -35,6 +35,8 @@ const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT:
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
 const AUTO_MS = 110;
+/** Phi Kiếm (Truyền thuyết+): hover this high (m) over the ground. */
+const HOVER = 0.45;
 /** Pháp Tướng: size of the giant double, its colour by element (class colour wins). */
 const AVATAR_SCALE = 4;
 const AVATAR_COLOR: Record<string, string> = {
@@ -155,6 +157,7 @@ class MatchScene implements GameScene {
       a.model.animate(dt, this.sample.speed, this.sample.grounded);
     }
 
+    this.moveLooks(state, dt);
     this.effects.update(dt, state, gameTime, (id) => {
       const a = this.actors.get(id);
       return a && a.model.group.visible ? a.model.group.position : null;
@@ -357,6 +360,8 @@ class MatchScene implements GameScene {
 
   /** Hold to attack: repeat at most every AUTO_MS (the server keeps the weapon's own pace). */
   private nextAuto = 0;
+  private hoverT = 0;
+  private readonly hovered = new Map<string, { y: number; off: number }>();
 
   onAttackHeld(ray: AimRay): void {
     const now = performance.now();
@@ -601,6 +606,25 @@ class MatchScene implements GameScene {
     this.actors.clear();
     this.resources.dispose();
     this.root.clear();
+  }
+
+  /** Phi Kiếm (Truyền thuyết+) hovers you a little off the ground; weapon run / jump effects. */
+  private moveLooks(state: MatchState, dt: number): void {
+    if (!state.castle) return;
+    this.hoverT += dt;
+    for (const [id, a] of this.actors) {
+      const p = state.players.get(id);
+      if (!p || !a.model.group.visible || p.downed) continue;
+      const pos = a.model.group.position;
+      // (Undo last frame's lift if the position was not set again since.)
+      const was = this.hovered.get(id);
+      if (was && pos.y === was.y) pos.y -= was.off;
+      const off = p.weapon === 'FLYSWORD' && p.weaponTier >= ULT_TIER && !p.mount ? HOVER + Math.sin(this.hoverT * 2.5) * 0.06 : 0;
+      pos.y += off;
+      this.hovered.set(id, { y: pos.y, off });
+      const airJumps = id === this.net.localId && this.local ? (this.local.state.airJumps ?? 0) : p.airJumps;
+      this.effects.moveFx.step(id, pos, dt, p.weapon, openGates.get(id) ?? 0, airJumps, !!p.mount);
+    }
   }
 
   private localPlayer(): NetPlayer | null {

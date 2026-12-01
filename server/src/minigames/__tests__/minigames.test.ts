@@ -1410,6 +1410,33 @@ describe('Castle (Thủ Thành)', () => {
     expect(autoReach('SWORD', 3, 3.4)).toBeGreaterThan(autoReach('SWORD', 2, 3.4));
   });
 
+  it('double jump per weapon: guns kick higher (shotgun most), others carry farther; Bát Môn with 5+ gates leaps and lands with a shockwave', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { jumpStyle, GATES_LEAP_AT } = await import('@sp/shared');
+    expect(jumpStyle('SHOTGUN').vy).toBeGreaterThan(jumpStyle('GUN').vy);
+    expect(jumpStyle('GUN').vy).toBeGreaterThan(jumpStyle('').vy);
+    expect(jumpStyle('BOW').air).toBeGreaterThan(1);
+    expect(jumpStyle('BATMON', 1.3).air).toBeGreaterThan(jumpStyle('BATMON', 1).air);
+    expect(jumpStyle('')).toEqual({ vy: 1, air: 1 });
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { gates: Map<string, { level: number; hits: number; last: number }>; updateLeaps(a: unknown[], t: number): void };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'BATMON';
+    const t = run(game, players, 0, 0.1);
+    const m = g.spawn('SKELETON', t, 50, 2, { x: 31, z: 22 });
+    const hp = m.m.hp;
+    g.gates.set(p.id, { level: GATES_LEAP_AT, hits: 0, last: t });
+    p.sim.state.grounded = false;
+    p.sim.state.airJumps = 1;
+    g.updateLeaps([p], t);
+    p.sim.state.grounded = true;
+    g.updateLeaps([p], t + 0.5);
+    expect(m.m.hp).toBeLessThan(hp);
+  });
+
   it('Truyền thuyết: the bow rains arrows every 4th shot, the frost gun leaves icy ground', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { LEGEND } = await import('@sp/shared');

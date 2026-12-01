@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, GATES_LEAP_AT, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -182,6 +182,8 @@ export class Castle implements ServerMinigame {
   private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number }> = [];
   /** Truyền thuyết state: swing / shot counters, minigun heat or laser focus, icy patches, seal rings. */
   private readonly legendCount = new Map<string, number>();
+  /** Bát Môn: players mid-leap (double jump with GATES_LEAP_AT gates open). */
+  private readonly leaping = new Set<string>();
   private readonly heat = new Map<string, { start: number; last: number }>();
   private readonly iceFields: Array<{ x: number; z: number; until: number }> = [];
   private readonly sealRings: Array<{ p: GamePlayer; x: number; z: number; r: number; dmg: number; until: number }> = [];
@@ -1912,6 +1914,34 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Bát Môn: a leap (double jump, 5+ gates) lands with a shockwave. */
+  private updateLeaps(active: readonly GamePlayer[], t: number): void {
+    for (const p of active) {
+      const s = p.sim.state;
+      const gate = this.gates.get(p.id)?.level ?? 0;
+      if (!s.grounded) {
+        if ((s.airJumps ?? 0) > 0 && p.state.weapon === 'BATMON' && gate >= GATES_LEAP_AT && !p.state.mount) this.leaping.add(p.id);
+        continue;
+      }
+      if (!this.leaping.delete(p.id)) continue;
+      const r = 3 + gate * 0.25;
+      this.ctx.flash?.('BULL_STOMP', p.id, s.x, s.z, s.x, s.z, s.y, r);
+      const w = weaponStats('BATMON', p.state.weaponTier, parsePerks(p.state.perks));
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const d = Math.hypot(dx, dz);
+        if (d > r + this.radius(b) || Math.abs(b.m.y - s.y) > 2.5) continue;
+        this.damage(b, w.damage * (1 + GATES_FX.damage * gate) * 2, p, t, { magic: true });
+        if (!isBoss(b.m.kind)) {
+          b.m.x += (dx / (d || 1)) * 1.5;
+          b.m.z += (dz / (d || 1)) * 1.5;
+          b.stunUntil = Math.max(b.stunUntil, t + 0.5);
+        }
+      }
+    }
+  }
+
   /** Bát Môn: any gate open — immune to every status. */
   immune(p: GamePlayer): boolean {
     return (this.gates.get(p.id)?.level ?? 0) > 0;
@@ -2142,6 +2172,7 @@ export class Castle implements ServerMinigame {
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
     this.updateGates(t);
+    this.updateLeaps(active, t);
     this.updateWinches(dt, t, standing);
     this.specials.tick(t, standing);
     this.updateFireballs(t, standing);

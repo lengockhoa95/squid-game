@@ -10,7 +10,7 @@ const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUY
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 /** Bát Môn: gates open per player (from the GATE flashes) — the aura, and Tự Đánh's reach. */
 export const openGates = new Map<string, number>();
-const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
+export const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
 /**
  * Tiên hiệp / ninja weapons: a flying sword out and back, a ring of swords raining down (Kiếm
