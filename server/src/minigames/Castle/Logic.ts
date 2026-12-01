@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, ELEMENT_SWAP_LEVEL_COST, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -324,6 +324,8 @@ export class Castle implements ServerMinigame {
         const w = weaponStats(isWeaponId(pl.state.weapon) ? pl.state.weapon : 'FIST', pl.state.weaponTier, parsePerks(pl.state.perks));
         return { damage: w.damage, range: w.range, ranged: w.ranged, cooldown: w.cooldown };
       },
+      wave: () => Math.max(1, this.state.wave),
+      healGate: (x, z, frac, by) => this.healGate(x, z, frac, by),
     });
     this.classes = new CastleClasses({
       ctx,
@@ -1316,6 +1318,11 @@ export class Castle implements ServerMinigame {
         if (st.element === '' || st.elementLevel >= ELEMENT_MAX_LEVEL || !pay(price)) return;
         st.elementLevel++;
         return;
+      case 'ESWAP':
+        // Đá Chuyển Hóa: one new pick of the element (during a break).
+        if (st.element === '' || st.elementRepick || this.state.wave === 0 || !pay(price)) return;
+        st.elementRepick = true;
+        return;
       case 'FORTIFY': {
         if (!pay(price)) return;
         const add = SHOP_EXTRAS.FORTIFY.amount;
@@ -1653,7 +1660,7 @@ export class Castle implements ServerMinigame {
       for (const b of this.alive()) {
         if (Math.hypot(b.m.x - sp.x, b.m.z - sp.z) > sp.r + this.radius(b) || Math.abs(this.centerY(b) - sp.y) > sp.r + 1) continue;
         this.damage(b, sp.dmg, sp.p, t, { magic: true });
-        if (b.m.state !== 'DIE' && sp.el) this.classes.applyElement(sp.el === 'CLONE' || sp.el === 'SWAP' || sp.el === 'BLINK' ? 'DARK' : sp.el, b, sp.p, t, sp.x, sp.z);
+        if (b.m.state !== 'DIE' && sp.el) this.classes.applyElement(sp.el, b, sp.p, t, sp.x, sp.z);
         // Gió / Hoán đổi: the sphere pulls monsters toward its middle.
         if ((sp.el === 'WIND' || sp.el === 'SWAP') && !isBoss(b.m.kind)) {
           b.m.x += (sp.x - b.m.x) * 0.15;
@@ -1671,7 +1678,7 @@ export class Castle implements ServerMinigame {
       if (Math.hypot(b.m.x - cx, b.m.z - cz) > radius + this.radius(b) || Math.abs(this.centerY(b) - cy) > radius + 1.5) continue;
       const r = roll();
       this.damage(b, r.dmg * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: weaponHit && hit.length === 0 });
-      if (b.m.state !== 'DIE' && el) this.classes.applyElement(el === 'CLONE' || el === 'SWAP' || el === 'BLINK' ? 'DARK' : el, b, p, t, cx, cz);
+      if (b.m.state !== 'DIE' && el) this.classes.applyElement(el, b, p, t, cx, cz);
       hit.push(b);
     }
     if (!special || !el) return;
@@ -1683,13 +1690,10 @@ export class Castle implements ServerMinigame {
         this.elements.addZone('VORTEX', p, cx, cz, radius, 2.5, p.state.elementLevel, undefined, t);
         break;
       case 'WATER':
+        // Huyền Thủy: the splash slows hard (it holds monsters, it does not push them away).
         for (const b of hit) {
-          if (isBoss(b.m.kind)) continue;
-          const dx = b.m.x - cx;
-          const dz = b.m.z - cz;
-          const d = Math.hypot(dx, dz) || 1;
-          b.m.x += (dx / d) * 3;
-          b.m.z += (dz / d) * 3;
+          b.frostUntil = Math.max(b.frostUntil, t + 2.5);
+          b.frostMul = Math.min(b.frostMul || 1, isBoss(b.m.kind) ? 0.75 : 0.45);
         }
         break;
       case 'THUNDER': {
@@ -2262,8 +2266,22 @@ export class Castle implements ServerMinigame {
     return { x: best.m.x, z: best.m.z };
   }
 
-  allowElementPick(): boolean {
-    return this.mode === 'BREAK';
+  /**
+   * Nguyên tố is chosen once: free before wave 1, afterwards only with a Đá Chuyển Hóa (during a
+   * break). Picking another element with the stone costs a level.
+   */
+  allowElementPick(id?: string): boolean {
+    if (this.mode !== 'BREAK') return false;
+    if (this.state.wave === 0) return true;
+    const p = id ? this.player(id) : undefined;
+    return p?.state.elementRepick === true;
+  }
+
+  onElementPicked(id: string, from: string, to: string): void {
+    const p = this.player(id);
+    if (!p || this.state.wave === 0 || !p.state.elementRepick) return;
+    p.state.elementRepick = false;
+    if (from !== '' && from !== to) p.state.elementLevel = Math.max(1, (p.state.elementLevel || 1) - ELEMENT_SWAP_LEVEL_COST);
   }
 
   handlePick(id: string, choice: string): void {
@@ -2664,6 +2682,7 @@ export class Castle implements ServerMinigame {
     p.state.mountHp = 0;
     p.state.mountReady = 0;
     p.state.elementLevel = 1;
+    p.state.elementRepick = false;
     p.state.moveMul = 1;
   }
 
@@ -3508,8 +3527,7 @@ export class Castle implements ServerMinigame {
     if (m.state === 'DIE') return;
     let dmg = amount;
     if (b.elite === 'ARMOR' && !opts.pierceArmor) dmg *= ELITE.armorMul;
-    if ((b.vulnerableUntil ?? 0) > t) dmg *= 1.3; // Bóng tối 3
-    if (this.elements.night) dmg *= 1.3; // Hắc Dạ
+    if ((b.vulnerableUntil ?? 0) > t) dmg *= 1.25; // U Minh 3: nguyền
     if (NAPE[m.kind as MonsterKind] && opts.weapon && this.napeHit(b, by)) {
       dmg *= NAPE[m.kind as MonsterKind]!.mul;
       opts = { ...opts, crit: true };
@@ -3707,6 +3725,26 @@ export class Castle implements ServerMinigame {
       for (const p of fixers) this.addPoints(p.id, REPAIR.pointsPerSecond * dt);
       if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) this.ctx.flash?.('REPAIR', fixers[0]!.id, g.x, g.z);
     }
+  }
+
+  /** Càn Khôn 5: the gate nearest (x, z) (not broken) gets back `frac` of its max. */
+  private healGate(x: number, z: number, frac: number, by: GamePlayer): void {
+    const st = this.state;
+    let best = -1;
+    let bestD = Infinity;
+    for (let side = 0; side < 4; side++) {
+      if ((st.gates[side] ?? 0) <= 0) continue;
+      const g = sidePoint(side, (MAP.wallIn + MAP.wallOut) / 2, 0);
+      const d = Math.hypot(g.x - x, g.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = side;
+      }
+    }
+    if (best < 0) return;
+    st.gates[best] = Math.min(st.gateMax, (st.gates[best] ?? 0) + st.gateMax * frac);
+    const g = sidePoint(best, (MAP.wallIn + MAP.wallOut) / 2, 0);
+    this.ctx.flash?.('REPAIR', by.id, g.x, g.z);
   }
 
   /** Kill combo: kills close together keep it going; every 10 is worth a bonus. */

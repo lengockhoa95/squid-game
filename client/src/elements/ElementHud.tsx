@@ -1,5 +1,6 @@
-import { useRef, type CSSProperties } from 'react';
-import { ELEMENTS, MINIGAMES, elementsFor, isElementId, vi, type ElementId } from '@sp/shared';
+import { useRef, useState, type CSSProperties } from 'react';
+import { CASTLE_ELEMENTS, ELEMENTS, MINIGAMES, elementsFor, isElementId, vi, type ElementId } from '@sp/shared';
+import { ElementTip, useFloatingTip } from './ElementTip.tsx';
 import type { MatchNetAdapter, NetPlayer } from '../network/types.ts';
 import { sessionStore } from '../network/sessionStore.ts';
 import { useStore } from '../store/UIStore.ts';
@@ -22,13 +23,18 @@ function localPlayer(net: MatchNetAdapter): NetPlayer | null {
   return me;
 }
 
-/** Round intro / countdown: choose this round's element. */
-export function ElementPicker({ net }: { net: MatchNetAdapter }) {
+/**
+ * Round intro / countdown: choose this round's element. Thủ Thành (combat) shows its own names and a
+ * card per element on hover (touch: first tap shows it, the second picks); `note` explains the rule.
+ */
+export function ElementPicker({ net, note }: { net: MatchNetAdapter; note?: string }) {
   const enabled = useStore(sessionStore, (s) => s.elementsEnabled);
   const game = useStore(sessionStore, (s) => s.currentGame);
   const alive = useStore(sessionStore, (s) => s.players.find((p) => p.id === s.myId)?.alive ?? false);
   const off = useStore(sessionStore, (s) => s.disabledElements);
   const mine = useMyElement();
+  const tip = useFloatingTip();
+  const [peek, setPeek] = useState<ElementId | null>(null);
   if (!enabled || !game || !alive) return null;
   const movement = MINIGAMES[game].movement;
   const combat = MINIGAMES[game].combat === true;
@@ -37,28 +43,41 @@ export function ElementPicker({ net }: { net: MatchNetAdapter }) {
   return (
     <div className="element-picker">
       <span className="eyebrow">{vi.elementPick}</span>
+      {note && <small className="element-pick-note">{note}</small>}
       <div className="element-options">
         {list.map((id) => {
           const info = ELEMENTS[id];
+          const castle = combat ? CASTLE_ELEMENTS[id] : null;
+          const desc = castle ? castle.blurb : movement ? info.desc : info.descAction ?? info.desc;
           return (
             <button
               key={id}
               type="button"
               className={`element-option ${mine === id ? 'is-picked' : ''}`}
-              style={{ '--el': info.color } as CSSProperties}
-              title={combat ? info.descPve : movement ? info.desc : info.descAction ?? info.desc}
-              onClick={() => {
+              style={{ '--el': castle?.color ?? info.color } as CSSProperties}
+              title={castle ? undefined : desc}
+              {...(castle ? tip.bind(<ElementTip id={id} />) : {})}
+              onClick={(e) => {
+                if (castle && touchStore.get().enabled && peek !== id) {
+                  // Touch: the first tap shows the card, the second one picks.
+                  setPeek(id);
+                  tip.show(<ElementTip id={id} />, e.currentTarget);
+                  return;
+                }
+                tip.hide();
+                setPeek(null);
                 audio.play('click');
                 net.pickElement(id);
               }}
             >
               <span className="element-glyph">{info.glyph}</span>
-              <span className="element-name">{info.name}</span>
-              <small>{combat ? info.descPve : movement ? info.desc : info.descAction ?? info.desc}</small>
+              <span className="element-name">{castle?.name ?? info.name}</span>
+              <small>{desc}</small>
             </button>
           );
         })}
       </div>
+      {tip.view}
     </div>
   );
 }
@@ -99,6 +118,7 @@ export function ElementBar({ net }: { net: MatchNetAdapter }) {
 
   const movement = game ? MINIGAMES[game].movement : false;
   const info = mine ? ELEMENTS[mine] : null;
+  const castle = mine && game !== '' && MINIGAMES[game].combat ? CASTLE_ELEMENTS[mine] : null;
   return (
     <>
       <div ref={dark} className="dark-overlay" style={{ opacity: 0 }} />
@@ -109,16 +129,16 @@ export function ElementBar({ net }: { net: MatchNetAdapter }) {
             ref={btn}
             type="button"
             className={`element-cast ${aiming ? 'is-aiming' : ''}`}
-            style={{ '--el': info.color } as CSSProperties}
+            style={{ '--el': castle?.color ?? info.color } as CSSProperties}
             onClick={() => {
               // Touch: there is no cursor — use the element at the crosshair right away.
               if (touchStore.get().enabled) window.dispatchEvent(new Event(CAST_AT_CROSSHAIR_EVENT));
-              else if (movement && info.aim === 'point') elementUi.set({ aiming: !elementUi.get().aiming });
+              else if (movement && (info.aim === 'point' || castle)) elementUi.set({ aiming: !elementUi.get().aiming });
               else net.sendCast(0, 0);
             }}
           >
             <span className="element-glyph">{info.glyph}</span>
-            <span className="element-name">{info.name}</span>
+            <span className="element-name">{castle?.name ?? info.name}</span>
             <span ref={cd} className="element-cd">{vi.elementReady}</span>
           </button>
           <small className="element-hint">{aiming ? vi.elementAiming : game !== '' && MINIGAMES[game].combat ? vi.elementHintCombat : vi.elementHint}</small>

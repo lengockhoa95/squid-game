@@ -32,15 +32,17 @@ export function updateBotElement(bot: NPCBot, dt: number, t: number, view: Eleme
     if (!at) return;
     const me = bot.sim.state;
     const d = dist(at, me);
+    // Thủ Thành: every element is aimed (the "self" ones take their direction from the aim).
     switch (s.element as ElementId) {
       case 'WIND':
-        if (d < ELEMENT_FX.windRadius) view.cast(bot.id, me.x, me.z);
-        break;
       case 'FIRE':
-      case 'CLONE':
-        if (d < 8) view.cast(bot.id, me.x, me.z);
+        if (d < 7) view.cast(bot.id, at.x, at.z);
         break;
       case 'BLINK':
+        if (d < 8) view.cast(bot.id, at.x, at.z);
+        break;
+      case 'CLONE':
+        if (d < 10) view.cast(bot.id, at.x, at.z);
         break;
       default:
         if (d < 13) view.cast(bot.id, at.x, at.z);

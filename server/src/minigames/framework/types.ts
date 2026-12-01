@@ -67,8 +67,10 @@ export interface ServerMinigame {
   handleSwap?(id: string, slot: number): void;
   /** Get on / off a mount (Thủ Thành). */
   handleMount?(id: string): void;
-  /** Element can be changed mid-round right now (Thủ Thành: between waves). */
-  allowElementPick?(): boolean;
+  /** Element can be changed mid-round right now by this player (Thủ Thành: before wave 1, or with a Đá Chuyển Hóa). */
+  allowElementPick?(id?: string): boolean;
+  /** A mid-round pick went through (Thủ Thành: the stone is used up, another element costs a level). */
+  onElementPicked?(id: string, from: string, to: string): void;
   /** Overrides the catalog time limit (read after initialize). */
   readonly timeLimit?: number;
   /** Card "Mắt Thần" (bridge): reveal the breaking tile of the first `rows` rows to this player. */

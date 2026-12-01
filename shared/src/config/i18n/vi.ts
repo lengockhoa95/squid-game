@@ -185,6 +185,8 @@ export const vi = {
   castleShopMounts: 'Thú cưỡi',
   castleShield: 'Khiên',
   castleElemLevel: 'Nguyên tố bậc',
+  castleElemFirstNote: 'Chọn miễn phí trước đợt 1. Sau đó muốn đổi phải mua Đá Chuyển Hóa (đổi sang nguyên tố khác mất 1 bậc).',
+  castleElemRepickNote: 'Đá Chuyển Hóa: chọn lại nguyên tố. Đổi sang nguyên tố khác sẽ mất 1 bậc; giữ nguyên thì không mất.',
   castleRide: 'cưỡi thú',
   castleDismount: 'xuống',
   castleOwned: 'Đã có',

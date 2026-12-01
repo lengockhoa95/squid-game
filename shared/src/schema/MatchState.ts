@@ -77,6 +77,8 @@ export const PlayerState = schema(
     mountReady: t.float32(),
     /** Thủ Thành: element level 1–5 (the "Nâng Nguyên Tố" card). */
     elementLevel: t.uint8().default(1),
+    /** Thủ Thành: holds a Đá Chuyển Hóa (may pick the element again this break). */
+    elementRepick: t.boolean(),
     comboAt: t.float32(),
     hookX: t.float32(),
     hookY: t.float32(),

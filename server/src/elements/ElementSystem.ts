@@ -98,11 +98,13 @@ export class ElementSystem {
 
   pick(id: string, element: ElementId): boolean {
     const phase = this.state.phase;
-    const between = phase === 'ROUND_PLAYING' && this.game?.allowElementPick?.() === true;
+    const between = phase === 'ROUND_PLAYING' && this.game?.allowElementPick?.(id) === true;
     if (phase !== 'ROUND_INTRO' && phase !== 'ROUND_COUNTDOWN' && !between) return false;
     const p = this.players.find((pl) => pl.id === id);
     if (!p || !this.allowed.includes(element)) return false;
+    const from = p.state.element;
     p.state.element = element;
+    if (between) this.game?.onElementPicked?.(id, from, element);
     return true;
   }
 

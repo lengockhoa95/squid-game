@@ -14,6 +14,7 @@ import { MonsterFx } from '../fx/MonsterFx.ts';
 import { MysticFx } from '../fx/MysticFx.ts';
 import { MoveFx } from '../fx/MoveFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
+import { ElementSkillFx } from '../fx/ElementSkillFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
 interface Drawn {
@@ -70,6 +71,11 @@ export class ElementEffectsView {
   private readonly portalGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   private readonly portalMat = new THREE.MeshBasicMaterial({ map: fxTexture('magic_01'), color: 0xb07dff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   private readonly rockMat = new THREE.MeshLambertMaterial({ color: 0x7a7480 });
+  /** Huyền Thủy bậc 4: the pool frozen to ice. */
+  private readonly iceMat = new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide });
+  private readonly iceRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+  /** Hắc Dạ: the giant cloud, darker. */
+  private readonly nightMat = new THREE.MeshBasicMaterial({ color: 0x0a0614, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
   /** Kenney particle textures for combat effects. */
   /** Pháp Tướng: how big a player's attacks are drawn (1 = normal; the scene sets it). */
   giant: (owner: string) => number = () => 1;
@@ -84,6 +90,8 @@ export class ElementEffectsView {
   private readonly monsterFx = new MonsterFx(this.fx, this.weapons);
   /** Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu. */
   private readonly mysticFx = new MysticFx(this.fx, this.weapons);
+  /** Nguyên tố Thủ Thành (phun lửa, núi lửa, Địa Long, Thủy Ngục, bão…). */
+  private readonly skillFx = new ElementSkillFx(this.fx);
   /** Chạy / nhảy theo vũ khí. */
   readonly moveFx = new MoveFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
@@ -135,6 +143,8 @@ export class ElementEffectsView {
     this.monsterFx.actorPos = actorPosition;
     this.mysticFx.actorPos = actorPosition;
     this.mysticFx.giant = this.giant;
+    this.skillFx.actorPos = actorPosition;
+    this.skillFx.localId = this.localId;
     const live = this.live;
     live.clear();
     state.effects.forEach((e) => {
@@ -160,6 +170,7 @@ export class ElementEffectsView {
       d.clone?.tag?.dispose();
       d.clone?.model.dispose();
       this.mountFx.release(d.object);
+      this.skillFx.release(d.object, d.kind);
       if (d.kind === 'ESPHERE') {
         // Its own materials (one colour per element).
         d.object.traverse((o) => {
@@ -202,6 +213,7 @@ export class ElementEffectsView {
 
   dispose(): void {
     this.classFx.dispose();
+    this.skillFx.dispose();
     this.mountFx.dispose();
     this.monsterFx.dispose();
     this.mysticFx.dispose();
@@ -216,6 +228,9 @@ export class ElementEffectsView {
     this.portalGeo.dispose();
     this.portalMat.dispose();
     this.rockMat.dispose();
+    this.iceMat.dispose();
+    this.iceRingMat.dispose();
+    this.nightMat.dispose();
     for (const d of this.drawn.values()) {
       d.clone?.tag?.dispose();
       d.clone?.model.dispose();
@@ -230,7 +245,7 @@ export class ElementEffectsView {
   private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x6a4bd6, transparent: true, opacity: 0.55, depthWrite: false });
 
   private create(e: ElementEffect, state: MatchState): Drawn {
-    const cls = this.classFx.create(e) ?? this.mountFx.create(e) ?? this.monsterFx.create(e);
+    const cls = this.skillFx.create(e) ?? this.classFx.create(e) ?? this.mountFx.create(e) ?? this.monsterFx.create(e);
     if (cls) return { object: cls, kind: e.kind };
     switch (e.kind) {
       case 'PILLAR': {
@@ -252,7 +267,7 @@ export class ElementEffectsView {
       case 'FIELD':
       case 'CLOUD': {
         // Ground discs (water / electric / darkness) with rings that ripple outward.
-        const mat = e.kind === 'POOL' ? this.mat.puddle : e.kind === 'FIELD' ? this.fieldMat : this.mat.dark;
+        const mat = e.kind === 'POOL' ? this.mat.puddle : e.kind === 'FIELD' ? this.fieldMat : e.y1 >= 1 ? this.nightMat : this.mat.dark;
         const g = new THREE.Group();
         g.add(new THREE.Mesh(this.geo.disc, mat));
         for (let k = 0; k < 2; k++) g.add(new THREE.Mesh(this.geo.ring, e.kind === 'POOL' ? this.mat.wind : mat));
@@ -360,7 +375,7 @@ export class ElementEffectsView {
     const life = Math.max(0.01, e.until - e.start);
     const f = Math.min(1, age / life);
     const o = d.object;
-    if (this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt) || this.monsterFx.animate(o, e, age, f)) return;
+    if (this.skillFx.animate(o, e, age, f, dt) || this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt) || this.monsterFx.animate(o, e, age, f)) return;
     switch (d.kind) {
       case 'PILLAR': {
         const rise = Math.min(1, age / 0.25);
@@ -389,21 +404,43 @@ export class ElementEffectsView {
           g.children[k]!.position.y = 0.02;
         }
         const fx = this.fx;
+        if (e.kind === 'POOL') {
+          // Huyền Thủy bậc 4: the pool freezes over (y1 = 1).
+          const ice = e.y1 >= 1;
+          (g.children[0] as THREE.Mesh).material = ice ? this.iceMat : this.mat.puddle;
+          for (let k = 1; k <= 2; k++) (g.children[k] as THREE.Mesh).material = ice ? this.iceRingMat : this.mat.wind;
+          if (ice && !g.userData.iced) {
+            g.userData.iced = true;
+            fx.decal('circle_01', 0xdff8ff, { x: e.x, y: e.y + 0.1, z: e.z }, 0, 0, r, r * 2.4, 0.4);
+            for (let k = 0; k < 12; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const d = Math.random() * r;
+              fx.sprite({ tex: 'star_01', color: 0xffffff, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.2, z: e.z + Math.sin(a) * d }, vel: { x: 0, y: 1.5, z: 0 }, life: 0.5, size: 0.6, size1: 0.1 });
+            }
+          }
+        }
+        const night = e.kind === 'CLOUD' && e.y1 >= 1;
         if (e.kind === 'FIELD' && Math.random() < dt * 22) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.random() * r;
           const p = new THREE.Vector3(e.x + Math.cos(a) * d, e.y + 0.1, e.z + Math.sin(a) * d);
           fx.beam(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.8 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), 0xfff27a, 0.35, 0.12);
-        } else if (e.kind === 'CLOUD' && Math.random() < dt * 16) {
+        } else if (e.kind === 'CLOUD' && Math.random() < dt * (night ? 40 : 16)) {
+          // Hắc Dạ (y1 = 1): darker, denser smoke and more eyes.
           const a = Math.random() * Math.PI * 2;
-          const d = Math.random() * r;
-          fx.sprite({ tex: 'smoke_01', color: 0x2a1840, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.4, z: e.z + Math.sin(a) * d }, life: 1.1, size: 1.6, size1: 3.2, vel: { x: 0, y: 0.5, z: 0 }, additive: false, opacity: 0.75, spin: 1 });
-          if (Math.random() < 0.15) {
+          const d = Math.sqrt(Math.random()) * r;
+          fx.sprite({ tex: 'smoke_01', color: night ? 0x120a20 : 0x2a1840, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.4 + (night ? Math.random() * 1.5 : 0), z: e.z + Math.sin(a) * d }, life: night ? 1.4 : 1.1, size: night ? 2.4 : 1.6, size1: night ? 4.5 : 3.2, vel: { x: 0, y: 0.5, z: 0 }, additive: false, opacity: night ? 0.85 : 0.75, spin: 1 });
+          if (Math.random() < (night ? 0.3 : 0.15)) {
             // A pair of red eyes peeking out of the dark.
             const ex = e.x + Math.cos(a) * d * 0.6;
             const ez = e.z + Math.sin(a) * d * 0.6;
             for (const side of [-0.18, 0.18]) fx.sprite({ tex: 'light_01', color: 0xff2a2a, pos: { x: ex + side, y: e.y + 1.2, z: ez }, life: 0.6, size: 0.35, size1: 0.2 });
           }
+        } else if (e.kind === 'POOL' && e.y1 >= 1 && Math.random() < dt * 10) {
+          // Frost sparkle on the ice.
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.random() * r;
+          fx.sprite({ tex: 'star_01', color: 0xeaffff, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.12, z: e.z + Math.sin(a) * d }, life: 0.5, size: 0.05, size1: 0.4, vel: { x: 0, y: 0.2, z: 0 } });
         } else if (e.kind === 'POOL' && Math.random() < dt * 8) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.random() * r;
@@ -557,6 +594,10 @@ export class ElementEffectsView {
   /** One-shot particle bursts when an effect first appears. */
   private spawnFx(e: ElementEffect, state: MatchState): void {
     const fx = this.fx;
+    if (this.skillFx.handles(e.kind)) {
+      this.skillFx.burst(e, this.localId);
+      return;
+    }
     if (this.classFx.handles(e.kind)) {
       this.classFx.burst(e, this.localId);
       return;
@@ -868,6 +909,20 @@ export class ElementEffectsView {
     else if (kind === 'SHURI2') audio.play('whoosh', 0.04);
     else if (kind === 'EORB') audio.play('cast', 0.08);
     else if (kind === 'EBLAST') audio.play('hit', 0.06);
+    else if (kind === 'E_DRAGON' || kind === 'E_VOLCANO') audio.play('rumble', 0.45);
+    else if (kind === 'E_LAVA') audio.play('rumble', 0.2);
+    else if (kind === 'E_RUBBLE') audio.play('rumble', 0.12);
+    else if (kind === 'E_FLAME' || kind === 'E_GUST') audio.play('whoosh', 0.25);
+    else if (kind === 'E_TEMPEST') audio.play('whoosh', 0.45);
+    else if (kind === 'E_LAVA_BOMB') audio.play('whoosh', 0.08);
+    else if (kind === 'E_STORM') audio.play('zap', 0.25);
+    else if (kind === 'E_RIFT') audio.play('zap', 0.1);
+    else if (kind === 'E_PRISON') audio.play('cast', 0.3);
+    else if (kind === 'E_BUBBLE' || kind === 'E_IMMUNE' || kind === 'E_GHOST') audio.play('cast', 0.12);
+    else if (kind === 'E_BURST') audio.play('hit', 0.15);
+    else if (kind === 'E_GHOST_HIT') audio.play('hit', 0.08);
+    else if (kind === 'E_TOSS') audio.play('hit', 0.06);
+    else if (kind === 'E_ULT') audio.play('win', 0.3);
     else if (kind === 'WIND' || kind === 'BLINK' || kind === 'SWAP' || kind === 'BUMP') audio.play('whoosh', 0.16);
     else audio.play('cast', 0.12);
   }

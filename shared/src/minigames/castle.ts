@@ -1,3 +1,4 @@
+import { CASTLE_ELEMENTS } from './castleElements.ts';
 export * from './castleMap.ts';
 export * from './castleClasses.ts';
 export * from './castleLoot.ts';
@@ -175,7 +176,9 @@ export const SHOP_EXTRAS = {
   /** Thẻ Kỹ Năng: an extra card pick right now. */
   CARD: { price: 60, name: 'Thẻ Kỹ Năng', desc: 'Chọn thêm 1 thẻ ngay bây giờ' },
   /** Đá Nguyên Tố: element +1 level. */
-  ESTONE: { price: 50, name: 'Đá Nguyên Tố', desc: 'Nguyên tố +1 bậc' },
+  ESTONE: { price: 50, name: 'Đá Nguyên Tố', desc: 'Nguyên tố của bạn lên 1 bậc (tối đa 5): mở hiệu ứng mới, bậc 3 mở lớp nhân vật, bậc 5 là chiêu thức tỉnh' },
+  /** Đá Chuyển Hóa: pick the element again (once, in a break); another element costs a level. */
+  ESWAP: { price: 80, name: 'Đá Chuyển Hóa', desc: 'Chọn lại nguyên tố 1 lần trong lúc nghỉ; đổi sang nguyên tố khác thì mất 1 bậc' },
   /** Gia Cố Cổng: every gate gets more max health (and heals by as much). */
   FORTIFY: { price: 40, name: 'Gia Cố Cổng', desc: '+25 máu tối đa cho cả 4 cổng', amount: 25 },
   /** Tháp Pháo: a ballista where you stand, shooting the nearest monster. */
@@ -311,10 +314,10 @@ export const MOUNT_SKILL_FX = {
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
 export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'L0' | 'L1' | 'L2' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
-  | 'CARD' | 'ESTONE' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
+  | 'CARD' | 'ESTONE' | 'ESWAP' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
   'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'L0', 'L1', 'L2', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
-  'CARD', 'ESTONE', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
+  'CARD', 'ESTONE', 'ESWAP', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
 export function parsePending(s: string): { weapon: WeaponId; tier: number; from: 'S' | 'P'; ref: number } | null {
@@ -908,17 +911,10 @@ export const KING = { delay: 0.09, mul: 0.4, mulMax: 0.6, offset: 0.9 } as const
 
 /** Nguyên tố: 5 levels per element (the "Nâng Nguyên Tố" card); level 5 is the awakening. */
 export const ELEMENT_MAX_LEVEL = 5;
-export const ELEMENT_TIERS: Readonly<Record<string, readonly string[]>> = {
-  THUNDER: ['Sét đánh quái quanh con trỏ, choáng', 'Sét lan thêm 3 con', 'Để lại vùng điện 4s', '3 tia sét liên tiếp', 'THIÊN LÔI GIÁNG THẾ: mưa sét 4s'],
-  EARTH: ['Cột đá đâm quái, chặn đường', 'Dựng tường 3 cột', 'Đá vụn văng ra', 'Cột đá tự bắn đá 4s', 'ĐỊA LONG THỨC TỈNH: vòng đá hất tung 7m'],
-  WATER: ['Vũng lầy làm quái chậm', 'Vũng to hơn, chậm hơn', 'Đồng đội trong vũng hồi máu', 'Vũng băng đóng băng quái', 'HỒNG THUỶ: sóng thần đẩy lùi 10m'],
-  WIND: ['Thổi văng quái', 'Thổi rộng hơn + choáng', 'Lốc nhỏ hút quái 4s', 'Lốc bay theo hướng ngắm', 'BÃO TÁP: 3 cơn lốc quét quanh thành'],
-  FIRE: ['Chạy nhanh, đòn x1.5', 'Vệt lửa trên đường chạy', 'Đòn đánh gây cháy', 'Người bốc lửa đốt quái chạm vào', 'HOẢ PHƯỢNG HOÀNG: phượng lửa lao tới thiêu rụi'],
-  DARK: ['Quái lạc đường 3.5s', 'Quái lạc đánh lẫn nhau', 'Quái trong mây ăn thêm 30% sát thương', 'Mây đen tồn tại 4s', 'HẮC DẠ: tối sầm 5s, cả đội +30%'],
-  SWAP: ['Đẩy 1 quái về hang', 'Đẩy 3 quái về hang', 'Đổi chỗ với 1 con quái', 'Cổng dịch chuyển 4s', 'ĐẢO NGƯỢC THỜI KHÔNG: quái trong 10m về hang'],
-  CLONE: ['2 bản sao đánh quái (40%)', 'Bản sao lâu hơn (55%)', '3 bản sao', 'Bản sao dùng hiệu ứng thẻ', 'VẠN ẢNH: 5 bản sao (80%), nổ khi biến mất'],
-  BLINK: ['Dịch chuyển 5m', 'Dịch chuyển 9m + sóng chấn', 'Hồi chiêu nhanh gấp đôi', 'Để lại cổng cho đồng đội', 'THUẤN SÁT: chém xuyên 5 quái'],
-};
+/** Each element's 5 levels in Thủ Thành (CASTLE_ELEMENTS). */
+export const ELEMENT_TIERS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  Object.values(CASTLE_ELEMENTS).map((e) => [e.id, e.tiers]),
+);
 export const PERK_MAX = 3;
 
 export interface PerkInfo {

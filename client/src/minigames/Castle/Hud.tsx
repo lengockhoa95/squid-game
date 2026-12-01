@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BOSS_NAMES, BOSS_PHASES, PHASE_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
   type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS, classPaths, parseShop, parseDraft, lootInfo, GUARDS, type LootDraft,
-  maxHpFor, parseKit,
+  maxHpFor, parseKit, CASTLE_ELEMENTS, isElementId,
 } from '@sp/shared';
+import { ElementTip, useFloatingTip } from '../../elements/ElementTip.tsx';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
 import { CastleMinimap, CastleShop } from './ShopAndMap.tsx';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -36,9 +37,11 @@ interface Slow {
   /** Thức Tỉnh: class card on offer, awakened class. */
   classOffer: string;
   heroClass: string;
+  /** Holds a Đá Chuyển Hóa (may pick the element again). */
+  repick: boolean;
 }
 
-const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, looting: false, canCall: false, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, looting: false, canCall: false, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '', repick: false };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -64,6 +67,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   const bannerText = useRef('');
   const [slow, setSlow] = useState<Slow>(EMPTY);
   const sig = useRef('');
+  const elemTip = useFloatingTip();
 
   useAnimationFrame(() => {
     const state = net.getState();
@@ -166,10 +170,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}|${castle.loot !== ''}|${castle.wave > 0}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}|${castle.loot !== ''}|${castle.wave > 0}|${me.elementRepick}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed, looting: castle.loot !== '', canCall: castle.wave > 0 });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed, looting: castle.loot !== '', canCall: castle.wave > 0, repick: me.elementRepick });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -235,9 +239,9 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
                 const forge = id === 'FORGE';
                 const nextTier = RARITIES[Math.min(slow.tier + 1, RARITIES.length - 1)]!;
                 return (
-                  <button key={id} type="button" className="perk-card" style={{ '--perk': info.color } as CSSProperties} onClick={() => net.pickPerk(id)}>
+                  <button key={id} type="button" className="perk-card" style={{ '--perk': info.color } as CSSProperties} onClick={() => net.pickPerk(id)} {...(id === 'ELEM' ? elemTip.bind(<ElementTip id={slow.element} level={slow.elemLevel} next />) : {})}>
                     <span className="perk-key">{i + 1}</span>
-                    <strong>{info.name}</strong>
+                    <strong>{id === 'ELEM' && isElementId(slow.element) ? `${info.name} · ${CASTLE_ELEMENTS[slow.element].name}` : info.name}</strong>
                     <span className="perk-level">
                       {forge ? `${w.name} → ${nextTier.name}` : id === 'ELEM' ? `${vi.castleElemLevel} ${slow.elemLevel} → ${slow.elemLevel + 1}/${ELEMENT_MAX_LEVEL}` : `Cấp ${lv} → ${lv + 1}/${PERK_MAX}`}
                     </span>
@@ -261,9 +265,9 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
             )}
           </div>
         )}
-        {slow.breakLeft > 0 && slow.wave !== '' && slow.offer.length === 0 && slow.classOffer === '' && !slow.looting && (
+        {slow.breakLeft > 0 && slow.wave !== '' && (!slow.canCall || slow.repick) && slow.offer.length === 0 && slow.classOffer === '' && !slow.looting && (
           <div className="castle-element-pick">
-            <ElementPicker net={net} />
+            <ElementPicker net={net} note={slow.repick ? vi.castleElemRepickNote : vi.castleElemFirstNote} />
           </div>
         )}
       </div>
@@ -279,7 +283,12 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
           </div>
         </div>
       )}
-      {slow.element !== '' && <div className="castle-elem-level">{vi.castleElemLevel} {slow.elemLevel}/{ELEMENT_MAX_LEVEL}</div>}
+      {slow.element !== '' && (
+        <div className="castle-elem-level" {...elemTip.bind(<ElementTip id={slow.element} level={slow.elemLevel} />)}>
+          {isElementId(slow.element) ? `${CASTLE_ELEMENTS[slow.element].name} · ` : ''}{vi.castleElemLevel} {slow.elemLevel}/{ELEMENT_MAX_LEVEL}
+        </div>
+      )}
+      {elemTip.view}
       {slow.perks !== '' && (
         <div className="perk-chips castle-perk-chips">
           {(Object.keys(perks) as PerkId[]).map((id) => (

@@ -535,13 +535,13 @@ describe('Castle (Thủ Thành)', () => {
     // Lightning at the monster: damages + stuns it; the other player nearby is untouched.
     b.sim.reset(m.x + 1, m.z, 0);
     const hp2 = m.hp;
-    expect(game.elementCast('THUNDER', a.id, m.x, m.z, t)).toBe(true);
+    expect(game.elementCast('THUNDER', a.id, m.x, m.z, t)).toBeTruthy();
     expect(m.hp).toBeLessThan(hp2);
     expect(b.state.stunUntil ?? 0).toBe(0);
     t = run(game, players, t, 0.1);
     if (m.state !== 'DIE') expect(m.state).toBe('STUN');
     // Earth / water keep their normal effect (the game reacts to the pillar / puddle).
-    expect(game.elementCast('EARTH', a.id, 0, 0, t)).toBe(true); // every element is handled here (5 levels)
+    expect(game.elementCast('EARTH', a.id, 0, 0, t)).toBeTruthy(); // every element is handled here (5 levels)
   });
 
   it('health: monsters hurt, at 0 you go down; a teammate standing next to you revives you', async () => {
@@ -2349,5 +2349,120 @@ describe('Castle (Thủ Thành)', () => {
     game.elementCast('THUNDER', p.id, 30, 30, t);
     expect(m1.hp).toBeLessThan(100);
     expect(m2.hp).toBeLessThan(100); // 4 m away: only the chain reaches it
+  });
+
+  it('nguyên tố is picked once: free before wave 1, later only with a Đá Chuyển Hóa; another element costs a level', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, SHOP_EXTRAS } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.element = 'FIRE';
+    p.state.gold = 1000;
+    expect(match.castle!.wave).toBe(0);
+    expect(game.allowElementPick(p.id)).toBe(true);
+    game.handleBuy(p.id, 'ESWAP'); // nothing to buy before wave 1 (the pick is free)
+    expect(p.state.gold).toBe(1000);
+    run(game, players, 0, CASTLE.prepSeconds + 2);
+    expect(match.castle!.wave).toBeGreaterThan(0);
+    (game as unknown as { mode: string }).mode = 'BREAK';
+    expect(game.allowElementPick(p.id)).toBe(false);
+    p.state.elementLevel = 3;
+    game.handleBuy(p.id, 'ESWAP');
+    expect(p.state.gold).toBe(1000 - SHOP_EXTRAS.ESWAP.price);
+    expect(p.state.elementRepick).toBe(true);
+    expect(game.allowElementPick(p.id)).toBe(true);
+    game.onElementPicked(p.id, 'FIRE', 'WATER');
+    expect(p.state.elementLevel).toBe(2);
+    expect(p.state.elementRepick).toBe(false);
+    expect(game.allowElementPick(p.id)).toBe(false);
+    // Picking the same element again keeps the level (the stone is still used).
+    game.handleBuy(p.id, 'ESWAP');
+    game.onElementPicked(p.id, 'WATER', 'WATER');
+    expect(p.state.elementLevel).toBe(2);
+    expect(p.state.elementRepick).toBe(false);
+  });
+
+  it('every nguyên tố does something to monsters at level 1 and level 5', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, ELEMENT_IDS } = await import('@sp/shared');
+    for (const el of ELEMENT_IDS) {
+      for (const level of [1, 5]) {
+        const { ctx, players, match } = makeContext(1);
+        const { ElementEffect } = await import('@sp/shared/schema');
+        (ctx as { spawnEffect?: (kind: string, owner: string, x: number, z: number, seconds: number) => unknown }).spawnEffect = (kind, owner, x, z) => {
+          const e = new ElementEffect();
+          e.kind = kind;
+          e.owner = owner;
+          e.x = x;
+          e.z = z;
+          return e;
+        };
+        const game = new Castle();
+        game.initialize(ctx);
+        let t = run(game, players, 0, CASTLE.prepSeconds + 12);
+        const p = players[0]!;
+        p.state.element = el;
+        p.state.elementLevel = level;
+        p.state.weapon = 'SWORD';
+        p.state.weaponTier = 1;
+        p.sim.reset(30, 24, 0);
+        const mons = match.castle!.monsters.filter((m) => m.state !== 'DIE' && m.y < 2).slice(0, 4);
+        expect(mons.length, el).toBeGreaterThan(0);
+        for (const o of match.castle!.monsters) if (!mons.includes(o)) o.x = -60; // the others far away
+        mons.forEach((m, i) => {
+          m.x = 30 + (i % 2) * 1.2;
+          m.z = 28 + Math.floor(i / 2) * 1.2;
+          m.hp = m.maxHp = 500;
+        });
+        const at = { x: mons[0]!.x, z: mons[0]!.z };
+        const pos = mons.map((m) => ({ x: m.x, z: m.z }));
+        expect(game.elementCast(el, p.id, at.x, at.z, t), `${el} ${level}`).toBeTruthy();
+        t = run(game, players, t, 0.5);
+        const hurt = mons.some((m) => m.hp < 500);
+        const moved = mons.some((m, i) => Math.hypot(m.x - pos[i]!.x, m.z - pos[i]!.z) > 3);
+        const brains = (game as unknown as { brains: Array<{ m: unknown; confusedUntil: number; stunUntil: number }> }).brains;
+        const lost = brains.some((b) => mons.includes(b.m as never) && b.confusedUntil > t);
+        const slowed = (game as unknown as { elements: { poolSlow(x: number, z: number): number } }).elements.poolSlow(at.x, at.z) < 1;
+        if (el === 'DARK') expect(lost, `${el} ${level}`).toBe(true);
+        else if (el === 'WATER' && level === 1) expect(slowed, `${el} ${level}`).toBe(true);
+        else if (el === 'WATER') expect(brains.some((b) => mons.includes(b.m as never) && b.stunUntil > t), `${el} ${level}`).toBe(true); // Thủy Ngục holds first
+        else if (el === 'CLONE') {
+          t = run(game, players, t, 3);
+          expect(mons.some((m) => m.hp < 500), `${el} ${level}`).toBe(true);
+        } else expect(hurt || moved, `${el} ${level}`).toBe(true);
+      }
+    }
+  });
+
+  it('nguyên tố never pulls, holds or throws a boss; crowd control wears off (Kháng khống chế)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, ELEMENT_CC } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const t = run(game, players, 0, CASTLE.prepSeconds + 12);
+    const p = players[0]!;
+    type Brain = { m: { x: number; z: number; y: number; kind: string }; stunUntil: number; lift?: unknown; ccImmuneUntil?: number };
+    const g = game as unknown as { spawn(kind: string, t: number, hp: number, side: number, at: { x: number; z: number }): Brain; elements: { stun(b: Brain, s: number, t: number): void } };
+    const boss = g.spawn('MINOTAUR', t, 1, 0, { x: 30, z: 30 });
+    p.sim.reset(30, 20, 0);
+    p.state.element = 'WATER';
+    p.state.elementLevel = 5;
+    game.elementCast('WATER', p.id, 33, 30, t); // Thủy Ngục 3 m away
+    expect(Math.hypot(boss.m.x - 30, boss.m.z - 30)).toBeLessThan(0.01);
+    expect(boss.lift).toBeUndefined();
+    // A normal monster: control beyond ELEMENT_CC.max within the window → immune for a while.
+    const mob = match.castle!.monsters.find((m) => m.state !== 'DIE' && m.kind !== 'MINOTAUR' && m.y < 2)!;
+    const b = (game as unknown as { brains: Brain[] }).brains.find((x) => x.m === (mob as unknown))!;
+    b.stunUntil = 0;
+    g.elements.stun(b, 2, t);
+    g.elements.stun(b, 2, t + 2.1);
+    expect(b.ccImmuneUntil ?? 0).toBeGreaterThan(t + 2.1);
+    const until = b.stunUntil;
+    g.elements.stun(b, 2, t + 4.2);
+    expect(b.stunUntil).toBe(until);
+    expect(ELEMENT_CC.max).toBeLessThan(4);
   });
 });

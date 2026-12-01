@@ -697,8 +697,15 @@ class MatchScene implements GameScene {
     const t = this.net.gameTimeNow();
     if (now - this.lastCastAt < 250 || t < me.elementReadyAt - 0.05 || t < me.stunUntil) return;
     this.lastCastAt = now;
-    const pointAim = ELEMENTS[me.element].aim === 'point' && this.view?.step != null;
-    if (pointAim && !hit) return;
+    // Thủ Thành: every element takes the aim point (the "self" ones use it as their direction).
+    const castle = this.net.getState()?.currentGame === 'CASTLE';
+    const pointAim = (castle || ELEMENTS[me.element].aim === 'point') && this.view?.step != null;
+    if (pointAim && !hit) {
+      if (!castle) return;
+      // Aiming at the sky: straight ahead.
+      this.net.sendCast(me.x + Math.sin(me.yaw) * 6, me.z + Math.cos(me.yaw) * 6);
+      return;
+    }
     this.net.sendCast(pointAim && hit ? hit.x : 0, pointAim && hit ? hit.z : 0);
   }
 

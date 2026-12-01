@@ -96,6 +96,8 @@ export class CastleClasses {
   private readonly counts = new Map<string, number>();
   private readonly throttle = new Map<string, number>();
   private readonly healAcc = new Map<string, number>();
+  /** Pháp Sư Hủy Diệt: next free element cast. */
+  private readonly archmageReady = new Map<string, number>();
 
   constructor(ops: ClassOps) {
     this.ops = ops;
@@ -162,6 +164,10 @@ export class CastleClasses {
       case 'EARTH': this.push(b, fromX, fromZ, 1.5); this.stun(b, 0.3, t); break;
       case 'WIND': this.push(b, fromX, fromZ, 2.5); break;
       case 'DARK': b.vulnerableUntil = Math.max(b.vulnerableUntil ?? 0, t + 3); break;
+      // Càn Khôn: a little pull toward the hit; Huyễn Ảnh: a phantom echo of the hit; Hư Không: a surprise flinch.
+      case 'SWAP': this.push(b, fromX, fromZ, -1.2); break;
+      case 'CLONE': this.ops.damage(b, Math.max(1, this.ops.weaponDamage(by) * 0.4), by, t); break;
+      case 'BLINK': this.stun(b, 0.3, t); break;
       case 'ICE': this.chill(b, t, 0.3, 2.5); break;
       default: break;
     }
@@ -225,9 +231,11 @@ export class CastleClasses {
         this.wave(p, s.x, s.z, fx, fz, 8, 0.9, Math.max(1.5, base * 0.7), p.state.element, 1);
         break;
       case 'ARCHMAGE': {
-        if (p.state.element === '' || this.ctx.rng() >= 0.25) break;
+        // Free casts: at most level 3 (the awakening is for your own cast and Thiên Tai), 1.5 s apart.
+        if (p.state.element === '' || t < (this.archmageReady.get(p.id) ?? 0) || this.ctx.rng() >= 0.25) break;
+        this.archmageReady.set(p.id, t + 1.5);
         const target = this.aimTarget(p, fx, fz, ranged ? 22 : 8);
-        this.ops.castElement(p, target.x, target.z, t, p.state.elementLevel || 1);
+        this.ops.castElement(p, target.x, target.z, t, Math.min(3, p.state.elementLevel || 1));
         break;
       }
       case 'WINDBLADE':
