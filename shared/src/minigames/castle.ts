@@ -823,7 +823,8 @@ export function castleWave(wave: number, players: number, waves = 99, order?: re
   if (isBossWave(wave, waves)) {
     const boss = bossFor(wave, waves, bosses);
     // Hỏa Long comes as a flight of DRAGON_FLIGHT, each a bit weaker.
-    const flight = boss === 'DRAGON' ? DRAGON_FLIGHT : 1;
+    // Early on (before wave 6) the flight is one dragon short.
+    const flight = boss === 'DRAGON' ? (wave < 6 ? DRAGON_FLIGHT - 1 : DRAGON_FLIGHT) : 1;
     // Early bosses (wave 3) come in a little weaker: full strength from wave 6.
     const early = Math.min(1, 0.4 + wave * 0.1);
     const out: WaveSpawn[] = [{ kind: boss, count: flight, hpMul: (1 + stage * 0.7) * early * (flight > 1 ? DRAGON_FLIGHT_HP : 1) }];

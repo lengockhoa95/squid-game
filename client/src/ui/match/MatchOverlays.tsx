@@ -163,7 +163,7 @@ export function PlayerList() {
             {p.isBot && <span className="tag tag-bot">{vi.bot}</span>}
             {!p.connected && !p.isBot && <em>{vi.disconnected}</em>}
             {inMatch && p.kills > 0 && <span className="hud-kills" title={vi.killsHint}>⚔ {p.kills}</span>}
-            {noElim && inMatch && <span className="hud-points">{p.points}</span>}
+            {noElim && inMatch && <span className="hud-points" title={vi.pointsHint}>🏆 {p.points}</span>}
           </li>
         );
       })}

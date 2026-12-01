@@ -429,7 +429,8 @@ export class Castle implements ServerMinigame {
       this.resetPlayer(p);
       p.state.score = 0;
       this.points.set(p.id, 0);
-      p.state.gold = CASTLE.startGold;
+      // Dev aid (screenshots, testing): SP_START_GOLD gives everyone that much gold to begin with.
+      p.state.gold = Number(process.env.SP_START_GOLD) || CASTLE.startGold;
       this.stockShop(p);
     }
   }
@@ -1239,7 +1240,8 @@ export class Castle implements ServerMinigame {
       this.resolvePending(p, item === 'DX' ? -1 : Number(item[1]));
       return;
     }
-    if (p.state.downed) return; // the shop is open all the time (stock refreshes between waves)
+    // Down: you can still shop (gear up for when you are back) — just not drink a potion or mount up.
+    if (p.state.downed && (item === 'POTION' || item.startsWith('R_'))) return;
     const st = p.state;
     const pay = (n: number): boolean => {
       if (st.gold < n) return false;

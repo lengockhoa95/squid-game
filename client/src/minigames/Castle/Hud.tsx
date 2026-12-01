@@ -23,6 +23,8 @@ interface Slow {
   callNeed: number;
   /** Đồ boss being shared out (the card pick waits). */
   looting: boolean;
+  /** Gọi sớm only between waves (not before the first). */
+  canCall: boolean;
   boss: string;
   bossPhase: number;
   downed: boolean;
@@ -36,7 +38,7 @@ interface Slow {
   heroClass: string;
 }
 
-const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, looting: false, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, callers: '', callNeed: 0, looting: false, canCall: false, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -164,10 +166,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}|${castle.loot !== ''}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}|${castle.callers}|${castle.callNeed}|${castle.loot !== ''}|${castle.wave > 0}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed, looting: castle.loot !== '' });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag, callers: castle.callers, callNeed: castle.callNeed, looting: castle.loot !== '', canCall: castle.wave > 0 });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -196,71 +198,75 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       <CastleMinimap net={net} />
       <CastleShop net={net} />
       <div ref={engine} className="hud-chip castle-engine" style={{ display: 'none' }}>{vi.castleEngine}</div>
-      <div ref={banner} className="castle-banner" />
       <div ref={combo} className="castle-combo" />
-      <div ref={bossBox} className={`boss-bar-big phase-${slow.bossPhase}`} style={{ display: 'none' }}>
-        <div className="boss-title"><b>{slow.boss}</b>{slow.bossPhase > 1 && <em>{PHASE_NAMES[slow.bossPhase - 1]}</em>}</div>
-        <div className="boss-meter">
-          <div ref={boss} className="boss-fill" />
-          {BOSS_PHASES.map((f) => <i key={f} className="boss-mark" style={{ left: `${f * 100}%` }} />)}
-        </div>
-      </div>
-      <div className="castle-top">
-        <div className="hud-chip">{slow.wave} · <span ref={score} /></div>
+      {/* Everything in the middle of the screen, stacked: nothing can cover anything else. */}
+      <div className="castle-center">
+        <div className="castle-top">
+          <div className="hud-chip">{slow.wave} · <span ref={score} /></div>
 
-        {slow.breakLeft > 0 && <div className="hud-chip castle-break">{vi.castleNextWave} {slow.breakLeft}s</div>}
-        {slow.breakLeft > 1 && slow.wave !== '' && <CallEarly net={net} callers={slow.callers} need={slow.callNeed} />}
-        {slow.warn !== '' && <div className="hud-chip castle-warn">⚠ {vi.castleFrom} {slow.warn}!</div>}
-      </div>
-      {slow.downed && (
-        <div className="castle-down" role="status">
-          <strong>{vi.castleDowned}</strong>
-          <span>{vi.castleDownedHint} ({slow.downLeft}s)</span>
-          <div className="meter"><div ref={revive} className="meter-fill revive-fill" /></div>
+          {slow.breakLeft > 0 && <div className="hud-chip castle-break">{vi.castleNextWave} {slow.breakLeft}s</div>}
+          {slow.breakLeft > 1 && slow.canCall && <CallEarly net={net} callers={slow.callers} need={slow.callNeed} />}
+          {slow.warn !== '' && <div className="hud-chip castle-warn">⚠ {vi.castleFrom} {slow.warn}!</div>}
         </div>
-      )}
-      {slow.breakLeft > 0 && slow.wave !== '' && (
-        <div className="castle-element-pick">
-          <ElementPicker net={net} />
-        </div>
-      )}
-      <LootPanel net={net} />
-      {(slow.offer.length > 0 || slow.classOffer !== '') && !slow.looting && (
-        <div className="perk-pick" role="dialog" aria-label={vi.castlePickPerk}>
-          <h3>{vi.castlePickPerk}</h3>
-          <div className="perk-cards">
-            {slow.offer.map((id, i) => {
-              const info = PERKS[id];
-              const lv = perks[id] ?? 0;
-              const forge = id === 'FORGE';
-              const nextTier = RARITIES[Math.min(slow.tier + 1, RARITIES.length - 1)]!;
-              return (
-                <button key={id} type="button" className="perk-card" style={{ '--perk': info.color } as CSSProperties} onClick={() => net.pickPerk(id)}>
-                  <span className="perk-key">{i + 1}</span>
-                  <strong>{info.name}</strong>
-                  <span className="perk-level">
-                    {forge ? `${w.name} → ${nextTier.name}` : id === 'ELEM' ? `${vi.castleElemLevel} ${slow.elemLevel} → ${slow.elemLevel + 1}/${ELEMENT_MAX_LEVEL}` : `Cấp ${lv} → ${lv + 1}/${PERK_MAX}`}
-                  </span>
-                  <span className="perk-desc">{id === 'ELEM' ? ELEMENT_TIERS[slow.element]?.[slow.elemLevel] ?? info.desc : info.desc}</span>
-                  {info.ult && <span className={`perk-ult ${lv + 1 >= PERK_MAX ? 'is-next' : ''}`}>Cấp {PERK_MAX}: {info.ult.name} — {info.ult.desc}</span>}
-                  {!isClassId(slow.heroClass) && <ClassPaths pick={id} perks={perks} elemLevel={slow.elemLevel} gems={gems} />}
-                </button>
-              );
-            })}
+        <div ref={bossBox} className={`boss-bar-big phase-${slow.bossPhase}`} style={{ display: 'none' }}>
+          <div className="boss-title"><b>{slow.boss}</b>{slow.bossPhase > 1 && <em>{PHASE_NAMES[slow.bossPhase - 1]}</em>}</div>
+          <div className="boss-meter">
+            <div ref={boss} className="boss-fill" />
+            {BOSS_PHASES.map((f) => <i key={f} className="boss-mark" style={{ left: `${f * 100}%` }} />)}
           </div>
-          {isClassId(slow.classOffer) && (
-            <button type="button" className="perk-card awaken-card" style={{ '--perk': CLASSES[slow.classOffer].color } as CSSProperties} onClick={() => net.pickPerk(slow.classOffer)}>
-              <span className="perk-key">4</span>
-              <em>★ {vi.castleAwaken} ★</em>
-              <strong>{CLASSES[slow.classOffer].name}</strong>
-              <span className="perk-level">{CLASSES[slow.classOffer].needs.map((n) => (n.startsWith('GEM_') ? GEMS[n.slice(4) as GemId].name : PERKS[n as PerkId].name)).join(' + ')}</span>
-              <span className="perk-desc">{vi.castlePassive}: {CLASSES[slow.classOffer].passive}</span>
-              <span className="perk-ult is-next">R · {CLASSES[slow.classOffer].skill.name} ({CLASSES[slow.classOffer].skill.cooldown}s): {CLASSES[slow.classOffer].skill.desc}</span>
-              <small>{vi.castleAwakenHint}</small>
-            </button>
-          )}
         </div>
-      )}
+        <div ref={banner} className="castle-banner" />
+        {slow.downed && (
+          <div className="castle-down" role="status">
+            <strong>{vi.castleDowned}</strong>
+            <span>{vi.castleDownedHint} ({slow.downLeft}s)</span>
+            <div className="meter"><div ref={revive} className="meter-fill revive-fill" /></div>
+            <small>{vi.castleDownedShop}</small>
+          </div>
+        )}
+        <LootPanel net={net} />
+        {(slow.offer.length > 0 || slow.classOffer !== '') && !slow.looting && (
+          <div className="perk-pick" role="dialog" aria-label={vi.castlePickPerk}>
+            <h3>{vi.castlePickPerk}</h3>
+            <div className="perk-cards">
+              {slow.offer.map((id, i) => {
+                const info = PERKS[id];
+                const lv = perks[id] ?? 0;
+                const forge = id === 'FORGE';
+                const nextTier = RARITIES[Math.min(slow.tier + 1, RARITIES.length - 1)]!;
+                return (
+                  <button key={id} type="button" className="perk-card" style={{ '--perk': info.color } as CSSProperties} onClick={() => net.pickPerk(id)}>
+                    <span className="perk-key">{i + 1}</span>
+                    <strong>{info.name}</strong>
+                    <span className="perk-level">
+                      {forge ? `${w.name} → ${nextTier.name}` : id === 'ELEM' ? `${vi.castleElemLevel} ${slow.elemLevel} → ${slow.elemLevel + 1}/${ELEMENT_MAX_LEVEL}` : `Cấp ${lv} → ${lv + 1}/${PERK_MAX}`}
+                    </span>
+                    <span className="perk-desc">{id === 'ELEM' ? ELEMENT_TIERS[slow.element]?.[slow.elemLevel] ?? info.desc : info.desc}</span>
+                    {info.ult && <span className={`perk-ult ${lv + 1 >= PERK_MAX ? 'is-next' : ''}`}>Cấp {PERK_MAX}: {info.ult.name} — {info.ult.desc}</span>}
+                    {!isClassId(slow.heroClass) && <ClassPaths pick={id} perks={perks} elemLevel={slow.elemLevel} gems={gems} />}
+                  </button>
+                );
+              })}
+            </div>
+            {isClassId(slow.classOffer) && (
+              <button type="button" className="perk-card awaken-card" style={{ '--perk': CLASSES[slow.classOffer].color } as CSSProperties} onClick={() => net.pickPerk(slow.classOffer)}>
+                <span className="perk-key">4</span>
+                <em>★ {vi.castleAwaken} ★</em>
+                <strong>{CLASSES[slow.classOffer].name}</strong>
+                <span className="perk-level">{CLASSES[slow.classOffer].needs.map((n) => (n.startsWith('GEM_') ? GEMS[n.slice(4) as GemId].name : PERKS[n as PerkId].name)).join(' + ')}</span>
+                <span className="perk-desc">{vi.castlePassive}: {CLASSES[slow.classOffer].passive}</span>
+                <span className="perk-ult is-next">R · {CLASSES[slow.classOffer].skill.name} ({CLASSES[slow.classOffer].skill.cooldown}s): {CLASSES[slow.classOffer].skill.desc}</span>
+                <small>{vi.castleAwakenHint}</small>
+              </button>
+            )}
+          </div>
+        )}
+        {slow.breakLeft > 0 && slow.wave !== '' && slow.offer.length === 0 && slow.classOffer === '' && !slow.looting && (
+          <div className="castle-element-pick">
+            <ElementPicker net={net} />
+          </div>
+        )}
+      </div>
       {isClassId(slow.heroClass) && (
         <div ref={skillBox} className="castle-class" style={{ '--cls': CLASSES[slow.heroClass].color } as CSSProperties} title={CLASSES[slow.heroClass].passive}>
           <div className="class-skill">

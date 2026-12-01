@@ -1497,6 +1497,10 @@ describe('Castle (Thủ Thành)', () => {
     for (let w = 1; w <= 30 && !dragonWave; w++) if (w % 3 === 0 && bossFor(w, 30) === 'DRAGON') dragonWave = w;
     const boss = castleWave(dragonWave, 4, 30).find((s) => s.kind === 'DRAGON')!;
     expect(boss.count).toBe(DRAGON_FLIGHT);
+    // Drawn early (wave 3), one dragon fewer and weaker.
+    const early = castleWave(3, 4, 30, undefined, ['DRAGON']).find((x) => x.kind === 'DRAGON')!;
+    expect(early.count).toBe(DRAGON_FLIGHT - 1);
+    expect(early.hpMul).toBeLessThan(boss.hpMul);
   });
 
   it('Đêm của Kẻ Sao Chép: golden doubles copy a weapon (same pick everywhere), shooters fire their copied shot', async () => {

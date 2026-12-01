@@ -1144,3 +1144,39 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .loot-share.is-done { opacity: 0.5; }
 .shop-worn { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; font-size: 12px; opacity: 0.92; }
 .shop-worn b { color: var(--acc, #ffd23f); }
+
+/* ---- Thủ Thành: one centre column (wave / timer / warnings, boss bar, banner, loot, cards, elements).
+   Everything stacks in the flow so nothing can cover anything else; tall content scrolls. ---- */
+.castle-center { position: absolute; top: 100px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(760px, calc(100% - 560px)); min-width: min(520px, calc(100% - 24px)); max-height: calc(100vh - 315px); overflow-y: auto; overflow-x: hidden; pointer-events: none; z-index: 20; scrollbar-width: thin; }
+.castle-center > * { position: static !important; transform: none !important; inset: auto !important; margin: 0 !important; }
+.castle-center .castle-top { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; width: 100%; }
+.castle-center .boss-bar-big { width: 100%; min-width: 0; }
+.castle-center .castle-banner { max-width: 100%; white-space: normal; font-size: clamp(16px, 2.4vw, 28px); padding: 6px 18px; }
+.castle-center .castle-banner:empty { display: none; }
+.castle-center .castle-banner.pop { animation: banner-pop-flow 0.45s cubic-bezier(.2,1.6,.4,1); }
+@keyframes banner-pop-flow { from { scale: 0.5; } to { scale: 1; } }
+.castle-center .loot-panel, .castle-center .perk-pick, .castle-center .castle-element-pick { width: 100% !important; min-width: 0 !important; max-height: none !important; pointer-events: auto; }
+.castle-center .castle-element-pick { overflow: visible; }
+.castle-center .castle-element-pick .element-picker { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.castle-center .castle-element-pick .element-options { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 1100px) { .castle-center { width: calc(100% - 300px); } }
+@media (max-width: 800px) { .castle-center { width: calc(100% - 24px); } }
+@media (max-width: 640px) { .castle-center { top: 148px; } }
+/* The "click to look around" hint never sits on top of a panel. */
+.game-screen:has(.perk-pick, .loot-panel, .castle-shop-backdrop, .castle-element-pick, .castle-down) .mouselook-hint { display: none; }
+/* Thủ Thành: no big "knocked" banner in the middle of the view. */
+.game-screen:has(.castle-center) .stun-banner { display: none !important; }
+/* Right side: mounts above the weapon bag, stacked bottom-up (no overlap whatever their count). */
+.castle-side { position: absolute; left: 12px; bottom: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; z-index: 6; max-height: calc(100vh - 200px); }
+.castle-side .castle-bag { flex-direction: column; align-items: flex-start; }
+.castle-side .mount-bar { align-items: flex-start; }
+.castle-side > * { position: static !important; transform: none !important; inset: auto !important; }
+.castle-side .castle-bag { pointer-events: auto; }
+.mount-bar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: auto; }
+.mount-keys { font-size: 11px; color: #ffe9a0; text-shadow: 0 1px 2px #000; }
+.mount-slot { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; padding: 4px 12px; border-radius: 999px; border: 2px solid #ffd23f; background: rgba(20, 16, 6, 0.85); color: #ffd23f; font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; text-align: left; }
+.mount-slot .mount-name em { font-style: normal; font-size: 10px; }
+.mount-slot small { grid-column: 2; font-size: 11px; font-weight: 600; opacity: 0.9; }
+.mount-slot.is-on { background: rgba(255, 210, 63, 0.92); color: #1a1000; }
+.mount-slot .mount-skill { grid-row: span 2; }
+.mount-skill.is-ready { box-shadow: 0 0 8px rgba(255, 255, 255, 0.9); }
