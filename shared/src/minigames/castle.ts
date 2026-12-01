@@ -805,10 +805,11 @@ export interface RarityInfo {
 
 /** 0 Thường · 1 Hiếm · 2 Huyền thoại · 3 Truyền thuyết (unlocks the weapon's ultimate). */
 export const RARITIES: readonly RarityInfo[] = [
-  { name: 'Thường', color: '#d9d9e3', mul: 1, speed: 1 },
-  { name: 'Hiếm', color: '#3aa0ff', mul: 1.3, speed: 1 },
-  { name: 'Huyền thoại', color: '#c77dff', mul: 1.65, speed: 0.95 },
-  { name: 'Truyền thuyết', color: '#ffb020', mul: 2.1, speed: 0.9 },
+  // Low tiers swing / shoot a little slower, so each upgrade is felt in the hand too.
+  { name: 'Thường', color: '#d9d9e3', mul: 1, speed: 1.2 },
+  { name: 'Hiếm', color: '#3aa0ff', mul: 1.3, speed: 1.1 },
+  { name: 'Huyền thoại', color: '#c77dff', mul: 1.65, speed: 1 },
+  { name: 'Truyền thuyết', color: '#ffb020', mul: 2.1, speed: 0.92 },
   { name: 'Thần Thoại', color: '#ff3b4f', mul: 2.6, speed: 0.88 },
   { name: 'Pháp Tướng', color: '#ffe9a0', mul: 3.1, speed: 0.85 },
 ];
