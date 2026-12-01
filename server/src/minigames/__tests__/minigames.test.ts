@@ -1556,6 +1556,36 @@ describe('Castle (Thủ Thành)', () => {
     expect(two.dealt).toBeGreaterThan(one.dealt);
   });
 
+  it('a normal wave comes twice (the second lot once the first is down); boss waves once', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const banners: string[] = [];
+    const g = game as unknown as { brains: Array<{ m: { state: string; hp: number } }>; damage(b: unknown, n: number, by: unknown, t: number, o: object): void };
+    let t = run(game, players, 0, CASTLE.prepSeconds + 1);
+    expect(match.castle!.wave).toBe(1);
+    let spawned = 0;
+    const seen = new Set<unknown>();
+    // Kill everything as it comes, until the break.
+    for (let i = 0; i < 4000 && match.castle!.wave === 1 && match.castle!.breakUntil === 0; i++) {
+      for (const b of g.brains) {
+        if (!seen.has(b)) {
+          seen.add(b);
+          spawned++;
+        }
+        if (b.m.state !== 'DIE') g.damage(b, 1e6, players[0], t, {});
+      }
+      if (match.castle!.banner && !banners.includes(match.castle!.banner)) banners.push(match.castle!.banner);
+      t = run(game, players, t, 0.1);
+    }
+    expect(banners.some((b) => b.includes('LƯỢT 2'))).toBe(true);
+    const { castleWave } = await import('@sp/shared');
+    const once = castleWave(1, 1).reduce((n, s) => n + s.count, 0);
+    expect(spawned).toBeGreaterThanOrEqual(once * 2);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

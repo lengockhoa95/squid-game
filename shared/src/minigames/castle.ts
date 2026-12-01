@@ -683,7 +683,8 @@ export function isBossWave(wave: number): boolean {
 
 /** Round time limit for a castle with this many waves (generous: waves end when cleared). */
 export function castleTimeLimit(waves: number): number {
-  return waves * 70 + 60;
+  // Each normal wave comes in two lots now (see WAVE_SURGES): about twice the time.
+  return waves * 130 + 60;
 }
 
 export interface WaveSpawn {

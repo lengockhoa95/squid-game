@@ -2,7 +2,7 @@ import {
   ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
-  castleSpawn, castleStart, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
+  castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
   CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, KING, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
@@ -116,6 +116,10 @@ const REVIVE_INVULN = 3;
 /** Thiên Đế floats this high (a gentle bob on top, see Specials). */
 const THIEN_DE_HOVER = 1.5;
 const DRAGON_CIRCLE = 24;
+/** A normal wave comes this many times (each lot once the last is cleared): twice the kills, same crowd. */
+const WAVE_SURGES = 2;
+/** Breather before the next lot. */
+const SURGE_PAUSE = 3;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
@@ -187,6 +191,8 @@ export class Castle implements ServerMinigame {
   private readonly legendCount = new Map<string, number>();
   /** Bát Môn: players mid-leap (double jump at LEAP_TIER and up). */
   private readonly leaping = new Set<string>();
+  /** Lượt of the current wave already sent beyond the first (see WAVE_SURGES). */
+  private surge = 0;
   /** separate(): scratch arrays. */
   private sepX = new Float64Array(64);
   private sepZ = new Float64Array(64);
@@ -2334,6 +2340,42 @@ export class Castle implements ServerMinigame {
     return [first, second];
   }
 
+  /**
+   * Queue the monsters of the current wave from `main` sides, paced like a song: a trickle, a flood,
+   * a pause, a last push. Returns the boss (if any), when the last one comes, and the first's health.
+   */
+  private queueWave(t: number, main: readonly number[]): { boss: MonsterKind | null; at: number; firstHpMul: number } {
+    const st = this.state;
+    // Build the wave, then pace it like a song: a trickle, a flood, a pause, the leader's charge.
+    const list: Array<{ kind: MonsterKind; hpMul: number; side: number }> = [];
+    let k = 0;
+    let boss: MonsterKind | null = null;
+    for (const sp of castleWave(st.wave, this.ctx.players.length, this.waves, this.themeOrder)) {
+      if (isBoss(sp.kind)) boss = sp.kind;
+      for (let i = 0; i < sp.count; i++) {
+        const side = isBoss(sp.kind) || this.ctx.rng() < 0.75 ? main[k++ % main.length]! : Math.floor(this.ctx.rng() * 4);
+        list.push({ kind: sp.kind, hpMul: sp.hpMul, side });
+      }
+    }
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(this.ctx.rng() * (i + 1));
+      [list[i], list[j]] = [list[j]!, list[i]!];
+    }
+    // Fixed time budget whatever the size: ~8 s trickle, ~12 s flood, a breather, ~6 s last push.
+    const n = list.length;
+    const trickle = Math.max(1, Math.round(n * 0.3));
+    const flood = Math.max(1, Math.round(n * 0.5));
+    const last = Math.max(1, n - trickle - flood);
+    let at = t + 1;
+    list.forEach((m, i) => {
+      if (i < trickle) at += 8 / trickle;
+      else if (i < trickle + flood) at += 12 / flood;
+      else at += i === trickle + flood ? 3.5 : 6 / last;
+      this.pending.push({ at: isBoss(m.kind) ? t + 2 : at, ...m });
+    });
+    return { boss, at, firstHpMul: list[0]?.hpMul ?? 1 };
+  }
+
   private waveFlow(t: number): void {
     const st = this.state;
     if (this.mode === 'BREAK') {
@@ -2356,37 +2398,12 @@ export class Castle implements ServerMinigame {
       const main = this.pickSides(st.wave);
       st.sides = main.join(',');
       const from = main.map((i) => SIDE_NAMES[SIDES[i]!]).join(' + ');
-      // Build the wave, then pace it like a song: a trickle, a flood, a pause, the leader's charge.
-      const list: Array<{ kind: MonsterKind; hpMul: number; side: number }> = [];
-      let k = 0;
-      let boss: MonsterKind | null = null;
       this.undeadWave = waveTheme(st.wave, this.themeOrder)?.undead === true;
       this.sharkWave = waveTheme(st.wave, this.themeOrder)?.sharks === true;
-      for (const sp of castleWave(st.wave, this.ctx.players.length, this.waves, this.themeOrder)) {
-        if (isBoss(sp.kind)) boss = sp.kind;
-        for (let i = 0; i < sp.count; i++) {
-          const side = isBoss(sp.kind) || this.ctx.rng() < 0.75 ? main[k++ % main.length]! : Math.floor(this.ctx.rng() * 4);
-          list.push({ kind: sp.kind, hpMul: sp.hpMul, side });
-        }
-      }
-      for (let i = list.length - 1; i > 0; i--) {
-        const j = Math.floor(this.ctx.rng() * (i + 1));
-        [list[i], list[j]] = [list[j]!, list[i]!];
-      }
-      // Fixed time budget whatever the size: ~8 s trickle, ~12 s flood, a breather, ~6 s last push.
-      const n = list.length;
-      const trickle = Math.max(1, Math.round(n * 0.3));
-      const flood = Math.max(1, Math.round(n * 0.5));
-      const last = Math.max(1, n - trickle - flood);
-      let at = t + 1;
-      list.forEach((m, i) => {
-        if (i < trickle) at += 8 / trickle;
-        else if (i < trickle + flood) at += 12 / flood;
-        else at += i === trickle + flood ? 3.5 : 6 / last;
-        this.pending.push({ at: isBoss(m.kind) ? t + 2 : at, ...m });
-      });
+      this.surge = 0;
+      const { boss, at, firstHpMul } = this.queueWave(t, main);
       this.leaderAt = boss ? 0 : at + 1;
-      this.leaderWave = { side: main[0]!, hpMul: list[0]?.hpMul ?? 1 };
+      this.leaderWave = { side: main[0]!, hpMul: firstHpMul };
       const theme = waveTheme(st.wave, this.themeOrder)?.name;
       st.night = nightSky(st.wave, this.themeOrder);
       this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : theme ? `ĐỢT ${st.wave}: ${theme} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
@@ -2405,6 +2422,13 @@ export class Castle implements ServerMinigame {
       this.banner(`★ Thủ lĩnh ${ELITE_NAMES[b.elite as keyof typeof ELITE_NAMES] ?? ''} xuất hiện!`, t, 2.5);
     }
     if (this.pending.length > 0 || this.leaderAt > 0 || this.brains.some((b) => b.m.state !== 'DIE')) return;
+    // Lượt 2: a normal wave comes again once its first lot is down (twice the kills, never more at once).
+    if (this.surge < WAVE_SURGES - 1 && !isBossWave(st.wave)) {
+      this.surge++;
+      this.queueWave(t + SURGE_PAUSE, st.sides.split(',').map(Number));
+      this.banner(`ĐỢT ${st.wave} · LƯỢT ${this.surge + 1}: quái tràn tiếp!`, t, 2.5);
+      return;
+    }
     if (st.wave >= this.waves) {
       this.cleared = true;
       return;
