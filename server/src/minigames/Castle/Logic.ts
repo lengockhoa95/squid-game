@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, GATES_LEAP_AT, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -182,7 +182,7 @@ export class Castle implements ServerMinigame {
   private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number }> = [];
   /** Truyền thuyết state: swing / shot counters, minigun heat or laser focus, icy patches, seal rings. */
   private readonly legendCount = new Map<string, number>();
-  /** Bát Môn: players mid-leap (double jump with GATES_LEAP_AT gates open). */
+  /** Bát Môn: players mid-leap (double jump at LEAP_TIER and up). */
   private readonly leaping = new Set<string>();
   /** separate(): scratch arrays. */
   private sepX = new Float64Array(64);
@@ -1923,8 +1923,13 @@ export class Castle implements ServerMinigame {
     for (const p of active) {
       const s = p.sim.state;
       const gate = this.gates.get(p.id)?.level ?? 0;
+      // On foot: speed from the weapon tier and open gates (kept current as weapons change).
+      if (!p.state.mount) {
+        const want = this.footSpeed(p);
+        if (Math.abs(p.state.moveMul - want) > 1e-4) p.state.moveMul = want;
+      }
       if (!s.grounded) {
-        if ((s.airJumps ?? 0) > 0 && p.state.weapon === 'BATMON' && gate >= GATES_LEAP_AT && !p.state.mount) this.leaping.add(p.id);
+        if ((s.airJumps ?? 0) > 0 && p.state.weapon === 'BATMON' && p.state.weaponTier >= LEAP_TIER && !p.state.mount) this.leaping.add(p.id);
         continue;
       }
       if (!this.leaping.delete(p.id)) continue;
@@ -1951,10 +1956,10 @@ export class Castle implements ServerMinigame {
     return (this.gates.get(p.id)?.level ?? 0) > 0;
   }
 
-  /** On-foot speed: the shield slows, each open gate speeds up. */
+  /** On-foot speed: the shield slows, each weapon tier and each open gate speeds up. */
   private footSpeed(p: GamePlayer): number {
     const g = parseKit(p.state.kit).guard;
-    return (g ? 1 - GUARDS[g].slow : 1) * (1 + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0));
+    return (g ? 1 - GUARDS[g].slow : 1) * (1 + TIER_SPEED * (p.state.weaponTier || 0) + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0));
   }
 
   /** A gate opened or closed: new speed, and statuses already on you are shaken off. */

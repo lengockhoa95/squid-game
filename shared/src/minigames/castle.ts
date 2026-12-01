@@ -377,7 +377,11 @@ export const LEGEND = {
   sealRingSeconds: 2, sealRingDps: 0.35,
 } as const;
 /** Bát Môn: each open gate makes you this much faster; while any gate is open, no status sticks. */
-export const GATES_SPEED = 0.04;
+export const GATES_SPEED = 0.05;
+/** Every weapon tier runs this much faster (any weapon). */
+export const TIER_SPEED = 0.05;
+/** From this weapon tier you run like a ninja (and Bát Môn leaves its streak). */
+export const NINJA_TIER = 2;
 /** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
 export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
 /** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`). */
@@ -406,19 +410,20 @@ export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
 /** Súng: the double jump fires a recoil shot down (the shotgun kicks hardest). */
 const RECOIL_JUMP: Partial<Record<WeaponId, number>> = { SHOTGUN: 1.45, GUN: 1.2, CROSSBOW: 1.2, MINIGUN: 1.2, LASER: 1.2, FROSTER: 1.2, STAFF: 1.25 };
 const SWORD_JUMP = new Set<string>(['SWORD', 'KATANA', 'LONGSWORD']);
-/** Bát Môn: this many gates open turns the double jump into a leap that lands with a shockwave. */
-export const GATES_LEAP_AT = 5;
+const BATMON_JUMP = [0, 1, 2, 3, 4, 5].map((t) => ({ vy: 1.1, air: 1.3 + t * 0.15 }));
+/** Bát Môn from this tier (Truyền thuyết): the double jump is a leap that lands with a shockwave. */
+export const LEAP_TIER = 3;
 /**
  * Double jump per weapon: `vy` scales its height, `air` how fast you travel until you land.
- * Guns kick higher, Bát Môn leaps farther the more gates are open (read from its speed bonus),
- * swords spin (looks only), every other weapon jumps farther.
+ * Guns kick higher, Bát Môn leaps farther with each weapon tier, swords spin (and go a bit
+ * farther), every other weapon jumps farther.
  */
-export function jumpStyle(weapon: string | undefined, moveMul = 1): { vy: number; air: number } {
+export function jumpStyle(weapon: string | undefined, tier = 0): { vy: number; air: number } {
   if (!weapon || !isWeaponId(weapon) || weapon === 'FIST') return { vy: 1, air: 1 };
   const recoil = RECOIL_JUMP[weapon];
   if (recoil) return { vy: recoil, air: 1 };
   if (SWORD_JUMP.has(weapon)) return { vy: 1, air: 1.15 };
-  if (weapon === 'BATMON') return { vy: 1.1, air: 1.3 + Math.max(0, moveMul - 1) * 3.5 };
+  if (weapon === 'BATMON') return BATMON_JUMP[Math.max(0, Math.min(BATMON_JUMP.length - 1, tier))]!;
   return { vy: 1.1, air: 1.45 };
 }
 

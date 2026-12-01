@@ -32,6 +32,7 @@ export interface ElementStatus {
   mount?: string;
   /** Thủ Thành: weapon in hand — shapes the double jump (see jumpStyle). */
   weapon?: string;
+  weaponTier?: number;
 }
 
 /** Flying mounts' starting height (the dragon); Space / C move it by FLY_STEP within the limits. */
@@ -115,12 +116,12 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
         if (wasGrounded && !s.grounded && s.vy > 0) {
           s.vy *= mods.jumpMul; // higher normal jump
         } else if (!wasGrounded && (s.airJumps ?? 0) < AIR_JUMPS + mods.extraAirJumps) {
-          s.vy = MOVEMENT.jumpVelocity * mods.jumpMul * AIR_JUMP_POWER * jumpStyle(status.weapon, status.moveMul).vy; // double jump (with a flip on screen)
+          s.vy = MOVEMENT.jumpVelocity * mods.jumpMul * AIR_JUMP_POWER * jumpStyle(status.weapon, status.weaponTier).vy; // double jump (with a flip on screen)
           s.airJumps = (s.airJumps ?? 0) + 1;
         }
       }
       // After the double jump: some weapons carry you farther until you land.
-      const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.moveMul).air : 1;
+      const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.weaponTier).air : 1;
       const speedMul = mods.speedMul * (status.moveMul || 1) * air;
       if (speedMul !== 1 && mul > 0) {
         s.x += s.vx * dt * (speedMul - 1);

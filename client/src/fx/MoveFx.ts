@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GATES_LEAP_AT, isWeaponId, type WeaponId } from '@sp/shared';
+import { LEAP_TIER, NINJA_TIER, isWeaponId, type WeaponId } from '@sp/shared';
 import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { GATE_COLOR } from './MysticFx.ts';
@@ -38,7 +38,7 @@ export class MoveFx {
   }
 
   /** One frame for one character: where it is now, its weapon, open gates, mid-air jumps used. */
-  step(id: string, pos: THREE.Vector3, dt: number, weapon: string, gate: number, airJumps: number, riding: boolean): void {
+  step(id: string, pos: THREE.Vector3, dt: number, weapon: string, tier: number, gate: number, airJumps: number, riding: boolean): void {
     let tr = this.tracks.get(id);
     if (!tr) {
       tr = { x: pos.x, y: pos.y, z: pos.z, airJumps, trailAt: 0, dustAt: 0, init: false };
@@ -51,8 +51,8 @@ export class MoveFx {
     const speed = Math.hypot(vx, vz);
     const teleport = speed > 40;
     if (tr.init && !riding && !teleport && w) {
-      if (airJumps > tr.airJumps) this.jump(pos, w, gate, Math.atan2(vx, vz));
-      if (speed > RUN_FAST && Math.abs(vy) < 1.5) this.run(tr, pos, w, gate);
+      if (airJumps > tr.airJumps) this.jump(pos, w, tier, gate, Math.atan2(vx, vz));
+      if (speed > RUN_FAST && Math.abs(vy) < 1.5) this.run(tr, pos, w, tier, gate);
     }
     tr.init = true;
     tr.x = pos.x;
@@ -66,7 +66,7 @@ export class MoveFx {
     for (const id of this.tracks.keys()) if (!keep(id)) this.tracks.delete(id);
   }
 
-  private run(tr: Track, pos: THREE.Vector3, w: WeaponId, gate: number): void {
+  private run(tr: Track, pos: THREE.Vector3, w: WeaponId, tier: number, gate: number): void {
     const now = performance.now() / 1000;
     if (SWORDS.has(w) && now >= tr.trailAt) {
       // A thin sword-energy streak behind, at hip height.
@@ -76,8 +76,9 @@ export class MoveFx {
       this.w.ribbon(this.a, this.b, SWORD_COLOR, 0.22, 0.3, 0.2, 'tail');
       if (Math.random() < 0.3) this.fx.sprite({ tex: 'spark_01', color: SWORD_COLOR, pos: { x: pos.x, y: pos.y + 0.4 + Math.random() * 0.8, z: pos.z }, life: 0.3, size: 0.25, size1: 0.05 });
     }
-    if (w === 'BATMON' && gate > 0) {
-      const color = GATE_COLOR[Math.min(gate, GATE_COLOR.length - 1)]!;
+    if (w === 'BATMON' && tier >= NINJA_TIER) {
+      // Gate colour while gates are open, gold otherwise.
+      const color = GATE_COLOR[Math.max(2, Math.min(gate, GATE_COLOR.length - 1))]!;
       if (now >= tr.trailAt) {
         tr.trailAt = now + 0.05;
         this.a.set(tr.x, tr.y + 1, tr.z);
@@ -92,7 +93,7 @@ export class MoveFx {
     }
   }
 
-  private jump(pos: THREE.Vector3, w: WeaponId, gate: number, yaw: number): void {
+  private jump(pos: THREE.Vector3, w: WeaponId, tier: number, gate: number, yaw: number): void {
     const fx = this.fx;
     const feet = { x: pos.x, y: pos.y, z: pos.z };
     if (SWORDS.has(w)) {
@@ -120,8 +121,8 @@ export class MoveFx {
       return;
     }
     if (w === 'BATMON') {
-      const color = GATE_COLOR[Math.min(gate, GATE_COLOR.length - 1)]!;
-      const big = gate >= GATES_LEAP_AT;
+      const color = GATE_COLOR[Math.max(2, Math.min(gate, GATE_COLOR.length - 1))]!;
+      const big = tier >= LEAP_TIER;
       fx.decal('circle_01', color, { x: pos.x, y: pos.y - 0.3, z: pos.z }, 0, 0, 0.5, big ? 4 : 2.4, 0.35, true, 0.8);
       fx.sprite({ tex: 'light_01', color, pos: feet, life: 0.25, size: big ? 3 : 1.8, size1: 0.4 });
       fx.smoke(feet, big ? 1.4 : 0.9, big ? 6 : 3);

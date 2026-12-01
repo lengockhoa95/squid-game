@@ -7,7 +7,7 @@ import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, ULT_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, ULT_TIER, NINJA_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -632,7 +632,7 @@ class MatchScene implements GameScene {
       pos.y += off;
       this.hovered.set(id, { y: pos.y, off });
       const airJumps = id === this.net.localId && this.local ? (this.local.state.airJumps ?? 0) : p.airJumps;
-      this.effects.moveFx.step(id, pos, dt, p.weapon, openGates.get(id) ?? 0, airJumps, !!p.mount);
+      this.effects.moveFx.step(id, pos, dt, p.weapon, p.weaponTier, openGates.get(id) ?? 0, airJumps, !!p.mount);
     }
   }
 
@@ -754,8 +754,8 @@ class MatchScene implements GameScene {
       // On a mount: sit (not stand) on its back.
       // (On the flying sword you stand.)
       actor.model.setPose(pose === 'normal' && isMountId(p.mount) && p.mount !== 'SWORD' ? 'ride' : pose);
-      // Sped up on foot (Bát Môn gates…): the ninja run.
-      actor.model.setNinja?.(!p.mount && (p.moveMul || 1) > 1.01);
+      // A good enough weapon (Huyền thoại+): the ninja run.
+      actor.model.setNinja?.(!p.mount && !!state.castle && p.weaponTier >= NINJA_TIER);
       this.updateShield(p, actor);
       // Somersault on the mid-air jump (the local player flips from its own prediction instead).
       if (p.airJumps > actor.airJumps && !(p.id === this.net.localId && this.local)) actor.model.flip();

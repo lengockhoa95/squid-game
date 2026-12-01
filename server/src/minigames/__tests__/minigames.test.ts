@@ -1402,6 +1402,12 @@ describe('Castle (Thủ Thành)', () => {
     g.gates.set(p.id, { level: 0, hits: 0, last: t });
     g.gateChanged(p, t);
     expect(p.state.moveMul).toBe(1);
+    // Every weapon tier runs faster too (no gates needed).
+    p.state.weaponTier = 3;
+    g.gateChanged(p, t);
+    expect(p.state.moveMul).toBeGreaterThan(1.1);
+    p.state.weaponTier = 0;
+    g.gateChanged(p, t);
     t += 4; // past the spawn shield
     g.hurt(p, 1, p.sim.state.x + 1, p.sim.state.z, t, 0, 2);
     expect(p.state.stunUntil).toBeGreaterThan(t);
@@ -1410,13 +1416,13 @@ describe('Castle (Thủ Thành)', () => {
     expect(autoReach('SWORD', 3, 3.4)).toBeGreaterThan(autoReach('SWORD', 2, 3.4));
   });
 
-  it('double jump per weapon: guns kick higher (shotgun most), others carry farther; Bát Môn with 5+ gates leaps and lands with a shockwave', async () => {
+  it('double jump per weapon: guns kick higher (shotgun most), others carry farther; Bát Môn from Truyền thuyết leaps and lands with a shockwave', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
-    const { jumpStyle, GATES_LEAP_AT } = await import('@sp/shared');
+    const { jumpStyle, LEAP_TIER } = await import('@sp/shared');
     expect(jumpStyle('SHOTGUN').vy).toBeGreaterThan(jumpStyle('GUN').vy);
     expect(jumpStyle('GUN').vy).toBeGreaterThan(jumpStyle('').vy);
     expect(jumpStyle('BOW').air).toBeGreaterThan(1);
-    expect(jumpStyle('BATMON', 1.3).air).toBeGreaterThan(jumpStyle('BATMON', 1).air);
+    expect(jumpStyle('BATMON', 5).air).toBeGreaterThan(jumpStyle('BATMON', 0).air);
     expect(jumpStyle('')).toEqual({ vy: 1, air: 1 });
     const { ctx, players } = makeContext(1);
     const game = new Castle();
@@ -1428,7 +1434,7 @@ describe('Castle (Thủ Thành)', () => {
     const t = run(game, players, 0, 0.1);
     const m = g.spawn('SKELETON', t, 50, 2, { x: 31, z: 22 });
     const hp = m.m.hp;
-    g.gates.set(p.id, { level: GATES_LEAP_AT, hits: 0, last: t });
+    p.state.weaponTier = LEAP_TIER; // no gates needed
     p.sim.state.grounded = false;
     p.sim.state.airJumps = 1;
     g.updateLeaps([p], t);
