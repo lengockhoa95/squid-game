@@ -9,7 +9,7 @@ import { createWeaponModel } from '../player/characters.ts';
 const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27dff, 0x7bffb0, 0x9b7bff, 0x8a5aff];
 
 const ONE_SHOT = new Set([
-  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
+  'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'KING', 'SOUL_BURST',
   'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE', 'BLOCK',
   'TD_SWEEP_WARN', 'TD_SWEEP', 'TD_CROSS', 'FIRE_RING', 'SHOCK_RING', 'AXE_SPIN',
 ]);
@@ -366,6 +366,13 @@ export class MonsterFx {
         const side = { x: e.x + Math.cos(yaw) * 0.7, y: (e.y1 || 0) + 1.3, z: e.z - Math.sin(yaw) * 0.7 };
         fx.sprite({ tex: 'light_01', color: 0xff3b4f, pos: side, life: 0.25, size: 1.4, size1: 0.3 });
         fx.sparks(side, 0xff7a8a, 5, 3);
+        break;
+      }
+      case 'KING': {
+        // Vua Vũ Khí: a golden flash where the copy strikes from.
+        const at = { x: e.x, y: (e.y1 || 0) + 1.2, z: e.z };
+        fx.sprite({ tex: 'light_01', color: 0xffd23f, pos: at, life: 0.2, size: 1.1, size1: 0.2 });
+        fx.sparks(at, 0xffe9a0, 4, 2.5);
         break;
       }
       case 'SOUL_BURST': {

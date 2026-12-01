@@ -1512,6 +1512,42 @@ describe('Castle (Thủ Thành)', () => {
     expect(kinds).toContain('MIMIC_SHOT');
   });
 
+  it('Vua Vũ Khí: copies of the weapon in hand strike too — one at level 1 (left), two from level 2', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { KING } = await import('@sp/shared');
+    const hitsWith = async (king: number): Promise<{ sides: number[]; dealt: number }> => {
+      const { ctx, players } = makeContext(1);
+      const game = new Castle();
+      game.initialize(ctx);
+      groundStart(players);
+      const sides: number[] = [];
+      (ctx as { flash?: (kind: string, o: string, x: number, z: number, x2?: number, z2?: number, y1?: number, y2?: number) => null }).flash = (kind, _o, _x, _z, _x2, _z2, _y1, y2) => {
+        if (kind === 'KING') sides.push(y2 ?? 0);
+        return null;
+      };
+      const p = players[0]!;
+      p.sim.reset(30, 22, 0);
+      p.state.weapon = 'SWORD';
+      p.state.bag = 'SWORD:0';
+      p.state.perks = king ? `KING:${king}` : '';
+      let t = run(game, players, 0, 0.1);
+      const m = (game as unknown as Spawner).spawn('YETI', t, 50, 2, { x: 30, z: 23.6 });
+      (m as unknown as { stunUntil: number }).stunUntil = t + 99;
+      const hp = m.m.hp;
+      game.handleAttack(p.id, t, 0, 0);
+      t = run(game, players, t, KING.delay * 3);
+      return { sides, dealt: hp - m.m.hp };
+    };
+    const none = await hitsWith(0);
+    const one = await hitsWith(1);
+    const two = await hitsWith(2);
+    expect(none.sides).toEqual([]);
+    expect(one.sides).toEqual([-1]);
+    expect(two.sides).toEqual([-1, 1]);
+    expect(one.dealt).toBeGreaterThan(none.dealt);
+    expect(two.dealt).toBeGreaterThan(one.dealt);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);

@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, KING, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -168,7 +168,9 @@ export class Castle implements ServerMinigame {
   private elements!: CastleElements;
   private classes!: CastleClasses;
   /** Thần Thoại echo attacks waiting to fire; true while one replays. */
-  private readonly echoes: Array<{ id: string; at: number; yaw: number; pitch: number }> = [];
+  /** Repeats due: Thần Thoại's twin (side 0) and Vua Vũ Khí's copies (side −1 left, +1 right). */
+  private readonly echoes: Array<{ id: string; at: number; yaw: number; pitch: number; mul: number; side: number }> = [];
+  private echoMul: number = ECHO.mul;
   private echoing = false;
   /** Phi Kiếm: next sword of the fan / swords thrown; Phiên Thiên Ấn seals falling. */
   private readonly swordIndex = new Map<string, number>();
@@ -418,7 +420,14 @@ export class Castle implements ServerMinigame {
     const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
     this.classes.onAttack(p, yaw, pitch, WEAPONS[weapon].ranged, t);
     // Thần Thoại: the weapon's ghost twin repeats the attack a moment later.
-    if (!this.echoing && p.state.weaponTier >= ECHO_TIER && weapon !== 'FIST') this.echoes.push({ id, at: t + ECHO.delay, yaw, pitch });
+    if (!this.echoing && p.state.weaponTier >= ECHO_TIER && weapon !== 'FIST') this.echoes.push({ id, at: t + ECHO.delay, yaw, pitch, mul: ECHO.mul, side: 0 });
+    // Vua Vũ Khí: the floating copies strike too — the left one first, then the right one.
+    const king = parsePerks(p.state.perks).KING ?? 0;
+    if (!this.echoing && king > 0) {
+      const mul = king >= PERK_MAX ? KING.mulMax : KING.mul;
+      this.echoes.push({ id, at: t + KING.delay, yaw, pitch, mul, side: -1 });
+      if (king >= 2) this.echoes.push({ id, at: t + KING.delay * 2, yaw, pitch, mul, side: 1 });
+    }
     // Pháp Tướng: the giant double repeats it in giant size.
     if (!this.echoing && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor) && weapon !== 'FIST') this.avatarStrike(p, weapon, yaw, pitch, t);
   }
@@ -430,15 +439,24 @@ export class Castle implements ServerMinigame {
       if (t < e.at) continue;
       this.echoes.splice(i, 1);
       const p = this.player(e.id);
-      if (!p || p.state.weaponTier < ECHO_TIER) continue;
+      if (!p || (e.side === 0 && p.state.weaponTier < ECHO_TIER)) continue;
       const ready = this.attackReady.get(e.id);
       const rage = p.state.rage;
       this.attackReady.set(e.id, 0);
       p.state.rage = 0; // the twin never fires the ultimate
       this.echoing = true;
+      this.echoMul = e.mul;
       const ws = p.sim.state;
-      this.ctx.flash?.('ECHO', p.id, ws.x, ws.z, ws.x + Math.sin(e.yaw), ws.z + Math.cos(e.yaw), ws.y, p.state.weaponTier);
+      // A copy strikes from beside you (left / right of where you aim).
+      const ox = e.side * -Math.cos(e.yaw) * KING.offset;
+      const oz = e.side * Math.sin(e.yaw) * KING.offset;
+      if (e.side === 0) this.ctx.flash?.('ECHO', p.id, ws.x, ws.z, ws.x + Math.sin(e.yaw), ws.z + Math.cos(e.yaw), ws.y, p.state.weaponTier);
+      else this.ctx.flash?.('KING', p.id, ws.x + ox, ws.z + oz, ws.x + ox + Math.sin(e.yaw), ws.z + oz + Math.cos(e.yaw), ws.y, e.side);
+      ws.x += ox;
+      ws.z += oz;
       this.handleAttack(e.id, t, e.yaw, e.pitch);
+      ws.x -= ox;
+      ws.z -= oz;
       this.echoing = false;
       p.state.rage = Math.max(p.state.rage, rage);
       if (ready !== undefined) this.attackReady.set(e.id, ready);
@@ -584,7 +602,7 @@ export class Castle implements ServerMinigame {
     w.crit += this.classes.critBonus(p);
     if (this.classes.pierces(p)) w.pierce = true;
     this.attackReady.set(id, t + w.cooldown);
-    if (this.echoing) w.damage *= ECHO.mul;
+    if (this.echoing) w.damage *= this.echoMul;
     const ults = ultimatesFor(perks, weapon, p.state.weaponTier);
     if (p.state.rage >= 1 && ults.length > 0) {
       p.state.rage = 0;

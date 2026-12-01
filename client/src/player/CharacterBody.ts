@@ -25,6 +25,10 @@ export interface CharacterBody {
   setGear?(armor: number, guard: string): void;
   /** Sped up (Bát Môn…): run like a ninja — leaning forward, both arms swept back. */
   setNinja?(on: boolean): void;
+  /** Vua Vũ Khí: `n` (0–2) floating copies of `model` beside you (left first, then right). */
+  setCopies?(n: number, model: string, tier: number): void;
+  /** Vua Vũ Khí: the copy on `side` (−1 left, +1 right) strikes. */
+  copyFire?(side: number): void;
   /** Phi Kiếm: sword `i` of the back fan flies out. */
   fanFire?(i: number): void;
   /** Play an attack (swing or shot). */

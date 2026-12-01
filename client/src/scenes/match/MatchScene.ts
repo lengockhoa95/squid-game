@@ -112,6 +112,7 @@ class MatchScene implements GameScene {
     // Attacks: play the swing/shot animation on whoever attacked.
     this.effects.onNewEffect = (e) => {
       if (e.kind === 'FLYSWORD') this.actors.get(e.owner)?.model.fanFire?.(Math.round(e.y1));
+      if (e.kind === 'KING') this.actors.get(e.owner)?.model.copyFire?.(e.y2);
       if (e.kind !== 'SLASH' && e.kind !== 'SHOT' && e.kind !== 'EORB' && e.kind !== 'FLYSWORD' && e.kind !== 'SEAL' && e.kind !== 'SHURI' && e.kind !== 'PUNCH' && !(e.kind === 'QUYEN' && e.y1 >= 8)) return;
       const ranged = e.kind !== 'SLASH' && e.kind !== 'PUNCH' && e.kind !== 'QUYEN';
       this.actors.get(e.owner)?.model.attack(ranged);
@@ -767,6 +768,9 @@ class MatchScene implements GameScene {
       const sc = actor.model.group.scale;
       if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
+      // Vua Vũ Khí: copies of the weapon in hand float beside you.
+      const king = state.castle ? parsePerks(p.perks).KING ?? 0 : 0;
+      actor.model.setCopies?.(Math.min(2, king), isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
       if (state.currentGame === 'CASTLE') {
         const kit = parseKit(p.kit ?? '');
         actor.model.setGear?.(kit.armor, kit.guard);

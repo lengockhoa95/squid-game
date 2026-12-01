@@ -303,6 +303,11 @@ class KenneyBody implements CharacterBody {
   private readonly gearMats: THREE.Material[] = [];
   /** Phi Kiếm: swords fanned behind the back (hidden while one is flying). */
   private fan: THREE.Object3D[] = [];
+  /** Vua Vũ Khí: floating copies (index 0 = left, 1 = right), their lunge timers, their material. */
+  private copies: THREE.Object3D[] = [];
+  private copyLunge = [0, 0];
+  private copyKey = '';
+  private copyMat: THREE.MeshLambertMaterial | null = null;
   private fanAway: number[] = [];
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
@@ -373,6 +378,14 @@ class KenneyBody implements CharacterBody {
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
     this.twinT += dt;
+    // Vua Vũ Khí: the copies bob beside you and lunge forward when they strike.
+    for (let i = 0; i < this.copies.length; i++) {
+      const c = this.copies[i]!;
+      this.copyLunge[i] = Math.max(0, this.copyLunge[i]! - dt);
+      const lunge = Math.sin((this.copyLunge[i]! / 0.3) * Math.PI);
+      c.position.y = 1.05 + Math.sin(this.twinT * 2.2 + i * 1.7) * 0.07;
+      c.position.z = -0.1 + lunge * 0.7;
+    }
     // Phi Kiếm: flown swords come back; the fan sways a little.
     for (let i = 0; i < this.fan.length; i++) {
       if (this.fanAway[i]! > 0) {
@@ -626,6 +639,46 @@ class KenneyBody implements CharacterBody {
     this.ninja = on;
   }
 
+  setCopies(n: number, model: string, tier: number): void {
+    const key = n > 0 ? `${n}|${model}|${tier}` : '';
+    if (key === this.copyKey) return;
+    for (const c of this.copies) c.removeFromParent();
+    this.copies = [];
+    this.copyMat?.dispose();
+    this.copyMat = null;
+    this.copyKey = key;
+    if (n <= 0) return;
+    const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
+    // Half see-through, glowing in the weapon's rarity colour (a copy, not the real thing).
+    this.copyMat = new THREE.MeshLambertMaterial({ color: 0xfff4d0, emissive: color, emissiveIntensity: 0.7, transparent: true, opacity: 0.78, depthWrite: false });
+    const g = WEAPON_GRIP[model] ?? WEAPON_GRIP['weapon-sword']!;
+    for (let i = 0; i < Math.min(2, n); i++) {
+      const w = createWeaponModel(model || 'proc:fist');
+      if (!w) {
+        this.copyKey = ''; // not loaded yet: try again on the next update
+        return;
+      }
+      w.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.material = this.copyMat!;
+      });
+      const holder = new THREE.Group();
+      holder.add(w);
+      // Kenney characters face +z, so their left is +x.
+      holder.position.set(i === 0 ? 0.75 : -0.75, 1.05, -0.1);
+      w.rotation.set(g.rotX * 0.6 + 0.3, g.rotY ?? 0, i === 0 ? -0.15 : 0.15);
+      w.scale.multiplyScalar(g.scale * 1.35);
+      this.group.add(holder);
+      this.copies.push(holder);
+    }
+    this.copyLunge = [0, 0];
+  }
+
+  copyFire(side: number): void {
+    const i = side < 0 ? 0 : 1;
+    if (this.copies[i]) this.copyLunge[i] = 0.3;
+  }
+
   setElement(element: string): void {
     if (!element && !this.look) return;
     this.ensureLook().set(element);
@@ -637,6 +690,7 @@ class KenneyBody implements CharacterBody {
   }
 
   dispose(): void {
+    this.copyMat?.dispose();
     this.clearMythic();
     for (const m of this.gearMats) m.dispose();
     if (this.disposed) return;
