@@ -6,7 +6,7 @@ import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, autoReach, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -305,7 +305,7 @@ class MatchScene implements GameScene {
     const pos = this.actors.get(this.net.localId)?.model.group.position;
     if (!state?.castle || !me || !pos || !me.alive || me.downed || me.roundState !== 'ACTIVE') return;
     const weapon = isWeaponId(me.weapon) ? me.weapon : 'FIST';
-    const reach = weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range;
+    const reach = autoReach(weapon, me.weaponTier, weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range);
     const chest = pos.y + 1;
     let best: { yaw: number; pitch: number } | null = null;
     let bestD = Infinity;

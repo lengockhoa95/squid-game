@@ -80,7 +80,9 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
 /** Shop prices (gold) by weapon; × rarity factor. */
 export const WEAPON_PRICE: Readonly<Record<WeaponId, number>> = {
   FIST: 0, SWORD: 15, BOW: 22, GUN: 25, AXE: 25, SHOTGUN: 30,
-  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45, GAUNTLET: 70, SHURIKEN: 60, SEAL: 90, BATMON: 100, FLYSWORD: 120, KATANA: 130, LONGSWORD: 150,
+  MINIGUN: 40, FROSTER: 35, CROSSBOW: 40, STAFF: 40, LASER: 45,
+  // The special weapons all cost the same.
+  GAUNTLET: 80, SHURIKEN: 80, SEAL: 80, BATMON: 80, FLYSWORD: 80, KATANA: 80, LONGSWORD: 80,
 };
 /** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
 export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD', 'KATANA', 'LONGSWORD'];
@@ -319,7 +321,11 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
 export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 5, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
 /** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
-export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1, mul: 0.75, fan: 0.22 } as const;
+export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
+/** How far a weapon reaches for Tự Đánh: its range, or how far its long-range effect flies (Katana's waves). */
+export function autoReach(weapon: WeaponId, tier: number, range: number): number {
+  return weapon === 'KATANA' ? Math.max(range, KATANA_FX.range + KATANA_FX.rangePerTier * tier) : range;
+}
 /**
  * Kiếm Dài: cuts alternate sideways / overhead; every `every`-th cut (every cut from Truyền thuyết) a
  * giant phantom sword repeats it — a wide arc (sideways) or a long line with a stun (overhead).

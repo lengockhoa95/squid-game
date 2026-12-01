@@ -1626,7 +1626,7 @@ export class Castle implements ServerMinigame {
       first = false;
     }
     // A line of force from the player: everything within `width` of it, up to `len` (stops at walls).
-    const line = (a: number, len: number, width: number, mul: number, stun: number): number => {
+    const line = (a: number, len: number, width: number, mul: number, stun: number, knock = 0): number => {
       const lx = Math.sin(a);
       const lz = Math.cos(a);
       const reach = this.wallT(s.x, chest, s.z, lx, 0, lz, len);
@@ -1639,6 +1639,10 @@ export class Castle implements ServerMinigame {
         const r = roll();
         this.damage(b, r.dmg * mul, p, t, { crit: r.crit, magic: true });
         if (stun > 0) b.stunUntil = Math.max(b.stunUntil, t + stun * (isBoss(b.m.kind) ? 0.3 : 1));
+        if (knock > 0 && !isBoss(b.m.kind)) {
+          b.m.x += lx * knock;
+          b.m.z += lz * knock;
+        }
       }
       return reach;
     };
@@ -1648,8 +1652,8 @@ export class Castle implements ServerMinigame {
       const len = KATANA_FX.range + KATANA_FX.rangePerTier * tier;
       for (let k = 0; k < waves; k++) {
         const a = yaw + (k - (waves - 1) / 2) * KATANA_FX.fan;
-        const reach = line(a, len, KATANA_FX.width, KATANA_FX.mul, 0);
-        this.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + Math.sin(a) * reach, s.z + Math.cos(a) * reach, -1, 1.2 + tier * 0.12);
+        const reach = line(a, len, KATANA_FX.width, KATANA_FX.mul, 0, KATANA_FX.knock);
+        this.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + Math.sin(a) * reach, s.z + Math.cos(a) * reach, -1, 2 + tier * 0.2);
       }
       return;
     }
