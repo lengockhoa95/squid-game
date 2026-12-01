@@ -414,7 +414,7 @@ describe('Castle (Thủ Thành)', () => {
     // Bosses rotate (Cự Nhân → Minotaur → Vua Slime …); the final wave is always the dragon.
     expect(castleWave(5, 4, 15)[0]!.kind).toBe('COLOSSUS');
     expect(castleWave(10, 4, 15)[0]!.kind).toBe('MINOTAUR');
-    expect(castleWave(10, 4, 10)[0]!.kind).toBe('DRAGON');
+    expect(castleWave(10, 4, 10)[0]!.kind).toBe('THIEN_DE');
     expect(castleWave(3, 4).some((s) => isBoss(s.kind))).toBe(false);
     expect(castleWave(9, 4)[0]!.hpMul).toBeGreaterThan(castleWave(1, 4)[0]!.hpMul);
   });
@@ -925,8 +925,8 @@ describe('Castle (Thủ Thành)', () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { bossFor, COLOSSUS, MAP, WALL_TOP, sidePoint } = await import('@sp/shared');
     expect(bossFor(5, 10)).toBe('COLOSSUS');
-    expect(bossFor(10, 10)).toBe('DRAGON');
-    expect([5, 10, 15, 20].map((w) => bossFor(w, 20))).toEqual(['COLOSSUS', 'MINOTAUR', 'SLIME_KING', 'DRAGON']);
+    expect(bossFor(10, 10)).toBe('THIEN_DE');
+    expect([5, 10, 15, 20].map((w) => bossFor(w, 20))).toEqual(['COLOSSUS', 'MINOTAUR', 'DRAGON', 'THIEN_DE']);
     const { ctx, players } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);
@@ -1467,6 +1467,40 @@ describe('Castle (Thủ Thành)', () => {
     const m = g.spawn('SLIME', t, 1, 2, { x: 20, z: 20 });
     g.damage(m, 999, p, t);
     expect(parseKit(p.state.kit).kills).toBe(1);
+  });
+
+  it('bosses go through three phases; Thiên Đế floats, sweeps with twin swords (telegraphed), rains swords from phase 2', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { THIEN_DE, bossPhase } = await import('@sp/shared');
+    expect(bossPhase(100, 100)).toBe(1);
+    expect(bossPhase(60, 100)).toBe(2);
+    expect(bossPhase(30, 100)).toBe(3);
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o?: object): void };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    let t = run(game, players, 0, 0.1);
+    const td = g.spawn('THIEN_DE', t, 1, 2, { x: 30, z: 26 }) as unknown as { m: { y: number; hp: number; maxHp: number; phase: number } };
+    t = run(game, players, t, 0.2);
+    expect(td.m.y).toBeGreaterThan(1);
+    t = run(game, players, t, 4);
+    expect(kinds).toContain('TD_SWEEP_WARN');
+    expect(kinds).toContain('TD_SWEEP');
+    expect(p.state.hp).toBeLessThan(100);
+    g.damage(td, td.m.maxHp * 0.4, p, t, { magic: true });
+    expect(td.m.phase).toBe(2);
+    p.state.hp = 100;
+    p.state.downed = false;
+    kinds.length = 0;
+    t = run(game, players, t, THIEN_DE.rainEvery + 2);
+    expect(kinds).toContain('SWORD_RAIN');
   });
 
   it('walls block shots both ways: arrows stop in the wall, players cannot shoot or hit through it', async () => {

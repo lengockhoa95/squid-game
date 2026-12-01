@@ -127,7 +127,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8, THIEN_DE: 0 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -372,7 +372,7 @@ export function isWeaponId(v: unknown): v is WeaponId {
 }
 
 export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
-  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA';
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA' | 'THIEN_DE';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -421,6 +421,8 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   TITAN_L: { kind: 'TITAN_L', hp: 60, speed: 1.4, gateDps: 11, fly: 0, points: 10, radius: 1.7, huntsPlayers: false },
   // Đêm Sói: wolves hunt in packs; the alpha's howl speeds them up, its death sends them running.
   WOLF: { kind: 'WOLF', hp: 4, speed: 4.6, gateDps: 2, fly: 0, points: 2, radius: 0.55, huntsPlayers: true },
+  // Thiên Đế (final boss): a giant glowing god with twin swords, floating a little above the ground.
+  THIEN_DE: { kind: 'THIEN_DE', hp: 70, speed: 2.4, gateDps: 10, fly: 0, points: 0, radius: 1.8, huntsPlayers: true },
   WOLF_ALPHA: { kind: 'WOLF_ALPHA', hp: 22, speed: 4, gateDps: 4, fly: 0, points: 8, radius: 0.9, huntsPlayers: true },
 };
 export const WOLF_PACK = { howlEvery: 8, howlRange: 16, howlMul: 1.45, howlSeconds: 4, fleeRange: 20, fleeSeconds: 4, undeadHp: 0.5, undeadDelay: 1.6 } as const;
@@ -450,20 +452,47 @@ export const SPECIALS = {
   yetiFrontArc: 1.1, yetiFrontMul: 0.35, yetiKnock: 10,
 } as const;
 
-/** Bosses (one every BOSS_EVERY waves; the last wave is always the dragon). */
-export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'SLIME_KING', 'DRAGON'];
-/** Boss waves before the last one cycle through these; the last wave is always the dragon. */
-export const MID_BOSSES: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'SLIME_KING'];
-export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Hỏa Long', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime', COLOSSUS: 'Cự Nhân' };
-export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 200, MINOTAUR: 150, SLIME_KING: 130, COLOSSUS: 160 };
+/** Bosses (one every BOSS_EVERY waves; the last wave is always Thiên Đế). */
+export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'THIEN_DE'];
+/** Boss waves before the last one cycle through these; the last wave is always Thiên Đế. */
+export const MID_BOSSES: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON'];
+export const BOSS_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = { DRAGON: 'Hỏa Long', MINOTAUR: 'Minotaur', SLIME_KING: 'Vua Slime', COLOSSUS: 'Cự Nhân', THIEN_DE: 'Thiên Đế' };
+export const BOSS_HP_PER_PLAYER: Readonly<Partial<Record<MonsterKind, number>>> = { DRAGON: 180, MINOTAUR: 150, SLIME_KING: 130, COLOSSUS: 160, THIEN_DE: 260 };
+/** Boss phases: phase 2 under 66% health, phase 3 under 33% (new attacks, faster, bigger). */
+export const BOSS_PHASES = [0.66, 0.33] as const;
+export const PHASE_NAMES = ['', 'Thức Tỉnh', 'Cuồng Nộ'] as const;
+export function bossPhase(hp: number, maxHp: number): number {
+  const f = hp / (maxHp || 1);
+  return f <= BOSS_PHASES[1] ? 3 : f <= BOSS_PHASES[0] ? 2 : 1;
+}
+/**
+ * Thiên Đế: twin-sword sweeps in front (telegraphed), sword-energy waves at far players; phase 2 adds
+ * Kiếm Trận (swords rain on marked spots) and blinking to a player; phase 3 a cross slam and phantom
+ * swords circling it.
+ */
+export const THIEN_DE = {
+  height: 8.5, hover: 1.5,
+  sweepEvery: 3.6, sweepWind: 0.8, sweepRadius: 7, sweepArc: 1.3, sweepDamage: 26, sweepKnock: 14,
+  waveEvery: 5, waveLen: 18, waveWidth: 1.4, waveDamage: 18,
+  rainEvery: 7, rainWind: 1.2, rainRadius: 2.6, rainDamage: 22, rainSpots: 5,
+  blinkEvery: 11,
+  crossEvery: 8, crossWind: 1, crossLen: 15, crossWidth: 2, crossDamage: 30,
+  orbitRadius: 4, orbitDps: 10,
+} as const;
+/** Hỏa Long, Cự Nhân, Minotaur: their phase-2 / phase-3 extras. */
+export const BOSS_FX = {
+  dragonMeteorEvery: 1.1, dragonRingRadius: 9, dragonRingDamage: 25,
+  colossusRings: [4, 7, 10] as readonly number[], colossusRingDamage: 12, colossusGateMul: 2.5,
+  minotaurCharges: 3, minotaurSpin: 3, minotaurPull: 9, minotaurSpinDamage: 14,
+} as const;
 
 export function isBoss(kind: string): boolean {
   return (BOSS_KINDS as readonly string[]).includes(kind);
 }
 
-/** Which boss comes on a boss wave: Cự Nhân → Minotaur → Vua Slime → …, and always the dragon last. */
+/** Which boss comes on a boss wave: Cự Nhân → Minotaur → Hỏa Long → …, and always Thiên Đế last. */
 export function bossFor(wave: number, waves: number): MonsterKind {
-  if (wave >= waves) return 'DRAGON';
+  if (wave >= waves) return 'THIEN_DE';
   return MID_BOSSES[(Math.floor(wave / BOSS_EVERY) - 1) % MID_BOSSES.length]!;
 }
 
@@ -916,7 +945,7 @@ export const PLAYER_HP = {
   /** Damage by source. */
   hit: {
     SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
-    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28, WOLF: 9, WOLF_ALPHA: 18,
+    WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28, WOLF: 9, WOLF_ALPHA: 18, THIEN_DE: 28,
   } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,

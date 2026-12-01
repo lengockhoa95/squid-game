@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  BOSS_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
+  BOSS_NAMES, BOSS_PHASES, PHASE_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
   type MonsterKind, type PerkId, type WeaponId,
   maxHpFor, parseKit,
 } from '@sp/shared';
@@ -17,6 +17,7 @@ interface Slow {
   offer: PerkId[];
   breakLeft: number;
   boss: string;
+  bossPhase: number;
   downed: boolean;
   downLeft: number;
   /** Where this wave comes from ("Bắc + Đông"). */
@@ -28,7 +29,7 @@ interface Slow {
   heroClass: string;
 }
 
-const EMPTY: Slow = { wave: '', weapon: 'FIST', tier: 0, perks: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -69,11 +70,11 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       el.classList.toggle('is-attacked', castle.sides.split(',').includes(String(i)));
     });
     if (keep.current) keep.current.style.transform = `scaleX(${castle.keepMax > 0 ? castle.keep / castle.keepMax : 0})`;
-    let found: { hp: number; maxHp: number; kind: string } | null = null;
+    let found: { hp: number; maxHp: number; kind: string; phase: number } | null = null;
     castle.monsters.forEach((m) => {
-      if (isBoss(m.kind) && m.state !== 'DIE') found = { hp: m.hp, maxHp: m.maxHp, kind: m.kind };
+      if (isBoss(m.kind) && m.state !== 'DIE') found = { hp: m.hp, maxHp: m.maxHp, kind: m.kind, phase: m.phase };
     });
-    const d = found as { hp: number; maxHp: number; kind: string } | null;
+    const d = found as { hp: number; maxHp: number; kind: string; phase: number } | null;
     const ratio = Math.max(0, Math.min(1, me.hp / maxHpFor(parseKit(me.kit).armor)));
     if (hp.current) {
       hp.current.style.transform = `scaleX(${ratio})`;
@@ -146,11 +147,12 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const breakLeft = castle.breakUntil > 0 ? Math.max(0, Math.ceil(castle.breakUntil - state.gameTime)) : 0;
     const weapon: WeaponId = isWeaponId(me.weapon) ? me.weapon : 'FIST';
     const bossName = d ? BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon : '';
+    const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -180,12 +182,16 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       <div ref={engine} className="hud-chip castle-engine" style={{ display: 'none' }}>{vi.castleEngine}</div>
       <div ref={banner} className="castle-banner" />
       <div ref={combo} className="castle-combo" />
+      <div ref={bossBox} className={`boss-bar-big phase-${slow.bossPhase}`} style={{ display: 'none' }}>
+        <div className="boss-title"><b>{slow.boss}</b>{slow.bossPhase > 1 && <em>{PHASE_NAMES[slow.bossPhase - 1]}</em>}</div>
+        <div className="boss-meter">
+          <div ref={boss} className="boss-fill" />
+          {BOSS_PHASES.map((f) => <i key={f} className="boss-mark" style={{ left: `${f * 100}%` }} />)}
+        </div>
+      </div>
       <div className="castle-top">
         <div className="hud-chip">{slow.wave} · <span ref={score} /></div>
-        <div ref={bossBox} className="boss-bar" style={{ display: 'none' }}>
-          <span>{slow.boss}</span>
-          <div className="meter"><div ref={boss} className="meter-fill boss-fill" /></div>
-        </div>
+
         {slow.breakLeft > 0 && <div className="hud-chip castle-break">{vi.castleNextWave} {slow.breakLeft}s</div>}
         {slow.warn !== '' && <div className="hud-chip castle-warn">⚠ {vi.castleFrom} {slow.warn}!</div>}
       </div>

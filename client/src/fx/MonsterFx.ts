@@ -3,6 +3,7 @@ import type { ElementEffect } from '@sp/shared/schema';
 import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
+import { createWeaponModel } from '../player/characters.ts';
 
 /** Giant-orb sphere colours (index = ELEMENT_IDS index + 1; 0 = no element). */
 const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27dff, 0x7bffb0, 0x9b7bff, 0x8a5aff];
@@ -10,6 +11,7 @@ const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'SOUL_BURST',
   'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE', 'BLOCK',
+  'TD_SWEEP_WARN', 'TD_SWEEP', 'TD_CROSS', 'FIRE_RING', 'SHOCK_RING', 'AXE_SPIN',
 ]);
 
 /**
@@ -38,14 +40,35 @@ export class MonsterFx {
   }
 
   handles(kind: string): boolean {
-    return kind === 'COCOON' || kind === 'IFRAME' || kind === 'ESPHERE' || ONE_SHOT.has(kind);
+    return kind === 'COCOON' || kind === 'IFRAME' || kind === 'ESPHERE' || kind === 'TD_ORBIT' || ONE_SHOT.has(kind);
   }
 
+  private readonly orbitMat = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
   private readonly bubbleGeo = new THREE.SphereGeometry(1.05, 20, 14);
   private readonly bubbleMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending });
 
   create(e: ElementEffect): THREE.Object3D | null {
     if (ONE_SHOT.has(e.kind)) return new THREE.Group();
+    if (e.kind === 'TD_ORBIT') {
+      // Thiên Đế (phase 3): phantom swords circling it.
+      const g = new THREE.Group();
+      for (let k = 0; k < 6; k++) {
+        const sw = createWeaponModel('obj:LongSword');
+        if (!sw) continue;
+        sw.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.material = this.orbitMat;
+        });
+        sw.scale.setScalar(2.6);
+        const pivot = new THREE.Group();
+        pivot.rotation.y = (k / 6) * Math.PI * 2;
+        sw.position.set(e.y2 || 4, 0, 0);
+        sw.rotation.z = Math.PI / 2;
+        pivot.add(sw);
+        g.add(pivot);
+      }
+      return g;
+    }
     if (e.kind === 'ESPHERE') {
       // Găng Nguyên Tố giant orb: a glowing sphere of the element, a brighter core.
       const color = SPHERE_COLOR[Math.round(e.y1)] ?? 0xd0b0ff;
@@ -77,6 +100,11 @@ export class MonsterFx {
 
   animate(o: THREE.Object3D, e: ElementEffect, age: number, f: number): boolean {
     if (ONE_SHOT.has(e.kind)) return true;
+    if (e.kind === 'TD_ORBIT') {
+      o.position.set(e.x, e.y + 2.2, e.z);
+      o.rotation.y = age * 2.4;
+      return true;
+    }
     if (e.kind === 'ESPHERE') {
       const r = e.y2 || 3;
       o.position.set(e.x, e.y, e.z);
@@ -148,6 +176,83 @@ export class MonsterFx {
         fx.custom(dummy, 1.6, () => {
           chunk.rotation.x += 0.08;
           chunk.rotation.y += 0.05;
+        });
+        break;
+      }
+      case 'TD_SWEEP_WARN': {
+        // A red arc on the ground filling up until the twin swords sweep.
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const r = e.y2 || 7;
+        fx.arc({ x: e.x, y: 0.12, z: e.z }, yaw, 1, r, 1.3, -Math.PI / 2, 0xff2a2a, e.y1 || 0.8, true);
+        break;
+      }
+      case 'TD_SWEEP': {
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const r = e.y2 || 7;
+        const y = (e.y1 || 1.5) + 2;
+        fx.arc({ x: e.x, y, z: e.z }, yaw, r * 0.3, r, 1.3, 0, 0xffe9a0, 0.3, true);
+        fx.arc({ x: e.x, y: y - 1.2, z: e.z }, yaw, r * 0.5, r * 1.05, 1.3, 0, 0xffffff, 0.25, true);
+        const me = this.actorPos(localId);
+        if (me && Math.hypot(me.x - e.x, me.z - e.z) < r + 3) shake(0.35);
+        break;
+      }
+      case 'TD_CROSS': {
+        // Two long red lines through Thiên Đế light up, then the cross slam.
+        const a0 = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const len = Math.hypot(e.x2 - e.x, e.z2 - e.z) || 15;
+        const wind = e.y1 || 1;
+        for (const a of [a0, a0 + Math.PI / 2]) {
+          const p = new THREE.Vector3(e.x - Math.sin(a) * len, 0.15, e.z - Math.cos(a) * len);
+          const q = new THREE.Vector3(e.x + Math.sin(a) * len, 0.15, e.z + Math.cos(a) * len);
+          this.w.ribbon(p, q, 0xff2a2a, (e.y2 || 2) * 2, wind, 0.2, 'beam');
+        }
+        let done = false;
+        fx.custom(new THREE.Object3D(), wind + 0.05, (_f, _dt, age) => {
+          if (done || age < wind) return;
+          done = true;
+          for (const a of [a0, a0 + Math.PI / 2]) {
+            const p = new THREE.Vector3(e.x - Math.sin(a) * len, 1, e.z - Math.cos(a) * len);
+            const q = new THREE.Vector3(e.x + Math.sin(a) * len, 1, e.z + Math.cos(a) * len);
+            this.w.ribbon(p, q, 0xffe9a0, 2.2, 0.35, 1, 'beam');
+            this.w.ribbon(p, q, 0xffffff, 0.8, 0.3, 1, 'beam');
+          }
+          this.w.groundHit({ x: e.x, y: 0.05, z: e.z }, 3);
+          shake(0.45);
+        });
+        break;
+      }
+      case 'FIRE_RING': {
+        // Hỏa Long (phase 3): a ring of fire bursting out from where it lands.
+        const r = e.y2 || 9;
+        for (let k = 0; k < 28; k++) {
+          const a = (k / 28) * Math.PI * 2;
+          fx.sprite({ tex: Math.random() < 0.5 ? 'flame_01' : 'fire_01', color: Math.random() < 0.5 ? 0xff7a2f : 0xffc23f, pos: { x: e.x, y: (e.y1 || 0) + 0.6, z: e.z }, vel: { x: Math.cos(a) * r * 2.2, y: 1, z: Math.sin(a) * r * 2.2 }, life: 0.5, size: 1.2, size1: 2.6, spin: 3 });
+        }
+        fx.decal('circle_01', 0xff5a1a, { x: e.x, y: 0.1, z: e.z }, 0, 0, 1, r * 2.2, 0.6, true, 0.9);
+        fx.decal('scorch_01', 0x2a1a10, { x: e.x, y: 0.06, z: e.z }, Math.random() * 6, 0, r, r * 1.6, 2.5, false, 0.6);
+        shake(0.35);
+        break;
+      }
+      case 'SHOCK_RING': {
+        const r = e.y2 || 5;
+        fx.decal('circle_01', 0xd8c0a0, { x: e.x, y: 0.1, z: e.z }, 0, 0, r * 1.6, r * 2.3, 0.35, false, 0.85);
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          fx.sprite({ tex: 'smoke_01', color: 0xa08a70, pos: { x: e.x + Math.cos(a) * r, y: 0.3, z: e.z + Math.sin(a) * r }, vel: { x: Math.cos(a) * 2, y: 1.5, z: Math.sin(a) * 2 }, life: 0.5, size: 0.8, size1: 1.6, additive: false, opacity: 0.7 });
+        }
+        break;
+      }
+      case 'AXE_SPIN': {
+        // Minotaur (phase 3): a whirlwind around it for a few seconds.
+        const secs = e.y1 || 3;
+        const r = e.y2 || 9;
+        const c = new THREE.Object3D();
+        fx.custom(c, secs, (_f, _dt, age) => {
+          if (Math.random() < 0.7) {
+            const a = age * 9 + Math.random() * 0.5;
+            const rr = 1 + Math.random() * r * 0.6;
+            fx.sprite({ tex: 'twirl_01', color: 0xd8c8b0, pos: { x: e.x + Math.cos(a) * rr, y: 0.6 + Math.random() * 2, z: e.z + Math.sin(a) * rr }, vel: { x: -Math.sin(a) * 6, y: 0.5, z: Math.cos(a) * 6 }, life: 0.4, size: 1, size1: 0.3, spin: 8, additive: false, opacity: 0.7 });
+          }
         });
         break;
       }
@@ -287,6 +392,7 @@ export class MonsterFx {
     this.chipGeo.dispose();
     this.webMat.dispose();
     this.cocoonGeo.dispose();
+    this.orbitMat.dispose();
     this.bubbleGeo.dispose();
     this.bubbleMat.dispose();
     this.chunkGeo.dispose();

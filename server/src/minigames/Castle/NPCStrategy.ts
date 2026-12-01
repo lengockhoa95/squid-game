@@ -80,7 +80,8 @@ export class CastleStrategy implements NpcStrategy {
         return;
       }
     }
-    const targets = view.monsters.filter((m) => m.state !== 'BURROW' && (m.y < 1.5 + s.y || weapon.ranged));
+    // Defend near the castle: don't wander off into the maze / lairs after monsters.
+    const targets = view.monsters.filter((m) => m.state !== 'BURROW' && Math.max(Math.abs(m.x), Math.abs(m.z)) < 26 && (m.y < 1.5 + s.y || weapon.ranged));
     if (targets.length === 0) {
       // Guard (inside) the gate this wave comes from.
       const main = Number(view.sides.split(',')[bot.state.slot % 2] ?? view.sides.split(',')[0] ?? bot.state.slot % 4);
@@ -102,8 +103,15 @@ export class CastleStrategy implements NpcStrategy {
       return;
     }
     const want = weapon.ranged ? Math.min(weapon.range * 0.6, 9) : weapon.range + info.radius - 0.4;
+    // Melee and standing well above it (stairs, a wall): get down first — step off away from the keep.
+    if (!weapon.ranged && s.y > target.y + 1.3 && d < 4) {
+      const out = Math.hypot(target.x, target.z) || 1;
+      bot.steerTo(target.x + (target.x / out) * 3, target.z + (target.z / out) * 3);
+      return;
+    }
     this.go(bot, target.x, target.z);
-    if (d < want) {
+    // A wall in the way: keep moving (round it / through the gate) instead of hitting the wall.
+    if (d < want && this.game.canSee(bot, target)) {
       // In range: stop and attack toward it (aiming up at flyers).
       bot.intent.dirX *= 0.15;
       bot.intent.dirZ *= 0.15;

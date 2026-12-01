@@ -2,8 +2,8 @@ import {
   ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
-  castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  castleSpawn, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -113,11 +113,13 @@ const PVE = {
 const DIE_SECONDS = 1.2;
 /** Seconds of protection after getting back up. */
 const REVIVE_INVULN = 3;
+/** Thiên Đế floats this high (a gentle bob on top, see Specials). */
+const THIEN_DE_HOVER = 1.5;
 const DRAGON_CIRCLE = 24;
 /** Model heights (centre of a monster = y + height / 2 × scale). */
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7,
+  WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7, THIEN_DE: 8.5,
 };
 
 interface Tornado {
@@ -185,6 +187,8 @@ export class Castle implements ServerMinigame {
   private sharkWave = false;
   /** Địa hình: solid terrain boxes (monsters collide), winch pull time, when a raised bridge drops. */
   private terrainSolid: Box[] = [];
+  /** Blocks that stop shots (walls, towers, keep, terrain; not stair steps). */
+  private solids: Box[] = [];
   private readonly winchHeld: number[] = [0, 0, 0, 0];
   private readonly bridgeDown: number[] = [0, 0, 0, 0];
   /** Phản đòn: next time thorns may hurt each player. */
@@ -219,7 +223,7 @@ export class Castle implements ServerMinigame {
   /** Tháp Pháo ballistas. */
   private readonly turrets: Array<{ owner: GamePlayer; x: number; y: number; z: number; until: number; next: number; e: import('@sp/shared/schema').ElementEffect | null }> = [];
   /** Dragon fireballs on their way down. */
-  private readonly fireballs: Array<{ x: number; y: number; z: number; at: number }> = [];
+  private readonly fireballs: Array<{ x: number; y: number; z: number; at: number; gate?: number }> = [];
   private readonly attackReady = new Map<string, number>();
   private readonly hookReady = new Map<string, number>();
   private readonly swapReady = new Map<string, number>();
@@ -260,6 +264,9 @@ export class Castle implements ServerMinigame {
     this.state.bridges = '0000';
     this.ledges = this.cw.world.boxes.filter((b) => b.top > 0.5 && b.bottom === undefined);
     this.terrainSolid = this.cw.terrainBoxes.filter((b) => b.top > 0.5);
+    // What stops shots: walls, towers, the keep, terrain — not the thin stair steps.
+    const steps = new Set(castleStairs().map((b) => `${b.minX},${b.minZ},${b.top}`));
+    this.solids = this.ledges.filter((b) => !steps.has(`${b.minX},${b.minZ},${b.top}`));
     const names = parseTerrain(terrain).map((tr, i) => (tr ? `${SIDE_NAMES[SIDES[i]!]}: ${TERRAIN_NAMES[tr]}` : '')).filter((x) => x !== '');
     this.banner(`🗺 ${names.join(' · ')}`, 0, 6);
     this.timeLimit = castleTimeLimit(this.waves);
@@ -1940,6 +1947,7 @@ export class Castle implements ServerMinigame {
       else if (b.m.kind === 'MINOTAUR') this.minotaur(b, standing, dt, t);
       else if (b.m.kind === 'SLIME_KING') this.slimeKing(b, standing, dt, t);
       else if (b.m.kind === 'COLOSSUS') this.colossus(b, standing, dt, t);
+      else if (b.m.kind === 'THIEN_DE') this.specials.thienDe(b, standing, dt, t);
       else if (b.m.kind === 'ARCHER') this.archer(b, standing, dt, t);
       else if (b.m.kind === 'BOMBER') this.bomber(b, dt, t);
       else this.walker(b, standing, dt, t);
@@ -2230,6 +2238,8 @@ export class Castle implements ServerMinigame {
     m.hp = m.maxHp;
     m.elite = elite;
     m.state = kind === 'DRAGON' ? 'FLY' : 'WALK';
+    if (boss) m.phase = 1;
+    if (kind === 'THIEN_DE') m.y = THIEN_DE_HOVER;
     this.state.monsters.push(m);
     const undead = this.undeadWave && (kind === 'SKELETON' || kind === 'ARCHER' || kind === 'SHIELD');
     const b: MonsterBrain = {
@@ -2604,7 +2614,16 @@ export class Castle implements ServerMinigame {
       m.state = 'FLY';
       // Rain of fireballs on players (a red ring shows where).
       if (t >= (b.fireAt ?? 0)) {
-        b.fireAt = t + DRAGON.fireballEvery * rush;
+        b.fireAt = t + ((m.phase || 1) >= 2 ? BOSS_FX.dragonMeteorEvery : DRAGON.fireballEvery) * rush;
+        // Phase 2+: meteors on the gates too.
+        if ((m.phase || 1) >= 2) {
+          const side = Math.floor(this.ctx.rng() * 4);
+          const g = sidePoint(side, MAP.wallOut + 1, (this.ctx.rng() - 0.5) * 4);
+          const e = this.ctx.spawnEffect?.('MARK', '', g.x, g.z, 1.2);
+          if (e) e.y2 = DRAGON.fireballRadius;
+          this.ctx.flash?.('ORB', '', m.x, m.z, g.x, g.z, m.y + 1, 0.3);
+          this.fireballs.push({ x: g.x, y: 0, z: g.z, at: t + 1.2, gate: side });
+        }
         const pool = players.filter((p) => !p.state.downed);
         const p = pool[Math.floor(this.ctx.rng() * pool.length)];
         if (p) {
@@ -2638,6 +2657,15 @@ export class Castle implements ServerMinigame {
         const ps = p.sim.state;
         if (Math.hypot(ps.x - m.x, ps.z - m.z) > DRAGON.landRadius || Math.abs(ps.y - m.y) > 2) continue;
         this.hurt(p, DRAGON.landDamage, m.x, m.z, t, 11, 0.6);
+      }
+      // Phase 3: the landing bursts into a ring of fire.
+      if ((m.phase || 1) >= 3) {
+        this.ctx.flash?.('FIRE_RING', '', m.x, m.z, m.x, m.z, m.y, BOSS_FX.dragonRingRadius);
+        for (const p of players) {
+          const ps = p.sim.state;
+          if (Math.hypot(ps.x - m.x, ps.z - m.z) > BOSS_FX.dragonRingRadius || Math.abs(ps.y - m.y) > 3) continue;
+          this.hurt(p, BOSS_FX.dragonRingDamage, m.x, m.z, t, 12, 0.6);
+        }
       }
     }
     if (prey && Math.abs(m.y - ground) < 0.6) {
@@ -2721,7 +2749,7 @@ export class Castle implements ServerMinigame {
       b.sp = { ...(b.sp ?? {}), volley: t + COLOSSUS.volleyEvery * rush };
       const top = m.y + COLOSSUS.height * 0.9;
       const targets = players.filter((p) => !p.state.downed && Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < 34);
-      const rocks = m.enraged ? COLOSSUS.volleyRocks : COLOSSUS.volleyRocks - 1;
+      const rocks = (m.phase || 1) >= 2 ? 5 : COLOSSUS.volleyRocks - 1;
       for (let k = 0; k < rocks && targets.length > 0; k++) {
         const p = targets[k % targets.length]!;
         const ps = p.sim.state;
@@ -2742,6 +2770,20 @@ export class Castle implements ServerMinigame {
       b.stompReady = t + COLOSSUS.stompEvery * rush;
       this.ctx.flash?.('QUAKE', '', m.x, m.z);
       for (const p of atFeet) this.hurt(p, COLOSSUS.stompDamage, m.x, m.z, t, 10, 0.8);
+      // Phase 2+: the stomp sends rings of shock rolling outward.
+      if ((m.phase || 1) >= 2) {
+        const cx = m.x;
+        const cz = m.z;
+        BOSS_FX.colossusRings.forEach((r, k) => {
+          this.specials.schedule(t + 0.35 * (k + 1), (tt) => {
+            this.ctx.flash?.('SHOCK_RING', '', cx, cz, cx, cz, 0, r);
+            for (const p of players) {
+              const d = Math.hypot(p.sim.state.x - cx, p.sim.state.z - cz);
+              if (Math.abs(d - r) < 1.2 && p.sim.state.y < 1.5) this.hurt(p, BOSS_FX.colossusRingDamage, cx, cz, tt, 9, 0.4);
+            }
+          });
+        });
+      }
     }
     // Wind up a slam on the best target in reach (walls included).
     if (t >= (b.bossUntil ?? 0)) {
@@ -2768,7 +2810,7 @@ export class Castle implements ServerMinigame {
       b.bossUntil = t + 0.5;
     }
     const goal = this.objective(b);
-    if (goal.atTarget) this.siege(b, MONSTERS.COLOSSUS.gateDps, dt, t);
+    if (goal.atTarget) this.siege(b, MONSTERS.COLOSSUS.gateDps * ((m.phase || 1) >= 3 ? BOSS_FX.colossusGateMul : 1), dt, t);
     else {
       m.state = 'WALK';
       this.moveToward(m, goal.x, goal.z, this.speed(b), dt);
@@ -2799,6 +2841,7 @@ export class Castle implements ServerMinigame {
       if (t < f.at) continue;
       this.fireballs.splice(i, 1);
       this.ctx.flash?.('POP', '', f.x, f.z, f.x, f.z, 0, DRAGON.fireballRadius);
+      if (f.gate !== undefined) this.breakGate(f.gate, 6);
       for (const p of players) {
         const ps = p.sim.state;
         if (Math.hypot(ps.x - f.x, ps.z - f.z) > DRAGON.fireballRadius || Math.abs(ps.y - f.y) > 2.5) continue;
@@ -2812,6 +2855,31 @@ export class Castle implements ServerMinigame {
     const m = b.m;
     const rush = m.enraged ? ENRAGE.cooldownMul : 1;
     const prey = this.prey(b, players, 99, true);
+    // Phase 3: spins its axe into a whirlwind that drags players in.
+    b.sp ??= {};
+    if ((m.phase || 1) >= 3 && b.bossPhase === 'CHASE' && t >= (b.sp.spin ?? t + 2)) {
+      b.sp.spin = t + 9;
+      b.sp.spinUntil = t + BOSS_FX.minotaurSpin;
+      this.ctx.flash?.('AXE_SPIN', '', m.x, m.z, m.x, m.z, BOSS_FX.minotaurSpin, BOSS_FX.minotaurPull);
+    } else if ((m.phase || 1) >= 3) b.sp.spin ??= t + 2;
+    if (t < (b.sp.spinUntil ?? 0)) {
+      m.state = 'ATTACK';
+      m.yaw += dt * 14;
+      if (prey) this.moveToward(m, prey.sim.state.x, prey.sim.state.z, this.speed(b) * 0.5, dt);
+      m.yaw += dt * 14;
+      for (const p of players) {
+        if (p.state.downed) continue;
+        const dx = m.x - p.sim.state.x;
+        const dz = m.z - p.sim.state.z;
+        const d = Math.hypot(dx, dz);
+        if (d > BOSS_FX.minotaurPull || p.sim.state.y > 1.5) continue;
+        p.sim.state.x += (dx / (d || 1)) * 3.5 * dt; // dragged in
+        p.sim.state.z += (dz / (d || 1)) * 3.5 * dt;
+        if (d < this.radius(b) + 1.6 && t >= (b.sp.spinHit ?? 0)) this.hurt(p, BOSS_FX.minotaurSpinDamage, m.x, m.z, t, 10, 0.5);
+      }
+      if (t >= (b.sp.spinHit ?? 0)) b.sp.spinHit = t + 0.5;
+      return;
+    }
     if (b.bossPhase === 'CHASE') {
       m.state = 'WALK';
       if (prey) this.moveToward(m, prey.sim.state.x, prey.sim.state.z, this.speed(b) * this.slowAt(b), dt);
@@ -2864,8 +2932,20 @@ export class Castle implements ServerMinigame {
       m.x = Math.max(-lim, Math.min(lim, m.x));
       m.z = Math.max(-lim, Math.min(lim, m.z));
       if (t >= (b.bossUntil ?? 0) || blocked) {
-        b.bossPhase = 'CHASE';
-        b.bossUntil = t + MINOTAUR.chaseSeconds * rush;
+        // Phase 2+: up to three charges in a row (stunned itself if it hit a wall).
+        b.sp ??= {};
+        b.sp.charges = (b.sp.charges ?? 0) + 1;
+        if (blocked && (m.phase || 1) >= 2) b.stunUntil = t + 1.2;
+        if ((m.phase || 1) >= 2 && !blocked && b.sp.charges < BOSS_FX.minotaurCharges && prey) {
+          b.bossPhase = 'WIND';
+          b.bossUntil = t + 0.35;
+          b.chargeYaw = Math.atan2(prey.sim.state.x - m.x, prey.sim.state.z - m.z);
+          m.yaw = b.chargeYaw;
+        } else {
+          b.sp.charges = 0;
+          b.bossPhase = 'CHASE';
+          b.bossUntil = t + MINOTAUR.chaseSeconds * rush;
+        }
       }
     }
   }
@@ -3018,11 +3098,16 @@ export class Castle implements ServerMinigame {
         this.spawnMinions(b, 'SLIME', SLIME_KING.splitCount, t);
       }
     }
-    // Bosses enrage at half health: faster, shorter cooldowns, and they call for help once.
-    if (isBoss(m.kind) && !m.enraged && m.hp > 0 && m.hp <= m.maxHp * ENRAGE.at) {
-      m.enraged = true;
-      this.ctx.flash?.('ENRAGE', '', m.x, m.z);
-      this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : 'SKELETON', ENRAGE.minions, t);
+    // Boss phases (66% / 33%): faster, new attacks, bigger; each change calls for help once.
+    if (isBoss(m.kind) && m.hp > 0) {
+      const ph = bossPhase(m.hp, m.maxHp);
+      if (ph > (m.phase || 1)) {
+        m.phase = ph;
+        m.enraged = true;
+        this.ctx.flash?.('ENRAGE', '', m.x, m.z, m.x, m.z, ph, 0);
+        this.banner(`⚠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()} — ${PHASE_NAMES[ph - 1]!.toUpperCase()}!`, t, 2.5);
+        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'GHOST' : 'SKELETON', ENRAGE.minions, t);
+      }
     }
     if (m.hp > 0) return;
     // Bất khuất: gets back up once.
@@ -3386,7 +3471,7 @@ export class Castle implements ServerMinigame {
       a.y += a.vy * dt;
       a.z += a.vz * dt;
       // Into a wall: stuck there.
-      if (this.ledges.some((b) => a.x >= b.minX && a.x <= b.maxX && a.z >= b.minZ && a.z <= b.maxZ && a.y < b.top)) {
+      if (this.solids.some((b) => a.x >= b.minX && a.x <= b.maxX && a.z >= b.minZ && a.z <= b.maxZ && a.y < b.top)) {
         this.arrows.splice(i, 1);
         continue;
       }
@@ -3587,12 +3672,19 @@ export class Castle implements ServerMinigame {
    */
   private wallT(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
     let best = max;
-    for (const b of this.ledges) {
+    for (const b of this.solids) {
       if (ox >= b.minX && ox <= b.maxX && oz >= b.minZ && oz <= b.maxZ) continue; // under our feet / inside it
       const t = rayBox(ox, oy, oz, dx, dy, dz, b);
       if (t !== null && t > 0.05 && t < best) best = t;
     }
     return best;
+  }
+
+  /** Bots: can this player hit that monster from where they stand (no wall in between)? */
+  canSee(p: GamePlayer, m: { x: number; y: number; z: number; kind: string }): boolean {
+    const s = p.sim.state;
+    const h = HEIGHT[m.kind as MonsterKind] ?? 1.4;
+    return this.los(s.x, s.y + 1, s.z, m.x, m.y + Math.min(h / 2, 1.2), m.z);
   }
 
   /** Clear line from A to B (nothing solid in between)? */

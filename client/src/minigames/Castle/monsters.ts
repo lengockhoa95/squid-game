@@ -5,8 +5,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
-import { COLOSSUS, MONSTERS, NAPE } from '@sp/shared';
-import { COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, TITAN_L_CHARACTER, TITAN_S_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
+import { COLOSSUS, MONSTERS, NAPE, THIEN_DE } from '@sp/shared';
+import { ARMOR_CHARACTER, COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, TITAN_L_CHARACTER, TITAN_S_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
 
 /**
  * Quaternius "LowPoly Animated Monsters" (CC0) loaded from FBX once per page, then cloned.
@@ -145,6 +145,43 @@ export class MonsterModel {
         return;
       }
     }
+    if (kind === 'THIEN_DE' && materials) {
+      // Thiên Đế: a giant golden knight, half see-through, with twin long swords.
+      const body = createNamedBody(materials, ARMOR_CHARACTER);
+      if (body) {
+        this.body = body;
+        this.bodySpeed = 1.6;
+        body.setWeapon('obj:LongSword', 5);
+        const gold = new THREE.MeshLambertMaterial({ color: 0xffe9a0, emissive: 0xffb020, emissiveIntensity: 0.55, transparent: true, opacity: 0.82 });
+        const blade = new THREE.MeshBasicMaterial({ color: 0xfff6d0, transparent: true, opacity: 0.9 });
+        this.ownedMaterials.push(gold, blade);
+        body.group.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const inWeapon = (() => {
+            let x: THREE.Object3D | null = o;
+            while (x) {
+              if (x.name === 'weapon-holder' || (x.parent && x.parent.name.startsWith('arm-') && x !== o)) return true;
+              x = x.parent;
+            }
+            return false;
+          })();
+          m.material = inWeapon ? blade : gold;
+          this.tinted.push(m.material as unknown as THREE.MeshPhongMaterial);
+          this.baseColors.push((m.material as THREE.MeshLambertMaterial).color.clone());
+        });
+        body.group.scale.setScalar(THIEN_DE.height / 1.14);
+        this.root.add(body.group);
+        // A halo ring behind the head.
+        const ringGeo = new THREE.TorusGeometry(1.4, 0.08, 6, 32);
+        this.extraGeo.push(ringGeo);
+        const halo = new THREE.Mesh(ringGeo, blade);
+        halo.position.set(0, THIEN_DE.height * 0.86, -1.1);
+        halo.name = 'halo';
+        this.root.add(halo);
+        return;
+      }
+    }
     if ((kind === 'TITAN_S' || kind === 'TITAN_L') && materials) {
       const body = createNamedBody(materials, kind === 'TITAN_S' ? TITAN_S_CHARACTER : TITAN_L_CHARACTER);
       if (body) {
@@ -173,7 +210,7 @@ export class MonsterModel {
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind === 'SPIDERLING' ? 'SPIDER'
             : kind === 'WOLF_ALPHA' ? 'WOLF'
-            : kind === 'TITAN_S' || kind === 'TITAN_L' ? 'SKELETON' // fallback if the Kenney body is missing
+            : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' ? 'SKELETON' // fallback if the Kenney body is missing
               : kind;
     this.kind = fbx;
     const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : SIZE[kind] ?? FILES[fbx].height;
@@ -492,6 +529,8 @@ export class MonsterModel {
       const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? this.bodySpeed : 0;
       this.body.animate(dt, speed, true);
     }
+    const halo = this.root.getObjectByName('halo');
+    if (halo) halo.rotation.z += dt * 0.8;
     if (this.nape) {
       this.time += dt;
       const pulse = 1 + Math.sin(this.time * 6) * 0.18;

@@ -28,7 +28,7 @@ const MAX_STEPS_PER_FRAME = 6;
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
 const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
-  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.2, WOLF_ALPHA: 1.75 };
+  WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.2, WOLF_ALPHA: 1.75, THIEN_DE: 8.5 };
 /** How long a character keeps facing its attack direction. */
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
@@ -443,7 +443,7 @@ class MatchScene implements GameScene {
         if (m.state === 'DIE') return;
         const scale = m.elite === 'GIANT' ? 1.8 : m.elite ? 1.35 : 1;
         let cy = m.y + ((MONSTER_HEIGHT[m.kind] ?? 1.4) * scale) / 2;
-        if (m.kind === 'COLOSSUS' || m.kind === 'TITAN_L') {
+        if (m.kind === 'COLOSSUS' || m.kind === 'TITAN_L' || m.kind === 'THIEN_DE') {
           // Tall body: aim at the point of its axis nearest the camera ray (legs … nape).
           const h2 = ray.dx * ray.dx + ray.dz * ray.dz;
           const along = h2 > 1e-6 ? ((m.x - ray.ox) * ray.dx + (m.z - ray.oz) * ray.dz) / h2 : 0;

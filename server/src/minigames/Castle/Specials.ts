@@ -1,4 +1,4 @@
-import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, THIEN_DE as TD, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 import type { MonsterBrain } from './Logic.ts';
@@ -54,6 +54,8 @@ export class CastleSpecials {
   /** Wasp poison on players: ticks left and the next tick time. */
   private readonly poison = new Map<GamePlayer, { left: number; next: number; x: number; z: number }>();
   private readonly grabs: Grab[] = [];
+  /** Telegraphed strikes waiting to land (Thiên Đế). */
+  private readonly strikes: Array<{ at: number; run: (t: number) => void }> = [];
 
   constructor(host: SpecialHost) {
     this.host = host;
@@ -94,6 +96,7 @@ export class CastleSpecials {
 
   /** A monster just died. */
   onDeath(b: MonsterBrain, t: number): void {
+    this.bossGone(b);
     if (b.m.kind === 'WOLF_ALPHA') {
       // The pack loses heart and runs.
       this.host.ctx.flash?.('HOWL', '', b.m.x, b.m.z, b.m.x, b.m.z, 0, WOLF_PACK.fleeRange * 0.5);
@@ -131,6 +134,12 @@ export class CastleSpecials {
       // On the gate (or the wall right by it): the gate takes it.
       const g = sidePoint(s.side, MAP.wallOut, 0);
       if (Math.hypot(g.x - s.x, g.z - s.z) < 5) h.breakGate(s.side, s.gate ?? (rock ? SP.rockGateDamage : SP.skullGateDamage));
+    }
+    for (let i = this.strikes.length - 1; i >= 0; i--) {
+      const st = this.strikes[i]!;
+      if (t < st.at) continue;
+      this.strikes.splice(i, 1);
+      st.run(t);
     }
     for (let i = this.grabs.length - 1; i >= 0; i--) {
       const gr = this.grabs[i]!;
@@ -196,6 +205,196 @@ export class CastleSpecials {
       if ((o.m.kind !== 'WOLF' && o !== b) || Math.hypot(o.m.x - b.m.x, o.m.z - b.m.z) > WOLF_PACK.howlRange) continue;
       o.sp = { ...(o.sp ?? {}), howl: t + WOLF_PACK.howlSeconds };
     }
+  }
+
+  /**
+   * Thiên Đế (final boss): floats a little above the ground with twin swords. Telegraphed sweeps in
+   * front and sword-energy waves; phase 2 Kiếm Trận and blinking; phase 3 cross slam and circling swords.
+   */
+  thienDe(b: MonsterBrain, players: readonly GamePlayer[], dt: number, t: number): void {
+    const h = this.host;
+    const m = b.m;
+    b.sp ??= {};
+    const sp = b.sp;
+    const phase = m.phase || 1;
+    const rush = phase >= 3 ? 0.65 : phase >= 2 ? 0.8 : 1;
+    m.y = TD.hover + Math.sin(t * 1.6) * 0.3;
+    const alive = players.filter((p) => !p.state.downed);
+    let prey: GamePlayer | null = null;
+    let best = 99;
+    for (const p of alive) {
+      const d = Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z);
+      if (d < best) {
+        best = d;
+        prey = p;
+      }
+    }
+    const hit = (p: GamePlayer, dmg: number, fx: number, fz: number, knock: number): void => h.hurt(p, dmg, fx, fz, t, knock, 0.6);
+    // Phase 3: phantom swords circling it cut whoever is close.
+    if (phase >= 3) {
+      if (!sp.orbit) {
+        sp.orbit = 1;
+        const e = h.ctx.spawnEffect?.('TD_ORBIT', '', m.x, m.z, 600);
+        if (e) e.y2 = TD.orbitRadius;
+        this.tdOrbit.set(b, e ?? null);
+      }
+      const e = this.tdOrbit.get(b);
+      if (e) {
+        e.x = m.x;
+        e.z = m.z;
+        e.y = m.y;
+      }
+      if (t >= (sp.orbitHit ?? 0)) {
+        sp.orbitHit = t + 0.5;
+        for (const p of alive) if (Math.hypot(p.sim.state.x - m.x, p.sim.state.z - m.z) < TD.orbitRadius + 0.5) hit(p, TD.orbitDps * 0.5, m.x, m.z, 6);
+      }
+    }
+    if (t < (sp.busy ?? 0)) {
+      m.state = 'ATTACK';
+      return;
+    }
+    sp.sweep ??= t + 2;
+    sp.wave ??= t + 3;
+    sp.rain ??= t + 4;
+    sp.blink ??= t + 6;
+    sp.cross ??= t + 5;
+    // Phase 3: cross slam — two long lines through it light up, then strike.
+    if (phase >= 3 && t >= sp.cross) {
+      sp.cross = t + TD.crossEvery * rush;
+      sp.busy = t + TD.crossWind + 0.3;
+      const cx = m.x;
+      const cz = m.z;
+      const a0 = prey ? Math.atan2(prey.sim.state.x - cx, prey.sim.state.z - cz) : m.yaw;
+      h.ctx.flash?.('TD_CROSS', '', cx, cz, cx + Math.sin(a0) * TD.crossLen, cz + Math.cos(a0) * TD.crossLen, TD.crossWind, TD.crossWidth);
+      this.strikes.push({
+        at: t + TD.crossWind,
+        run: () => {
+          for (const p of players) {
+            if (p.state.downed) continue;
+            const dx = p.sim.state.x - cx;
+            const dz = p.sim.state.z - cz;
+            for (const a of [a0, a0 + Math.PI / 2]) {
+              const fx = Math.sin(a);
+              const fz = Math.cos(a);
+              if (Math.abs(dx * fx + dz * fz) <= TD.crossLen && Math.abs(dx * fz - dz * fx) <= TD.crossWidth) {
+                hit(p, TD.crossDamage, cx, cz, 14);
+                break;
+              }
+            }
+          }
+        },
+      });
+      return;
+    }
+    // Phase 2+: Kiếm Trận — spots under players are marked, then swords rain on them.
+    if (phase >= 2 && t >= sp.rain && alive.length > 0) {
+      sp.rain = t + TD.rainEvery * rush;
+      const spots: Array<{ x: number; y: number; z: number }> = [];
+      for (let k = 0; k < TD.rainSpots; k++) {
+        const p = alive[k % alive.length]!;
+        const j = k < alive.length ? 0 : 2.5;
+        const a = Math.random() * Math.PI * 2;
+        spots.push({ x: p.sim.state.x + Math.cos(a) * j, y: p.sim.state.y, z: p.sim.state.z + Math.sin(a) * j });
+      }
+      for (const s0 of spots) {
+        const e = h.ctx.spawnEffect?.('MARK', '', s0.x, s0.z, TD.rainWind);
+        if (e) {
+          e.y = s0.y;
+          e.y2 = TD.rainRadius;
+        }
+      }
+      this.strikes.push({
+        at: t + TD.rainWind,
+        run: () => {
+          for (const s0 of spots) {
+            h.ctx.flash?.('SWORD_RAIN', '', s0.x, s0.z, s0.x, s0.z, s0.y, TD.rainRadius);
+            for (const p of players) {
+              if (!p.state.downed && Math.hypot(p.sim.state.x - s0.x, p.sim.state.z - s0.z) < TD.rainRadius && Math.abs(p.sim.state.y - s0.y) < 2.5) hit(p, TD.rainDamage, s0.x, s0.z, 8);
+            }
+          }
+        },
+      });
+    }
+    // Phase 2+: blink next to a player.
+    if (phase >= 2 && t >= sp.blink && prey && best > 9) {
+      sp.blink = t + TD.blinkEvery * rush;
+      const ps = prey.sim.state;
+      const a = Math.random() * Math.PI * 2;
+      const nx = ps.x + Math.cos(a) * 5;
+      const nz = ps.z + Math.sin(a) * 5;
+      h.ctx.flash?.('BLINK', '', m.x, m.z, nx, nz);
+      m.x = nx;
+      m.z = nz;
+      b.inside = Math.max(Math.abs(nx), Math.abs(nz)) < MAP.wallIn;
+      sp.busy = t + 0.5;
+      return;
+    }
+    // Twin-sword sweep (telegraphed) at whoever is in front within reach.
+    if (prey && best < TD.sweepRadius && t >= sp.sweep) {
+      sp.sweep = t + TD.sweepEvery * rush;
+      sp.busy = t + TD.sweepWind + 0.35;
+      const yaw = Math.atan2(prey.sim.state.x - m.x, prey.sim.state.z - m.z);
+      m.yaw = yaw;
+      const cx = m.x;
+      const cz = m.z;
+      h.ctx.flash?.('TD_SWEEP_WARN', '', cx, cz, cx + Math.sin(yaw) * TD.sweepRadius, cz + Math.cos(yaw) * TD.sweepRadius, TD.sweepWind, TD.sweepRadius);
+      this.strikes.push({
+        at: t + TD.sweepWind,
+        run: () => {
+          h.ctx.flash?.('TD_SWEEP', '', cx, cz, cx + Math.sin(yaw) * TD.sweepRadius, cz + Math.cos(yaw) * TD.sweepRadius, m.y, TD.sweepRadius);
+          for (const p of players) {
+            if (p.state.downed) continue;
+            const dx = p.sim.state.x - cx;
+            const dz = p.sim.state.z - cz;
+            const d = Math.hypot(dx, dz);
+            if (d > TD.sweepRadius || Math.abs(p.sim.state.y - m.y) > 4) continue;
+            const ang = Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (d || 1))));
+            if (ang < TD.sweepArc) hit(p, TD.sweepDamage, cx, cz, TD.sweepKnock);
+          }
+        },
+      });
+      return;
+    }
+    // Sword-energy waves at the farthest players.
+    if (t >= sp.wave && alive.length > 0) {
+      sp.wave = t + TD.waveEvery * rush;
+      const far = [...alive].sort((a, c) => Math.hypot(c.sim.state.x - m.x, c.sim.state.z - m.z) - Math.hypot(a.sim.state.x - m.x, a.sim.state.z - m.z)).slice(0, phase >= 2 ? 3 : 2);
+      for (const p of far) {
+        const a = Math.atan2(p.sim.state.x - m.x, p.sim.state.z - m.z);
+        const fx = Math.sin(a);
+        const fz = Math.cos(a);
+        h.ctx.flash?.('ESLASH', '', m.x, m.z, m.x + fx * TD.waveLen, m.z + fz * TD.waveLen, -1, 3);
+        for (const o of players) {
+          if (o.state.downed) continue;
+          const dx = o.sim.state.x - m.x;
+          const dz = o.sim.state.z - m.z;
+          const along = dx * fx + dz * fz;
+          if (along > 0 && along < TD.waveLen && Math.abs(dx * fz - dz * fx) < TD.waveWidth && h.los(m.x, m.y + 1, m.z, o.sim.state.x, o.sim.state.y + 1, o.sim.state.z)) hit(o, TD.waveDamage, m.x, m.z, 6);
+        }
+      }
+    }
+    // Otherwise drift toward the nearest player, or the gate / keep.
+    m.state = 'WALK';
+    if (prey && best > 3) h.moveToward(m, prey.sim.state.x, prey.sim.state.z, h.speed(b), dt);
+    else if (!prey) {
+      const goal = h.objective(b);
+      if (goal.atTarget) h.siege(b, MONSTERS.THIEN_DE.gateDps, dt, t);
+      else h.moveToward(m, goal.x, goal.z, h.speed(b), dt);
+    }
+  }
+
+  private readonly tdOrbit = new Map<MonsterBrain, import('@sp/shared/schema').ElementEffect | null>();
+
+  /** Run `run` at time `at` (telegraphed boss attacks). */
+  schedule(at: number, run: (t: number) => void): void {
+    this.strikes.push({ at, run });
+  }
+
+  /** A monster died: stop its lingering effects. */
+  bossGone(b: MonsterBrain): void {
+    const e = this.tdOrbit.get(b);
+    if (e) e.until = 0;
+    this.tdOrbit.delete(b);
   }
 
   /** Titan Nhỏ: runs at players in packs, grabs one, lifts and throws them far. */

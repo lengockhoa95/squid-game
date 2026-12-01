@@ -176,6 +176,8 @@ export const Monster = schema(
     hp: t.float32(), maxHp: t.float32(), state: t.string(), hitAt: t.float32(),
     /** Last hit was a critical (damage numbers), elite affix ('' = normal), boss enraged. */
     crit: t.boolean(), elite: t.string(), enraged: t.boolean(),
+    /** Bosses: phase 1–3 (by health). */
+    phase: t.uint8(),
     /** Status shown on the model: 'F' frozen, 'S' slowed (frost), 'B' burning, '' none. */
     fx: t.string(),
   },
