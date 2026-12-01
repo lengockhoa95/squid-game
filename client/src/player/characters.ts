@@ -288,9 +288,6 @@ class KenneyBody implements CharacterBody {
   private weaponL: THREE.Object3D | null = null;
   private leftNext = false;
   private twinT = 0;
-  /** Hồn Khí: souls gathered (bigger weapon, orbiting soul lights). */
-  private souls = 0;
-  private soulSprites: THREE.Sprite[] = [];
   private weaponScale = 1;
   /** Giáp (helmet + chest plate) and Khiên (in the free hand, else on the back). */
   private gear = { armor: 0, guard: '' };
@@ -367,10 +364,6 @@ class KenneyBody implements CharacterBody {
       }
       this.fan[i]!.position.y = Math.sin(this.twinT * 2 + i) * 0.015;
     }
-    this.soulSprites.forEach((sp, i) => {
-      const a = this.twinT * 3 + (i / this.soulSprites.length) * Math.PI * 2;
-      sp.position.set(Math.cos(a) * 0.35, this.weaponTop * (0.5 + 0.3 * Math.sin(a * 1.3)), Math.sin(a) * 0.35);
-    });
 
     if (this.trail && this.weapon) {
       // The trail lives in world space (added to the scene root on first use).
@@ -431,7 +424,6 @@ class KenneyBody implements CharacterBody {
     if ((tier >= 4 || model === 'proc:fist') && model !== 'proc:flysword') this.addLeft(model, g, tier);
     if (model === 'proc:flysword') this.addFan(tier);
     if (this.gear.guard) this.buildGear(); // the shield moves to the back if both hands are full
-    if (tier >= 5) this.setSouls(this.souls, true);
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
     // shoulder. Move the grip point (model-space y) onto the fist.
@@ -591,29 +583,6 @@ class KenneyBody implements CharacterBody {
     this.weaponL = left;
   }
 
-  /** Hồn Khí: the weapon grows with its souls; soul lights circle it. */
-  setSouls(n: number, force = false): void {
-    if (n === this.souls && !force) return;
-    this.souls = n;
-    if (!this.weapon || !this.weaponName.endsWith('|5')) return;
-    const k = Math.min(1, n / 25);
-    this.weapon.scale.setScalar(this.weaponScale * (1 + 0.35 * k));
-    this.weaponL?.scale.setScalar(this.weaponScale * (1 + 0.35 * k));
-    const want = Math.ceil(k * 6) * (this.weaponL ? 2 : 1);
-    while (this.soulSprites.length < want) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: 0x7cf7ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-      sp.scale.setScalar(0.22);
-      // Both hands' weapons get souls.
-      (this.weaponL && this.soulSprites.length % 2 === 1 ? this.weaponL : this.weapon).add(sp);
-      this.soulSprites.push(sp);
-    }
-    while (this.soulSprites.length > want) {
-      const sp = this.soulSprites.pop()!;
-      sp.removeFromParent();
-      sp.material.dispose();
-    }
-  }
-
   private clearMythic(): void {
     this.weaponL?.removeFromParent();
     this.weaponL = null;
@@ -621,11 +590,6 @@ class KenneyBody implements CharacterBody {
     this.torso.getObjectByName('fan')?.removeFromParent();
     this.fan = [];
     this.fanAway = [];
-    for (const sp of this.soulSprites) {
-      sp.removeFromParent();
-      sp.material.dispose();
-    }
-    this.soulSprites = [];
   }
 
   attack(ranged: boolean): void {

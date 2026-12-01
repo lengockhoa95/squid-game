@@ -46,7 +46,6 @@ export interface NetPlayer {
   readonly downed: boolean;
   readonly weaponTier: number;
   readonly perks: string;
-  readonly souls: number;
   readonly kit: string;
 }
 

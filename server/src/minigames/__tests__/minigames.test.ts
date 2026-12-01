@@ -1133,9 +1133,9 @@ describe('Castle (Thủ Thành)', () => {
     expect(Math.max(Math.abs(mole.m.x), Math.abs(mole.m.z))).toBeLessThan(MAP.wallIn);
   });
 
-  it('Thần Thoại weapons hit twice (ghost twin); Hồn Khí gathers souls and lets out Hồn Bạo; gems', async () => {
+  it('Thần Thoại weapons hit twice (ghost twin); Pháp Tướng (top tier + Giáp Vàng) adds a giant strike and soaks hits; gems', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
-    const { ECHO, SOULS, GEM_PRICE, parseShop } = await import('@sp/shared');
+    const { ECHO, AVATAR, GEM_PRICE, parseShop } = await import('@sp/shared');
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
@@ -1153,21 +1153,23 @@ describe('Castle (Thủ Thành)', () => {
     expect(first).toBeGreaterThan(0);
     t = run(game, players, t, ECHO.delay + 0.05);
     expect(hp - m.m.hp).toBeGreaterThan(first * 1.3);
-    // Hồn Khí: souls on kills; full gauge → Hồn Bạo hits everything around.
+    // Pháp Tướng: top tier alone is not enough; with Giáp Vàng the giant's arc reaches 5 m out.
     p.state.weaponTier = 5;
     p.state.bag = 'SWORD:5';
-    p.state.souls = SOULS.max;
-    const far = g.spawn('SKELETON', t, 50, 2, { x: 34, z: 22 });
+    const far = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 27 });
+    (far as unknown as { stunUntil: number }).stunUntil = t + 99;
     const f0 = far.m.hp;
     t = run(game, players, t, 1);
     game.handleAttack(p.id, t, 0, 0);
-    expect(p.state.souls).toBe(0);
-    expect(far.m.hp).toBeLessThan(f0);
-    const weak = g.spawn('SLIME', t, 0.1, 2, { x: 30, z: 23.4 });
+    expect(far.m.hp).toBe(f0); // out of the sword's reach, no giant yet
+    p.state.kit = '0:3:';
     t = run(game, players, t, 1);
     game.handleAttack(p.id, t, 0, 0);
-    expect(weak.m.state).toBe('DIE');
-    expect(p.state.souls).toBeGreaterThan(0);
+    expect(far.m.hp).toBeLessThan(f0);
+    // …and it soaks part of every hit.
+    const hp0 = p.state.hp;
+    (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt(p, 20, 30, 18, t + 5, 0, 0);
+    expect(hp0 - p.state.hp).toBe(Math.round(20 * 0.8 * (1 - AVATAR.reduce)));
     // Khảm Ngọc: a fire gem in the sword; hits burn.
     p.state.gold = 100;
     game.handleBuy(p.id, 'G_FIRE');

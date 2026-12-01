@@ -6,7 +6,7 @@ import { MonsterModel, loadMonsters } from '../../minigames/Castle/monsters.ts';
 import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, autoReach, parseKit, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -33,6 +33,11 @@ const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT:
 const FACE_ATTACK_MS = 450;
 /** Held / automatic attacks are sent at most this often (ms); the server keeps each weapon's pace. */
 const AUTO_MS = 110;
+/** Pháp Tướng: size of the giant double, its colour by element (class colour wins). */
+const AVATAR_SCALE = 4;
+const AVATAR_COLOR: Record<string, string> = {
+  EARTH: '#e0b88a', WATER: '#6ab8ff', THUNDER: '#fff27a', WIND: '#9bffc8', FIRE: '#ff9a4f', SWAP: '#e0a0ff', CLONE: '#9bffc8', BLINK: '#b8a0ff', DARK: '#a07aff',
+};
 
 interface Actor {
   model: CharacterBody;
@@ -98,7 +103,9 @@ class MatchScene implements GameScene {
     this.effects.onNewEffect = (e) => {
       if (e.kind === 'FLYSWORD') this.actors.get(e.owner)?.model.fanFire?.(Math.round(e.y1));
       if (e.kind !== 'SLASH' && e.kind !== 'SHOT' && e.kind !== 'EORB' && e.kind !== 'FLYSWORD' && e.kind !== 'SEAL' && e.kind !== 'SHURI' && e.kind !== 'PUNCH' && !(e.kind === 'QUYEN' && e.y1 >= 8)) return;
-      this.actors.get(e.owner)?.model.attack(e.kind !== 'SLASH' && e.kind !== 'PUNCH' && e.kind !== 'QUYEN');
+      const ranged = e.kind !== 'SLASH' && e.kind !== 'PUNCH' && e.kind !== 'QUYEN';
+      this.actors.get(e.owner)?.model.attack(ranged);
+      this.avatars.get(e.owner)?.body.attack(ranged); // the giant double swings too
       if (e.owner !== this.net.localId) this.faceToward(e.owner, Math.atan2(e.x2 - e.x, e.z2 - e.z));
     };
     this.root.add(this.effects.root);
@@ -161,6 +168,7 @@ class MatchScene implements GameScene {
       a.model.group.rotation.y = f.yaw;
     }
     this.updateMounts(dt, state);
+    this.updateAvatars(dt, state);
     this.updateSwimmers(state);
     this.autoAttack();
     this.updateCameraTarget();
@@ -269,6 +277,66 @@ class MatchScene implements GameScene {
     this.faceToward(this.net.localId, aim.yaw); // turn at once, the server confirms with the slash/shot
     combatFeel.lastAttack = performance.now();
     this.net.sendAttack(aim.yaw, aim.pitch);
+  }
+
+  /**
+   * Pháp Tướng: a giant, glowing, see-through double of the player (in the gold armour, holding the
+   * same weapon) stands behind them while they have a top-tier weapon and Giáp Vàng.
+   */
+  private readonly avatars = new Map<string, { key: string; body: CharacterBody; mat: THREE.MeshBasicMaterial; x: number; z: number; t: number }>();
+
+  private updateAvatars(dt: number, state: MatchState): void {
+    const castle = state.currentGame === 'CASTLE';
+    for (const [id, a] of this.actors) {
+      const p = state.players.get(id);
+      const kit = parseKit(p?.kit ?? '');
+      const on = castle && !!p && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, kit.armor) && a.model.group.visible && !p.downed;
+      let av = this.avatars.get(id);
+      const color = p ? (isClassId(p.heroClass) ? CLASSES[p.heroClass].color : AVATAR_COLOR[p.element] ?? '#ffe9a0') : '#ffe9a0';
+      const key = on && p ? `${a.character}|${p.weapon}|${p.weaponTier}|${color}` : '';
+      if (av && av.key !== key) {
+        av.body.dispose();
+        av.mat.dispose();
+        this.avatars.delete(id);
+        av = undefined;
+      }
+      if (!on || !p) continue;
+      if (!av) {
+        const body = createCharacterBody(this.ctx.materials, p.slot, a.character);
+        body.setWeapon(WEAPONS[p.weapon as keyof typeof WEAPONS].model, p.weaponTier);
+        body.setGear?.(3, '');
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending });
+        body.group.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            m.material = mat;
+            m.castShadow = false;
+          }
+          if ((o as THREE.Sprite).isSprite) o.visible = false;
+        });
+        body.group.scale.multiplyScalar(AVATAR_SCALE);
+        this.root.add(body.group);
+        av = { key, body, mat, x: a.model.group.position.x, z: a.model.group.position.z, t: 0 };
+        this.avatars.set(id, av);
+      }
+      const g = a.model.group;
+      const yaw = g.rotation.y;
+      av.t += dt;
+      const speed = Math.hypot(g.position.x - av.x, g.position.z - av.z) / Math.max(dt, 1e-3);
+      av.x = g.position.x;
+      av.z = g.position.z;
+      // Behind and a little above, swaying gently.
+      av.body.group.position.set(g.position.x - Math.sin(yaw) * 1.6, g.position.y + 0.2 + Math.sin(av.t * 1.5) * 0.08, g.position.z - Math.cos(yaw) * 1.6);
+      av.body.group.rotation.y = yaw;
+      av.body.animate(dt, Math.min(speed, 3), true);
+      av.mat.opacity = 0.26 + Math.sin(av.t * 2.2) * 0.05;
+    }
+    for (const [id, av] of this.avatars) {
+      if (this.actors.has(id)) continue;
+      av.body.dispose();
+      av.mat.dispose();
+      this.avatars.delete(id);
+    }
   }
 
   /** Thủ Thành moat: swimmers sink to the chest and leave ripples. */
@@ -512,6 +580,11 @@ class MatchScene implements GameScene {
   }
 
   dispose(): void {
+    for (const av of this.avatars.values()) {
+      av.body.dispose();
+      av.mat.dispose();
+    }
+    this.avatars.clear();
     this.shieldGeo.dispose();
     this.shieldMat.dispose();
     this.unsubscribe();
@@ -646,7 +719,6 @@ class MatchScene implements GameScene {
       const sc = actor.model.group.scale;
       if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
-      actor.model.setSouls?.(p.souls ?? 0);
       if (state.currentGame === 'CASTLE') {
         const kit = parseKit(p.kit ?? '');
         actor.model.setGear?.(kit.armor, kit.guard);

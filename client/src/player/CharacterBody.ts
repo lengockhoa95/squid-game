@@ -25,8 +25,6 @@ export interface CharacterBody {
   setGear?(armor: number, guard: string): void;
   /** Phi Kiếm: sword `i` of the back fan flies out. */
   fanFire?(i: number): void;
-  /** Hồn Khí: souls gathered by the weapon in hand (it grows and glows). */
-  setSouls?(n: number): void;
   /** Play an attack (swing or shot). */
   attack(ranged: boolean): void;
   setElement(element: string): void;

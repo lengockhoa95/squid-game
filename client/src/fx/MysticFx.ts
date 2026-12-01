@@ -6,7 +6,7 @@ import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'AVATAR_STRIKE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
@@ -93,6 +93,25 @@ export class MysticFx {
           trail.set(dir.lengthSq() > 4 ? holder.position.clone().sub(dir.normalize().multiplyScalar(2.2)) : start, holder.position);
           if (Math.random() < 0.7) fx.sprite({ tex: 'spark_01', color: 0xbfe8ff, pos: holder.position.clone(), life: 0.25, size: 0.6, size1: 0.1 });
         }, () => halo.material.dispose());
+        break;
+      }
+      case 'AVATAR_STRIKE': {
+        // Pháp Tướng's giant strike: a huge golden arc (melee) or a broad beam of light (ranged).
+        const owner = this.actorPos(e.owner);
+        const y = (owner?.y ?? 0) + 1.6;
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const size = e.y2 || 5;
+        if (Math.round(e.y1) === 1) {
+          const a = new THREE.Vector3(e.x, y + 1.2, e.z);
+          const b = new THREE.Vector3(e.x2, y, e.z2);
+          this.w.ribbon(a, b, 0xffe9a0, 1.3, 0.3, 1, 'beam');
+          this.w.ribbon(a, b, 0xffffff, 0.4, 0.22, 1, 'beam');
+          fx.sprite({ tex: 'light_01', color: 0xffe9a0, pos: b, life: 0.3, size: 3, size1: 0.6 });
+        } else {
+          fx.arc({ x: e.x, y: y - 0.6, z: e.z }, yaw, size * 0.25, size, 1.05, 0, 0xffe9a0, 0.3, true);
+          fx.arc({ x: e.x, y: y - 0.4, z: e.z }, yaw, size * 0.7, size * 1.05, 1.05, 0, 0xffffff, 0.22, true);
+        }
+        if (e.owner === localId) shake(0.1);
         break;
       }
       case 'GIANT_SWORD': {

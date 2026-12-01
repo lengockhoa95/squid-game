@@ -810,6 +810,7 @@ export class ElementEffectsView {
     else if (kind === 'PUNCH') audio.play('hit', 0.1);
     else if (kind === 'GIANT_SWORD') audio.play('whoosh', 0.35);
     else if (kind === 'BLOCK') audio.play('hit', 0.12);
+    else if (kind === 'AVATAR_STRIKE') audio.play('whoosh', 0.2);
     else if (kind === 'GATE') audio.play('cast', 0.1);
     else if (kind === 'FLYSWORD' || kind === 'SHURI') audio.play('whoosh', 0.12);
     else if (kind === 'SHURI2') audio.play('whoosh', 0.04);

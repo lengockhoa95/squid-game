@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
-  GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, SOULS, SOUL_TIER, upgradePrice,
+  GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, upgradePrice,
   ARMOR, GUARDS, parseKit, shopOffers,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
   type WeaponId,
@@ -22,12 +22,11 @@ interface BagView {
   mount: string;
   mountHp: number;
   pending: string;
-  souls: number;
 }
 
 /** Gold, the weapon bag (1–4) and — between waves — the shop. */
 export function CastleShop({ net }: { net: MatchNetAdapter }) {
-  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '', souls: 0 });
+  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '' });
   const sig = useRef('');
   useAnimationFrame(() => {
     const state = net.getState();
@@ -35,10 +34,10 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     const castle = state?.castle;
     if (!me || !castle) return;
     const open = castle.breakUntil > 0;
-    const next = `${me.gold}|${me.bag}|${me.kit}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.souls}`;
+    const next = `${me.gold}|${me.bag}|${me.kit}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}`;
     if (next === sig.current) return;
     sig.current = next;
-    setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, souls: me.souls });
+    setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon });
   });
   // Open / closed: opens by itself when a break starts, B or the button toggles it any time.
   const [shopOpen, setShopOpen] = useState(false);
@@ -108,12 +107,6 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                 {b.gem && <i className="bag-gem" style={{ background: GEMS[b.gem].color }} title={GEMS[b.gem].name} />}
               </button>
             ) : null,
-          )}
-          {v.tier >= SOUL_TIER && (
-            <div className={`soul-gauge ${v.souls >= SOULS.max ? 'is-full' : ''}`} title={vi.castleSoulsHint}>
-              <span style={{ width: `${(Math.min(v.souls, SOULS.max) / SOULS.max) * 100}%` }} />
-              <b>{v.souls >= SOULS.max ? vi.castleSoulsFull : `${vi.castleSouls} ${v.souls}/${SOULS.max}`}</b>
-            </div>
           )}
         </div>
       )}

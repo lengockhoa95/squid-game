@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, SOULS, SOUL_TIER, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -397,6 +397,8 @@ export class Castle implements ServerMinigame {
     this.classes.onAttack(p, yaw, pitch, WEAPONS[weapon].ranged, t);
     // Thần Thoại: the weapon's ghost twin repeats the attack a moment later.
     if (!this.echoing && p.state.weaponTier >= ECHO_TIER && weapon !== 'FIST') this.echoes.push({ id, at: t + ECHO.delay, yaw, pitch });
+    // Pháp Tướng: the giant double repeats it in giant size.
+    if (!this.echoing && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor) && weapon !== 'FIST') this.avatarStrike(p, weapon, yaw, pitch, t);
   }
 
   /** Thần Thoại echoes due now: replay the attack (ECHO.mul damage), without touching the cooldown. */
@@ -422,15 +424,41 @@ export class Castle implements ServerMinigame {
     }
   }
 
-  /** Hồn Khí: a full soul gauge lets out Hồn Bạo around the player with the next attack. */
-  private soulBurst(p: GamePlayer, power: number, t: number): void {
+  /** Pháp Tướng's giant strike: a wide arc (melee) or a long piercing line (ranged). */
+  private avatarStrike(p: GamePlayer, weapon: WeaponId, yaw: number, pitch: number, t: number): void {
     const s = p.sim.state;
-    p.state.souls = 0;
-    this.ctx.flash?.('SOUL_BURST', p.id, s.x, s.z, s.x, s.z, s.y, SOULS.radius);
+    const w = weaponStats(weapon, p.state.weaponTier, parsePerks(p.state.perks));
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const ranged = WEAPONS[weapon].ranged;
+    const dmg = w.damage * AVATAR.mul * this.classes.damageMul(p, t);
+    const hitOne = (b: MonsterBrain): void => {
+      // The giant reaches a titan's nape easily.
+      const giant = NAPE[b.m.kind as MonsterKind] ? AVATAR.napeMul : 1;
+      this.damage(b, dmg * giant, p, t, { magic: true });
+    };
+    if (ranged) {
+      const cp = Math.cos(pitch);
+      const len = Math.min(AVATAR.lineLen, w.range * 1.2);
+      this.ctx.flash?.('AVATAR_STRIKE', p.id, s.x, s.z, s.x + fx * cp * len, s.z + fz * cp * len, 1, len);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const along = dx * fx + dz * fz;
+        if (along < 0 || along > len + this.radius(b) || Math.abs(dx * fz - dz * fx) > AVATAR.lineWidth + this.radius(b)) continue;
+        hitOne(b);
+      }
+      return;
+    }
+    this.ctx.flash?.('AVATAR_STRIKE', p.id, s.x, s.z, s.x + fx * AVATAR.arcRadius, s.z + fz * AVATAR.arcRadius, 0, AVATAR.arcRadius);
     for (const b of this.alive()) {
-      if (Math.hypot(b.m.x - s.x, b.m.z - s.z) > SOULS.radius + this.radius(b)) continue;
-      this.damage(b, power * SOULS.mul, p, t, { magic: true, ult: true });
-      if (p.state.element) this.elements.onWeaponHit(b, p, t);
+      const dx = b.m.x - s.x;
+      const dz = b.m.z - s.z;
+      const d = Math.hypot(dx, dz);
+      if (d > AVATAR.arcRadius + this.radius(b)) continue;
+      const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d || 1))));
+      if (d > this.radius(b) && ang > AVATAR.arcHalf) continue;
+      hitOne(b);
     }
   }
 
@@ -535,7 +563,6 @@ export class Castle implements ServerMinigame {
     if (this.classes.pierces(p)) w.pierce = true;
     this.attackReady.set(id, t + w.cooldown);
     if (this.echoing) w.damage *= ECHO.mul;
-    if (!this.echoing && p.state.weaponTier >= SOUL_TIER && p.state.souls >= SOULS.max) this.soulBurst(p, w.damage, t);
     const ults = ultimatesFor(perks, weapon, p.state.weaponTier);
     if (p.state.rage >= 1 && ults.length > 0) {
       p.state.rage = 0;
@@ -786,7 +813,6 @@ export class Castle implements ServerMinigame {
       bag[held] = { weapon, tier, gem: '' };
     }
     p.state.bag = bag.map(formatBagEntry).join(',');
-    if (p.state.weapon !== weapon) p.state.souls = 0;
     p.state.weapon = weapon;
     p.state.weaponTier = bag.find((b) => b.weapon === weapon)!.tier;
   }
@@ -963,7 +989,6 @@ export class Castle implements ServerMinigame {
     st.gold = Math.min(65535, st.gold + Math.floor(weaponPrice(old.weapon, old.tier) * GOLD.sellFrac));
     bag[slot] = { weapon: pend.weapon, tier: pend.tier, gem: '' };
     st.bag = bag.filter((b) => b !== null).map(formatBagEntry).join(',');
-    st.souls = 0;
     st.weapon = pend.weapon;
     st.weaponTier = pend.tier;
   }
@@ -2169,7 +2194,6 @@ export class Castle implements ServerMinigame {
     p.state.mount = '';
     p.state.mountHp = 0;
     p.state.mountReady = 0;
-    p.state.souls = 0;
     p.state.elementLevel = 1;
     p.state.moveMul = 1;
   }
@@ -3020,7 +3044,6 @@ export class Castle implements ServerMinigame {
       by.state.kit = formatKit(kit);
     }
     this.specials.onDeath(b, t);
-    if (by.state.weaponTier >= SOUL_TIER) by.state.souls = Math.min(SOULS.max, by.state.souls + 1);
     // Ngọc Độc: a monster dying of poison passes it on.
     if ((b.poisonUntil ?? 0) > t && (b.poisonStacks ?? 0) > 0) {
       for (const o of this.alive()) {
@@ -3386,6 +3409,8 @@ export class Castle implements ServerMinigame {
     const kit = parseKit(p.state.kit);
     // Giáp: less damage from the second level.
     if (kit.armor > 0) amount *= 1 - ARMOR[kit.armor - 1]!.reduce;
+    // Pháp Tướng takes part of every hit.
+    if (hasAvatar(p.state.weaponTier, kit.armor)) amount *= 1 - AVATAR.reduce;
     // Khiên: blocks part of what comes from the front.
     if (kit.guard && (fromX !== p.sim.state.x || fromZ !== p.sim.state.z)) {
       const s0 = p.sim.state;

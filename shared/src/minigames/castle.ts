@@ -688,7 +688,7 @@ export const RARITIES: readonly RarityInfo[] = [
   { name: 'Huyền thoại', color: '#c77dff', mul: 1.65, speed: 0.95 },
   { name: 'Truyền thuyết', color: '#ffb020', mul: 2.1, speed: 0.9 },
   { name: 'Thần Thoại', color: '#ff3b4f', mul: 2.6, speed: 0.88 },
-  { name: 'Hồn Khí', color: '#7cf7ff', mul: 3.1, speed: 0.85 },
+  { name: 'Pháp Tướng', color: '#ffe9a0', mul: 3.1, speed: 0.85 },
 ];
 export const MAX_TIER = RARITIES.length - 1;
 /** Truyền thuyết: the highest drop / shop tier, unlocks the weapon's ultimate. Higher only by upgrading. */
@@ -696,9 +696,15 @@ export const ULT_TIER = 3;
 /** Thần Thoại: a ghost twin of the weapon repeats every attack (ECHO.mul damage, ECHO.delay later). */
 export const ECHO_TIER = 4;
 export const ECHO = { mul: 0.6, delay: 0.16 } as const;
-/** Hồn Khí: kills feed souls; at SOULS.max the next attack lets out a Hồn Bạo blast. */
-export const SOUL_TIER = 5;
-export const SOULS = { max: 25, radius: 7, mul: 8 } as const;
+/**
+ * Pháp Tướng (top weapon tier + Giáp Vàng): a giant glowing double of your character stands behind
+ * you all the time — every attack of yours it repeats in giant size, and it takes part of the hits.
+ */
+export const AVATAR_TIER = 5;
+export const AVATAR = { armor: 3, reduce: 0.3, arcRadius: 5.5, arcHalf: 1.05, lineLen: 26, lineWidth: 1.3, mul: 1.1, napeMul: 2 } as const;
+export function hasAvatar(tier: number, armor: number): boolean {
+  return tier >= AVATAR_TIER && armor >= AVATAR.armor;
+}
 /** Gold to raise a weapon one tier with the shop's UPGRADE (the top two cost more). */
 export function upgradePrice(tier: number): number {
   return tier >= 4 ? 160 : tier >= 3 ? 90 : 25;
