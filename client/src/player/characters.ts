@@ -322,6 +322,9 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
   return null;
 }
 
+/** Boss weapons: their own colours win over the rarity glow. */
+const OWN_LOOK = /^(tint:|proc:(stonefist|mace|claw|darkstaff)$)/;
+
 /** Giáp colours by level (Da, Sắt, Vàng). */
 const ARMOR_COLORS = [0xc08a5a, 0xf0f2ff, 0xffd84a];
 
@@ -537,7 +540,7 @@ class KenneyBody implements CharacterBody {
     this.weaponName = model && !this.weapon ? '' : key;
     if (!this.weapon) return;
     this.weaponTop = new THREE.Box3().setFromObject(this.weapon).max.y;
-    this.glowWeapon(this.weapon, tier);
+    this.glowWeapon(this.weapon, tier, OWN_LOOK.test(model));
     // In the right fist. Kenney weapons stand up along +y; each one
     // gets its own grip: sword raised forward, spear level, bow upright, gun barrel forward.
     const g = WEAPON_GRIP[gripKey(model)] ?? WEAPON_GRIP['weapon-sword']!;
@@ -558,16 +561,20 @@ class KenneyBody implements CharacterBody {
   }
 
   /** Rarity glow: emissive tint + a soft halo; Truyền thuyết also leaves a golden swing trail. */
-  private glowWeapon(weapon: THREE.Object3D, tier: number): void {
+  private glowWeapon(weapon: THREE.Object3D, tier: number, own = false): void {
     if (tier <= 0) return;
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
-    const strength = [0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75;
+    // Boss weapons keep their own colours: only a faint rarity glow on top.
+    const strength = ([0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75) * (own ? 0.2 : 1);
     weapon.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
         const c = mt.clone() as THREE.MeshStandardMaterial;
-        if (c.emissive) c.emissive.copy(color).multiplyScalar(strength);
+        if (c.emissive) {
+          if (own) c.emissive.lerp(color, strength);
+          else c.emissive.copy(color).multiplyScalar(strength);
+        }
         this.weaponMats.push(c);
         return c;
       });
@@ -697,7 +704,11 @@ class KenneyBody implements CharacterBody {
       if (!mesh.isMesh) return;
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
         const c = mt.clone() as THREE.MeshStandardMaterial;
-        if (c.emissive) c.emissive.copy(color).multiplyScalar([0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75);
+        if (c.emissive) {
+          const strength = [0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75;
+          if (OWN_LOOK.test(model)) c.emissive.lerp(color, strength * 0.2);
+          else c.emissive.copy(color).multiplyScalar(strength);
+        }
         this.weaponMats.push(c);
         return c;
       });
