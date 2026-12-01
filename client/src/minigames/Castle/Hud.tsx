@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BOSS_NAMES, BOSS_PHASES, PHASE_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
-  type MonsterKind, type PerkId, type WeaponId,
+  type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS,
   maxHpFor, parseKit,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
@@ -242,7 +242,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
               <span className="perk-key">4</span>
               <em>★ {vi.castleAwaken} ★</em>
               <strong>{CLASSES[slow.classOffer].name}</strong>
-              <span className="perk-level">{CLASSES[slow.classOffer].needs.map((n) => PERKS[n].name).join(' + ')}</span>
+              <span className="perk-level">{CLASSES[slow.classOffer].needs.map((n) => (n.startsWith('GEM_') ? GEMS[n.slice(4) as GemId].name : PERKS[n as PerkId].name)).join(' + ')}</span>
               <span className="perk-desc">{vi.castlePassive}: {CLASSES[slow.classOffer].passive}</span>
               <span className="perk-ult is-next">R · {CLASSES[slow.classOffer].skill.name} ({CLASSES[slow.classOffer].skill.cooldown}s): {CLASSES[slow.classOffer].skill.desc}</span>
               <small>{vi.castleAwakenHint}</small>

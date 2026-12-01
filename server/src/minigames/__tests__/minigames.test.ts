@@ -855,6 +855,11 @@ describe('Castle (Thủ Thành)', () => {
     expect(classesReady({ HASTE: 3 }, 3, 3)).toEqual(['ELEM_BLADE']); // element level 3 is enough
     expect(classesReady({ HASTE: 3 }, 2, 3)).toEqual([]);
     expect(classesReady({ FORGE: 2, POWER: 3 }, 1, 3)).toContain('BLACKSMITH');
+    // Elemental classes ask for a gem in a weapon of the bag instead of the old element cards.
+    expect(classesReady({ CRIT: 3 }, 1, 3, ['ICE'])).toContain('FROST_ASSASSIN');
+    expect(classesReady({ CRIT: 3 }, 1, 3, [])).not.toContain('FROST_ASSASSIN');
+    expect(classesReady({}, 1, 3, ['ICE', 'FIRE'])).toContain('FROSTFIRE');
+    expect(classesReady({ POWER: 3 }, 1, 3, ['VOLT'])).toContain('THUNDER_GOD');
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);

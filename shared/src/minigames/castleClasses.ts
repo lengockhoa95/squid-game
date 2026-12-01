@@ -1,4 +1,7 @@
-import type { PerkId } from './castle.ts';
+import type { GemId, PerkId } from './castle.ts';
+
+/** A class requirement: a maxed card line, or a gem set in a weapon in your bag (GEM_ICE…). */
+export type ClassNeed = PerkId | `GEM_${GemId}`;
 
 /**
  * Thức Tỉnh (Thủ Thành): max out two card lines and you can awaken into a class. A class changes
@@ -12,8 +15,8 @@ export interface ClassInfo {
   id: ClassId;
   name: string;
   color: string;
-  /** The two card lines to max out. */
-  needs: readonly [PerkId, PerkId];
+  /** Two requirements: card lines to max out, or gems in your weapons. */
+  needs: readonly [ClassNeed, ClassNeed];
   passive: string;
   skill: { name: string; desc: string; cooldown: number };
 }
@@ -45,7 +48,7 @@ export const CLASSES: Readonly<Record<ClassId, ClassInfo>> = {
     skill: { name: 'Thiên Thương', desc: 'Giáo khổng lồ từ trời cắm xuống chỗ ngắm: nổ 5m, ghim choáng 2 giây', cooldown: 14 },
   },
   VOLT_GUNNER: {
-    id: 'VOLT_GUNNER', name: 'Lôi Xạ Thủ', color: '#ffe14a', needs: ['BOUNCE', 'STORM'],
+    id: 'VOLT_GUNNER', name: 'Lôi Xạ Thủ', color: '#ffe14a', needs: ['BOUNCE', 'GEM_VOLT'],
     passive: 'Đòn trúng phóng sét nảy dây chuyền qua 5 quái',
     skill: { name: 'Lưới Sét', desc: 'Quả cầu sét tại chỗ ngắm, 4 giây giật 6 tia mỗi 0,3 giây', cooldown: 14 },
   },
@@ -60,12 +63,12 @@ export const CLASSES: Readonly<Record<ClassId, ClassInfo>> = {
     skill: { name: 'Thánh Vực', desc: 'Vòng thánh 8m 6 giây: hồi máu, dựng dậy đồng đội gục; quái chậm & mất máu', cooldown: 25 },
   },
   FROST_ASSASSIN: {
-    id: 'FROST_ASSASSIN', name: 'Sát Thủ Băng', color: '#9ff0ff', needs: ['FROST', 'CRIT'],
+    id: 'FROST_ASSASSIN', name: 'Sát Thủ Băng', color: '#9ff0ff', needs: ['CRIT', 'GEM_ICE'],
     passive: 'Chí mạng vào quái đang đóng băng: vỡ tan ngay (trừ boss)',
     skill: { name: 'Băng Ảnh Tập Kích', desc: 'Lướt qua 6 quái gần nhất: mỗi con ăn chí mạng và đóng băng', cooldown: 12 },
   },
   INFERNO: {
-    id: 'INFERNO', name: 'Hỏa Ngục Sứ', color: '#ff7a2f', needs: ['BURN', 'BLAST'],
+    id: 'INFERNO', name: 'Hỏa Ngục Sứ', color: '#ff7a2f', needs: ['BLAST', 'GEM_FIRE'],
     passive: 'Quái chết khi đang cháy nổ lan lửa sang quái gần (dây chuyền)',
     skill: { name: 'Thiên Thạch', desc: 'Thiên thạch rơi xuống chỗ ngắm, nổ 7m, biển lửa 5 giây', cooldown: 18 },
   },
@@ -80,12 +83,12 @@ export const CLASSES: Readonly<Record<ClassId, ClassInfo>> = {
     skill: { name: 'Vạn Ảnh', desc: '4 bóng ảnh quanh bạn 6 giây, lặp lại mọi đòn (mỗi bóng 50%)', cooldown: 15 },
   },
   THUNDER_GOD: {
-    id: 'THUNDER_GOD', name: 'Lôi Thần', color: '#fff27a', needs: ['STORM', 'POWER'],
+    id: 'THUNDER_GOD', name: 'Lôi Thần', color: '#fff27a', needs: ['POWER', 'GEM_VOLT'],
     passive: 'Cứ đòn thứ 3 sét giáng xuống, đánh vùng quanh mục tiêu',
     skill: { name: 'Lôi Thần Giáng', desc: 'Lao tới chỗ ngắm cùng cột sét: nổ 6m, choáng 2 giây, 5 giây sét tự đánh quanh bạn', cooldown: 16 },
   },
   FROSTFIRE: {
-    id: 'FROSTFIRE', name: 'Băng Hỏa Song Tuyệt', color: '#ff9adf', needs: ['FROST', 'BURN'],
+    id: 'FROSTFIRE', name: 'Băng Hỏa Song Tuyệt', color: '#ff9adf', needs: ['GEM_ICE', 'GEM_FIRE'],
     passive: 'Đánh xen kẽ băng/lửa; quái dính cả hai bị Sốc Nhiệt x3 sát thương',
     skill: { name: 'Băng Hỏa Luân', desc: 'Cầu băng và cầu lửa xoay quanh bạn 6 giây, chạm cả hai thì nổ Sốc Nhiệt', cooldown: 15 },
   },
@@ -115,10 +118,14 @@ export const FORGE_MAX_PICKS = 2;
 export const ELEMENT_CLASS_LEVEL = 3;
 
 /**
- * Classes whose two card lines are maxed. Cards need PERK_MAX; ELEM needs element level
- * ELEMENT_CLASS_LEVEL, FORGE FORGE_MAX_PICKS picks.
+ * Classes whose two requirements are met. Cards need PERK_MAX; ELEM needs element level
+ * ELEMENT_CLASS_LEVEL, FORGE FORGE_MAX_PICKS picks; GEM_x a weapon in the bag with that gem.
  */
-export function classesReady(perks: Partial<Record<PerkId, number>>, elementLevel: number, perkMax: number): ClassId[] {
-  const maxed = (id: PerkId): boolean => (id === 'ELEM' ? elementLevel >= ELEMENT_CLASS_LEVEL : id === 'FORGE' ? (perks.FORGE ?? 0) >= FORGE_MAX_PICKS : (perks[id] ?? 0) >= perkMax);
+export function classesReady(perks: Partial<Record<PerkId, number>>, elementLevel: number, perkMax: number, gems: readonly string[] = []): ClassId[] {
+  const maxed = (id: ClassNeed): boolean =>
+    id.startsWith('GEM_') ? gems.includes(id.slice(4))
+      : id === 'ELEM' ? elementLevel >= ELEMENT_CLASS_LEVEL
+        : id === 'FORGE' ? (perks.FORGE ?? 0) >= FORGE_MAX_PICKS
+          : (perks[id as PerkId] ?? 0) >= perkMax;
   return CLASS_IDS.filter((c) => CLASSES[c].needs.every(maxed));
 }

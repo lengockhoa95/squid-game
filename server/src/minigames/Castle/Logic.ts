@@ -1218,7 +1218,7 @@ export class Castle implements ServerMinigame {
         if (st.perkOffer !== '' || st.classOffer !== '' || !pay(price)) return;
         st.perkOffer = this.dealPerks(p).join(',');
         if (st.heroClass === '') {
-          const ready = classesReady(parsePerks(st.perks), st.elementLevel, PERK_MAX);
+          const ready = classesReady(parsePerks(st.perks), st.elementLevel, PERK_MAX, this.bagGems(st));
           st.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
         }
         return;
@@ -1954,6 +1954,11 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Gems set in the weapons of a bag (Thức Tỉnh requirements). */
+  private bagGems(st: { bag: string }): string[] {
+    return parseShop(st.bag).map((e) => e?.gem ?? '').filter(Boolean);
+  }
+
   /** Bát Môn: any gate open — immune to every status. */
   immune(p: GamePlayer): boolean {
     return (this.gates.get(p.id)?.level ?? 0) > 0;
@@ -2399,7 +2404,7 @@ export class Castle implements ServerMinigame {
       if (p.state.roundState !== 'ACTIVE') continue;
       p.state.perkOffer = this.dealPerks(p).join(',');
       if (p.state.heroClass === '') {
-        const ready = classesReady(parsePerks(p.state.perks), p.state.elementLevel, PERK_MAX);
+        const ready = classesReady(parsePerks(p.state.perks), p.state.elementLevel, PERK_MAX, this.bagGems(p.state));
         p.state.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
       }
       p.state.gold += GOLD.waveBonus;
@@ -3467,38 +3472,6 @@ export class Castle implements ServerMinigame {
         for (const o of this.ctx.players) {
           if (o === by || o.state.downed || Math.hypot(o.sim.state.x - by.sim.state.x, o.sim.state.z - by.sim.state.z) > 6) continue;
           o.state.hp = Math.min(this.maxHp(o), o.state.hp + whole);
-        }
-      }
-    }
-    const frost = perks.FROST ?? 0;
-    if (frost > 0 && b.m.state !== 'DIE') {
-      b.frostMul = Math.max(0.25, 1 - ELEMENTAL.frostSlow * frost);
-      b.frostUntil = t + ELEMENTAL.frostSeconds;
-      b.frostStacks++;
-      if (b.frostStacks >= ELEMENTAL.freezeStacks) {
-        b.frostStacks = 0;
-        b.stunUntil = Math.max(b.stunUntil, t + ELEMENTAL.freezeSeconds * (isBoss(b.m.kind) ? 0.3 : 1));
-      }
-    }
-    const burn = perks.BURN ?? 0;
-    if (burn > 0 && b.m.state !== 'DIE') {
-      b.burnUntil = t + ELEMENTAL.burnSeconds;
-      b.burnDps = Math.max(b.burnDps, dealt * ELEMENTAL.burnDpsMul * burn);
-      b.burnBy = by;
-    }
-    const storm = perks.STORM ?? 0;
-    if (storm > 0) {
-      const n = (this.storm.get(by.id) ?? 0) + 1;
-      this.storm.set(by.id, n);
-      if (n % Math.max(2, ELEMENTAL.stormEvery - storm) === 0 && b.m.state !== 'DIE') {
-        this.ctx.flash?.('BOLT', by.id, b.m.x, b.m.z);
-        this.damage(b, ELEMENTAL.stormDamage * storm, by, t, { magic: true });
-        if (storm >= PERK_MAX) {
-          // Level 3: the lightning jumps to two more monsters.
-          for (const o of this.alive().filter((x) => x !== b).sort((x, y) => Math.hypot(x.m.x - b.m.x, x.m.z - b.m.z) - Math.hypot(y.m.x - b.m.x, y.m.z - b.m.z)).slice(0, 2)) {
-            this.ctx.flash?.('BOLT', by.id, o.m.x, o.m.z);
-            this.damage(o, ELEMENTAL.stormDamage * storm * 0.6, by, t, { magic: true });
-          }
         }
       }
     }

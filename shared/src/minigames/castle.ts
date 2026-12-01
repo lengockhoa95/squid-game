@@ -849,8 +849,8 @@ export function rollRarity(wave: number, r: number): number {
 
 export type PerkId =
   | 'POWER' | 'HASTE' | 'REACH' | 'CRIT' | 'TORNADO' | 'BOUNCE' | 'PIERCE'
-  | 'VAMP' | 'FROST' | 'BURN' | 'STORM' | 'BLAST' | 'FORGE' | 'ELEM';
-export const PERK_IDS: readonly PerkId[] = ['POWER', 'HASTE', 'REACH', 'CRIT', 'TORNADO', 'BOUNCE', 'PIERCE', 'VAMP', 'FROST', 'BURN', 'STORM', 'BLAST', 'FORGE', 'ELEM'];
+  | 'VAMP' | 'BLAST' | 'FORGE' | 'ELEM';
+export const PERK_IDS: readonly PerkId[] = ['POWER', 'HASTE', 'REACH', 'CRIT', 'TORNADO', 'BOUNCE', 'PIERCE', 'VAMP', 'BLAST', 'FORGE', 'ELEM'];
 
 /** Nguyên tố: 5 levels per element (the "Nâng Nguyên Tố" card); level 5 is the awakening. */
 export const ELEMENT_MAX_LEVEL = 5;
@@ -885,9 +885,6 @@ export const PERKS: Readonly<Record<PerkId, PerkInfo>> = {
   BOUNCE: { id: 'BOUNCE', name: 'Đạn Nảy', color: '#ffa94d', desc: 'Đạn/tên trúng quái nảy sang thêm 1 con mỗi cấp' },
   PIERCE: { id: 'PIERCE', name: 'Thương Xuyên Thấu', color: '#ff7bd5', desc: 'Đòn cận chiến đâm xuyên một đường dài, trúng mọi quái trên đường' },
   VAMP: { id: 'VAMP', name: 'Hút Máu', color: '#ff4f6d', desc: 'Mỗi đòn trúng hồi máu (cấp 3: hồi cả đồng đội gần)' },
-  FROST: { id: 'FROST', name: 'Băng Giá', color: '#8fe3ff', desc: 'Đòn đánh làm quái chậm; trúng 3 lần thì đóng băng' },
-  BURN: { id: 'BURN', name: 'Lửa Thiêu', color: '#ff8a2f', desc: 'Đòn đánh đốt cháy quái mất máu theo thời gian' },
-  STORM: { id: 'STORM', name: 'Sấm Truyền', color: '#ffe14a', desc: 'Cứ vài đòn lại gọi sét đánh xuống mục tiêu' },
   BLAST: { id: 'BLAST', name: 'Bùng Nổ', color: '#ff5a2f', desc: 'Quái bạn giết nổ tung, gây sát thương lan' },
   ELEM: { id: 'ELEM', name: 'Nâng Nguyên Tố', color: '#c77dff', desc: 'Nguyên tố lên 1 bậc (tối đa 5)' },
   FORGE: { id: 'FORGE', name: 'Rèn Vũ Khí', color: '#ffb020', desc: 'Nâng vũ khí đang cầm lên 1 bậc (tối đa Huyền thoại)' },
