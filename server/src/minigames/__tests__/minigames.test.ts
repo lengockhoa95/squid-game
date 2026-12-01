@@ -860,6 +860,14 @@ describe('Castle (Thủ Thành)', () => {
     expect(classesReady({ CRIT: 3 }, 1, 3, [])).not.toContain('FROST_ASSASSIN');
     expect(classesReady({}, 1, 3, ['ICE', 'FIRE'])).toContain('FROSTFIRE');
     expect(classesReady({ POWER: 3 }, 1, 3, ['VOLT'])).toContain('THUNDER_GOD');
+    // Card-pick preview: which classes a card leads to, progress as it would be after taking it.
+    const { classPaths } = await import('@sp/shared');
+    const CLASSES_NEEDING_VAMP = Object.values(CLASSES).filter((c) => (c.needs as readonly string[]).includes('VAMP')).map((c) => c.id as string);
+    const crit = classPaths('CRIT', { CRIT: 2 }, 1, 3, ['ICE']);
+    expect(crit[0]!.id).toBe('FROST_ASSASSIN'); // closest: this pick completes it
+    expect(crit[0]!.left).toBe(0);
+    expect(crit.map((c) => c.id)).toEqual(expect.arrayContaining(['SHADOW_BLADE', 'DEADEYE']));
+    expect(classPaths('VAMP', {}, 1, 3).every((c) => CLASSES_NEEDING_VAMP.includes(c.id))).toBe(true);
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);

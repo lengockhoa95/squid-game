@@ -129,3 +129,36 @@ export function classesReady(perks: Partial<Record<PerkId, number>>, elementLeve
           : (perks[id as PerkId] ?? 0) >= perkMax;
   return CLASS_IDS.filter((c) => CLASSES[c].needs.every(maxed));
 }
+
+/** One requirement's progress toward a class (for the card-pick preview). */
+export interface NeedProgress {
+  need: ClassNeed;
+  have: number;
+  max: number;
+  done: boolean;
+}
+
+/**
+ * Chọn thẻ → hướng lớp nào: the classes card `pick` leads toward, with each requirement's progress
+ * as it would be after taking it, closest first (fewest steps left). Classes it does not feed are left out.
+ */
+export function classPaths(
+  pick: PerkId, perks: Partial<Record<PerkId, number>>, elementLevel: number, perkMax: number, gems: readonly string[] = [],
+): Array<{ id: ClassId; needs: NeedProgress[]; left: number }> {
+  const progress = (n: ClassNeed): NeedProgress => {
+    if (n.startsWith('GEM_')) {
+      const done = gems.includes(n.slice(4));
+      return { need: n, have: done ? 1 : 0, max: 1, done };
+    }
+    const bump = n === pick ? 1 : 0;
+    const have = n === 'ELEM' ? elementLevel + bump : (perks[n as PerkId] ?? 0) + bump;
+    const max = n === 'ELEM' ? ELEMENT_CLASS_LEVEL : n === 'FORGE' ? FORGE_MAX_PICKS : perkMax;
+    return { need: n, have: Math.min(have, max), max, done: have >= max };
+  };
+  return CLASS_IDS.filter((c) => (CLASSES[c].needs as readonly string[]).includes(pick))
+    .map((id) => {
+      const needs = CLASSES[id].needs.map(progress);
+      return { id, needs, left: needs.reduce((s, p) => s + (p.max - p.have), 0) };
+    })
+    .sort((a, b) => a.left - b.left);
+}

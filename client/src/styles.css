@@ -1108,3 +1108,10 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .castle-shop-backdrop .shop-item { min-height: 64px; padding: 8px 12px; }
 .shop-hint { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255, 210, 63, 0.5); background: linear-gradient(90deg, rgba(255, 210, 63, 0.16), rgba(255, 210, 63, 0.04)); color: #ffe9a0; font-size: 13px; font-weight: 600; }
 .shop-hint.is-on { border-color: #ffd23f; background: rgba(255, 210, 63, 0.3); color: #fff; font-weight: 800; }
+/* Card pick: which Thức Tỉnh class a card leads toward. */
+.perk-paths { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.18); }
+.perk-path { display: flex; flex-direction: column; font-size: 12px; line-height: 1.3; }
+.perk-path b { color: var(--cls); }
+.perk-path small { opacity: 0.75; font-size: 11px; }
+.perk-path em { font-style: normal; color: #ffd23f; font-weight: 800; }
+.perk-path.is-ready b { text-shadow: 0 0 8px var(--cls); }

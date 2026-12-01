@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BOSS_NAMES, BOSS_PHASES, PHASE_NAMES, CLASSES, COMBO, isClassId, ELEMENT_MAX_LEVEL, ELEMENT_TIERS, ENGINE, PERKS, enginePoint, SIDES, SIDE_NAMES, PERK_MAX, PLAYER_HP, RARITIES, WEAPONS, isBoss, isBossWave, isPerkId, isWeaponId, parsePerks, ultimatesFor, vi,
-  type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS,
+  type MonsterKind, type PerkId, type WeaponId, type GemId, GEMS, classPaths, parseShop,
   maxHpFor, parseKit,
 } from '@sp/shared';
 import { ElementPicker } from '../../elements/ElementHud.tsx';
@@ -14,6 +14,8 @@ interface Slow {
   weapon: WeaponId;
   tier: number;
   perks: string;
+  /** Bag (for the gems Thức Tỉnh classes ask for). */
+  bag: string;
   offer: PerkId[];
   breakLeft: number;
   boss: string;
@@ -29,7 +31,7 @@ interface Slow {
   heroClass: string;
 }
 
-const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
+const EMPTY: Slow = { bossPhase: 1, wave: '', weapon: 'FIST', tier: 0, perks: '', bag: '', offer: [], breakLeft: 0, boss: '', downed: false, downLeft: 0, warn: '', element: '', elemLevel: 1, classOffer: '', heroClass: '' };
 
 /**
  * Thủ Thành HUD: wave / boss bar, gate HP, weapon (rarity colour), weapon skill levels, rage meter
@@ -157,10 +159,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const bossName = d ? `${BOSS_NAMES[d.kind as MonsterKind] ?? vi.castleDragon}${d.n > 1 ? ` ×${d.n}` : ''}` : '';
     const bossPhase = d ? d.phase || 1 : 1;
     const warn = castle.sides === '' ? '' : castle.sides.split(',').map((i) => SIDE_NAMES[SIDES[Number(i)] ?? 'N']).join(' + ');
-    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}`;
+    const next = `${waveText}|${weapon}|${me.weaponTier}|${me.perks}|${me.perkOffer}|${breakLeft}|${bossName}|${me.downed}|${downLeft}|${warn}|${me.element}|${me.elementLevel}|${me.classOffer}|${me.heroClass}|${bossPhase}|${me.bag}`;
     if (next === sig.current) return;
     sig.current = next;
-    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase });
+    setSlow({ wave: waveText, weapon, tier: me.weaponTier, perks: me.perks, offer: me.perkOffer.split(',').filter(isPerkId), breakLeft, boss: bossName, downed: me.downed, downLeft, warn, element: me.element, elemLevel: me.elementLevel || 1, classOffer: me.classOffer, heroClass: me.heroClass, bossPhase, bag: me.bag });
   });
 
   // Keys 1/2/3 pick a card (the pointer is usually locked, so clicking the HUD is not possible).
@@ -180,6 +182,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   }, [slow.offer, slow.classOffer, net]);
 
   const perks = parsePerks(slow.perks);
+  const gems = parseShop(slow.bag).map((e) => e?.gem ?? '').filter(Boolean);
   const ults = ultimatesFor(perks, slow.weapon, slow.tier);
   const w = WEAPONS[slow.weapon];
   return (
@@ -233,6 +236,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
                   </span>
                   <span className="perk-desc">{id === 'ELEM' ? ELEMENT_TIERS[slow.element]?.[slow.elemLevel] ?? info.desc : info.desc}</span>
                   {info.ult && <span className={`perk-ult ${lv + 1 >= PERK_MAX ? 'is-next' : ''}`}>Cấp {PERK_MAX}: {info.ult.name} — {info.ult.desc}</span>}
+                  {!isClassId(slow.heroClass) && <ClassPaths pick={id} perks={perks} elemLevel={slow.elemLevel} gems={gems} />}
                 </button>
               );
             })}
@@ -290,5 +294,23 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
         <p className="hud-tip">{vi.castleHint}</p>
       </div>
     </>
+  );
+}
+
+/** Under a card: the classes it leads toward and how close each would be after taking it. */
+export function ClassPaths({ pick, perks, elemLevel, gems }: { pick: PerkId; perks: Partial<Record<PerkId, number>>; elemLevel: number; gems: readonly string[] }) {
+  const paths = classPaths(pick, perks, elemLevel, PERK_MAX, gems).slice(0, 2);
+  if (paths.length === 0) return null;
+  const label = (n: string): string => (n.startsWith('GEM_') ? GEMS[n.slice(4) as GemId].name : n === 'ELEM' ? vi.castleElemLevel : PERKS[n as PerkId].name);
+  return (
+    <span className="perk-paths">
+      {paths.map((c) => (
+        <span key={c.id} className={`perk-path ${c.left === 0 ? 'is-ready' : ''}`} style={{ '--cls': CLASSES[c.id].color } as CSSProperties}>
+          <b>→ {CLASSES[c.id].name}</b>
+          {c.left === 0 ? <em> · THỨC TỈNH ĐƯỢC!</em> : null}
+          <small>{c.needs.map((n) => `${label(n.need)} ${n.need.startsWith('GEM_') ? (n.done ? '✓' : '✗') : `${n.have}/${n.max}`}`).join(' · ')}</small>
+        </span>
+      ))}
+    </span>
   );
 }
