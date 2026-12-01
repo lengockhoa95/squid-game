@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
-import { COLOSSUS, MONSTERS, NAPE, THIEN_DE } from '@sp/shared';
+import { COLOSSUS, MIMIC, MONSTERS, NAPE, THIEN_DE, WEAPONS, isMimic, isWeaponId } from '@sp/shared';
 import { ARMOR_CHARACTER, COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, TITAN_L_CHARACTER, TITAN_S_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
 
 /**
@@ -183,7 +183,7 @@ export class MonsterModel {
   private tinted: THREE.MeshPhongMaterial[] = [];
   private readonly baseColors: THREE.Color[] = [];
 
-  constructor(kind: MonsterKind | Exclude<MountId, 'SWORD'>, fallbackMaterial: THREE.Material, materials?: MaterialLibrary, opts: { mount?: boolean } = {}) {
+  constructor(kind: MonsterKind | Exclude<MountId, 'SWORD'>, fallbackMaterial: THREE.Material, materials?: MaterialLibrary, opts: { mount?: boolean; weapon?: string } = {}) {
     if (kind === 'COLOSSUS' && materials) {
       const body = createNamedBody(materials, COLOSSUS_CHARACTER);
       if (body) {
@@ -234,6 +234,32 @@ export class MonsterModel {
         return;
       }
     }
+    if (isMimic(kind) && materials) {
+      // Kẻ Sao Chép: a small golden double (Thiên Đế's look) holding its copied weapon as it is.
+      const body = createNamedBody(materials, ARMOR_CHARACTER);
+      if (body) {
+        this.body = body;
+        this.bodySpeed = kind === 'MIMIC_L' ? 2 : 3.2;
+        const shooter = kind === 'MIMIC_SHOT';
+        const gold = new THREE.MeshLambertMaterial({
+          color: shooter ? 0xfff2c0 : 0xffe08a, emissive: kind === 'MIMIC_L' ? 0xff8a20 : 0xffb020, emissiveIntensity: 0.3, transparent: true, opacity: 0.86,
+        });
+        this.ownedMaterials.push(gold);
+        body.group.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.material = gold;
+        });
+        this.tinted.push(gold as unknown as THREE.MeshPhongMaterial);
+        this.baseColors.push(gold.color.clone());
+        const w = opts.weapon && isWeaponId(opts.weapon) ? opts.weapon : 'SWORD';
+        body.setWeapon(WEAPONS[w].model, 1);
+        this.mimic = { ranged: WEAPONS[w].ranged, t: 0 };
+        body.group.scale.setScalar((kind === 'MIMIC_L' ? MIMIC.heightL : MIMIC.height) / 1.14);
+        this.root.add(body.group);
+        return;
+      }
+    }
     if ((kind === 'TITAN_S' || kind === 'TITAN_L') && materials) {
       const body = createNamedBody(materials, kind === 'TITAN_S' ? TITAN_S_CHARACTER : TITAN_L_CHARACTER);
       if (body) {
@@ -262,7 +288,7 @@ export class MonsterModel {
         : kind === 'MINOTAUR' || kind === 'COLOSSUS' || kind === 'ARCHER' || kind === 'SHIELD' ? 'SKELETON'
           : kind === 'SPIDERLING' ? 'SPIDER'
             : kind === 'WOLF_ALPHA' ? 'WOLF'
-            : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' ? 'SKELETON' // fallback if the Kenney body is missing
+            : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' || kind === 'MIMIC' || kind === 'MIMIC_SHOT' || kind === 'MIMIC_L' ? 'SKELETON' // fallback if the Kenney body is missing
               : kind;
     this.kind = fbx;
     const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : SIZE[kind] ?? FILES[fbx].height;
@@ -482,6 +508,8 @@ export class MonsterModel {
   private time = 0;
   /** Thiên Đế's halo (found once, not searched every frame). */
   private halo: THREE.Object3D | null = null;
+  /** Kẻ Sao Chép: its weapon is ranged; time since its last swing / shot. */
+  private mimic: { ranged: boolean; t: number } | null = null;
 
   /** Stone skin with a molten glow (own material copies; tint / glow / hit flash work on them). */
   private stoneSkin(group: THREE.Object3D): void {
@@ -559,7 +587,10 @@ export class MonsterModel {
 
   play(anim: MonsterAnim): void {
     if (this.body) {
-      if (anim === 'attack' && this.bodyAnim !== 'attack') this.body.attack(false);
+      if (anim === 'attack' && this.bodyAnim !== 'attack') {
+        this.body.attack(this.mimic?.ranged ?? false);
+        if (this.mimic) this.mimic.t = 0;
+      }
       if (anim === 'die') this.body.setPose('fallen');
       this.bodyAnim = anim;
       return;
@@ -580,6 +611,14 @@ export class MonsterModel {
     this.mixer?.update(dt);
     this.onUpdate?.(dt);
     if (this.body) {
+      // Kẻ Sao Chép keeps swinging / shooting while it stays on the attack.
+      if (this.mimic && this.bodyAnim === 'attack') {
+        this.mimic.t += dt;
+        if (this.mimic.t >= 1) {
+          this.mimic.t = 0;
+          this.body.attack(this.mimic.ranged);
+        }
+      }
       const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? this.bodySpeed : 0;
       this.body.animate(dt, speed, true);
     }

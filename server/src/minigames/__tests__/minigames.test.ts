@@ -519,6 +519,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players);
     let t = run(game, players, 0, CASTLE.prepSeconds + 12);
     const [a, b] = players as [typeof players[0], typeof players[0]];
     const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
@@ -619,6 +620,7 @@ describe('Castle (Thủ Thành)', () => {
     const { ctx, players, match } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
+    groundStart(players);
     const p = players[0]!;
     // Standing in the yard south of the keep, aiming at its wall (north, slightly up).
     p.sim.reset(0, 9, Math.PI);
@@ -636,7 +638,10 @@ describe('Castle (Thủ Thành)', () => {
     expect(HOOK.cooldown).toBeGreaterThan(1);
     // A bat flying high: a level shot misses, an upward shot hits.
     let t = run(game, players, 2.2, CASTLE.prepSeconds + 12);
-    const m = match.castle!.monsters.find((mm) => mm.state !== 'DIE')!;
+    // A bat in the open yard east of the keep (placed, so walls never get in the way).
+    const bat = (game as unknown as { spawn(kind: string, t: number, hpMul: number, side: number, at?: { x: number; z: number }): { m: { x: number; z: number; y: number; hp: number }; stunUntil: number } }).spawn('BAT', t, 5, 1, { x: 9, z: 0 });
+    bat.stunUntil = t + 99;
+    const m = bat.m;
     p.state.weapon = 'GUN';
     p.sim.reset(m.x, m.z + 8, Math.PI);
     m.y = 6;
@@ -1066,7 +1071,7 @@ describe('Castle (Thủ Thành)', () => {
   it('wave themes: the waves bring the new monsters, with themed banners; about 30% more monsters', async () => {
     const { castleWave, waveTheme, MONSTER_NAMES } = await import('@sp/shared');
     const seen = new Set<string>();
-    for (let w = 1; w <= 15; w++) for (const x of castleWave(w, 2, 15)) seen.add(x.kind);
+    for (let w = 1; w <= 30; w++) for (const x of castleWave(w, 2, 30)) seen.add(x.kind);
     for (const k of Object.keys(MONSTER_NAMES)) if (k !== 'SPIDERLING') expect(seen.has(k), k).toBe(true);
     expect(waveTheme(3)?.night).toBe(true); // every 3rd wave is a night
     expect(waveTheme(6)?.night).toBe(true);
@@ -1474,6 +1479,40 @@ describe('Castle (Thủ Thành)', () => {
     expect(boss.count).toBe(DRAGON_FLIGHT);
   });
 
+  it('Đêm của Kẻ Sao Chép: golden doubles copy a weapon (same pick everywhere), shooters fire their copied shot', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { WAVE_THEMES, MIMIC, mimicWeapon, WEAPONS } = await import('@sp/shared');
+    expect(WAVE_THEMES.some((th) => th.night && th.mix.some(([k]) => k === 'MIMIC'))).toBe(true);
+    for (let id = 1; id < 40; id++) {
+      expect(MIMIC.melee).toContain(mimicWeapon('MIMIC', id));
+      expect(WEAPONS[mimicWeapon('MIMIC_SHOT', id)].ranged).toBe(true);
+      expect(mimicWeapon('MIMIC', id)).toBe(mimicWeapon('MIMIC', id));
+    }
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    const p = players[0]!;
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner;
+    const { sidePoint } = await import('@sp/shared');
+    p.sim.reset(sidePoint(0, 9, 0).x, sidePoint(0, 9, 0).z, 0);
+    g.spawn('MIMIC_SHOT', t, 1, 0, sidePoint(0, 9, 9));
+    t = run(game, players, t, 4);
+    expect(kinds).toContain('MIMIC_SHOT');
+  });
+
+  it('the break gives at least 10 s to shop once everyone picked a card', async () => {
+    const { CASTLE } = await import('@sp/shared');
+    expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);
+    expect(CASTLE.breakSeconds).toBeGreaterThan(CASTLE.readySeconds);
+  });
+
   it('Truyền thuyết: the bow rains arrows every 4th shot, the frost gun leaves icy ground', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { LEGEND } = await import('@sp/shared');
@@ -1724,7 +1763,7 @@ describe('Castle (Thủ Thành)', () => {
     g.damage(big, 10, p, t, { weapon: true });
     expect(h0 - big.m.hp).toBeCloseTo(30, 0);
     const night = WAVE_THEMES.findIndex((x) => x.night && x.name.includes('TITAN'));
-    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(5);
+    expect(WAVE_THEMES.filter((x) => x.night).length).toBe(6);
     expect(night).toBeGreaterThanOrEqual(0);
     let w = 1;
     while (waveTheme(w) !== WAVE_THEMES[night]) w++;

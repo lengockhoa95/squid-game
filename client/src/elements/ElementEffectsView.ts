@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_FX, ENGINE, SLOT_LOOKS, WEAPONS, createElementField, type ElementField } from '@sp/shared';
+import { ELEMENT_FX, ENGINE, SLOT_LOOKS, WEAPONS, createElementField, mimicWeapon, type ElementField } from '@sp/shared';
 import type { ElementEffect, MatchState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { ResourceTracker } from '../core/ResourceTracker.ts';
@@ -37,6 +37,16 @@ interface StatusMarks {
 const ORB_COLOR: Record<string, number> = {
   EARTH: 0xc9a27e, WATER: 0x3a9fff, THUNDER: 0xfff27a, WIND: 0x7bffb0, FIRE: 0xff7a2f, SWAP: 0xd27dff, CLONE: 0x7bffb0, BLINK: 0x9b7bff, DARK: 0x8a5aff,
 };
+/** Xạ Thủ Sao Chép shots per copied weapon: colour, streak length / width, head glow, pellets. */
+const MIMIC_SHOT_LOOK: Partial<Record<string, { color: number; length: number; width: number; glow: number; count: number }>> = {
+  BOW: { color: 0xfff0c0, length: 1.6, width: 0.12, glow: 0.5, count: 1 },
+  GUN: { color: 0xffb040, length: 2, width: 0.14, glow: 0.7, count: 1 },
+  SHOTGUN: { color: 0xffa030, length: 1.2, width: 0.12, glow: 0.5, count: 4 },
+  CROSSBOW: { color: 0xffffff, length: 3.2, width: 0.16, glow: 0.8, count: 1 },
+  LASER: { color: 0x6ff7ff, length: 4, width: 0.22, glow: 1, count: 1 },
+  STAFF: { color: 0xff7a2f, length: 1, width: 0.35, glow: 1.6, count: 1 },
+};
+
 export class ElementEffectsView {
   readonly root = new THREE.Group();
   readonly field: ElementField = createElementField();
@@ -325,6 +335,7 @@ export class ElementEffectsView {
       case 'BOULDER':
       case 'FLAME':
       case 'MSHOT':
+      case 'MIMIC_SHOT':
       case 'EXPLODE':
       case 'GATE_BREAK':
       case 'ENRAGE':
@@ -629,6 +640,23 @@ export class ElementEffectsView {
         const from = this.tmpA.set(e.x, e.y1, e.z).clone();
         const to = this.tmpB.set(e.x2, e.y2, e.z2).clone();
         fx.streak('trace_01', 0xff4f3f, from, to, 26, 2.2, 0.8, () => fx.sparks(to, 0xff6a4f, 4, 2.5), 0.7);
+        break;
+      }
+      case 'MIMIC_SHOT': {
+        // Xạ Thủ Sao Chép: the copied weapon's look, at arrow speed (still dodgeable).
+        const id = Number(e.owner.slice(1)) || 0;
+        const w = mimicWeapon('MIMIC_SHOT', id);
+        const look = MIMIC_SHOT_LOOK[w] ?? MIMIC_SHOT_LOOK.BOW!;
+        const from = this.tmpA.set(e.x, e.y1, e.z).clone();
+        const to = this.tmpB.set(e.x2, e.y2, e.z2).clone();
+        this.weapons.muzzle(from, to.clone().sub(from).normalize(), look.color, look.glow);
+        for (let k = 0; k < look.count; k++) {
+          const end = k === 0 ? to : to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.4));
+          fx.streak('trace_01', look.color, from, end, 26, look.length, look.width, () => {
+            fx.sparks(end, look.color, 4, 2.5);
+            if (w === 'STAFF') fx.sprite({ tex: 'light_01', color: look.color, pos: end, life: 0.3, size: 2.5, size1: 0.5 });
+          }, look.glow);
+        }
         break;
       }
       case 'EXPLODE': {

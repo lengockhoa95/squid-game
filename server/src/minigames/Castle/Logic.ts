@@ -120,6 +120,7 @@ const DRAGON_CIRCLE = 24;
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
   WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7, THIEN_DE: 8.5,
+  MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2,
 };
 
 interface Tornado {
@@ -2212,7 +2213,7 @@ export class Castle implements ServerMinigame {
       else if (b.m.kind === 'SLIME_KING') this.slimeKing(b, standing, dt, t);
       else if (b.m.kind === 'COLOSSUS') this.colossus(b, standing, dt, t);
       else if (b.m.kind === 'THIEN_DE') this.specials.thienDe(b, standing, dt, t);
-      else if (b.m.kind === 'ARCHER') this.archer(b, standing, dt, t);
+      else if (b.m.kind === 'ARCHER' || b.m.kind === 'MIMIC_SHOT') this.archer(b, standing, dt, t);
       else if (b.m.kind === 'BOMBER') this.bomber(b, dt, t);
       else this.walker(b, standing, dt, t);
       if (b.m.state === 'DIE') continue;
@@ -2314,7 +2315,8 @@ export class Castle implements ServerMinigame {
     const st = this.state;
     if (this.mode === 'BREAK') {
       const waiting = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && p.state.perkOffer !== '');
-      if (st.wave > 0 && !waiting) st.breakUntil = Math.min(st.breakUntil, t + 1.2);
+      // Everyone picked: still time to shop and get ready before the wave.
+      if (st.wave > 0 && !waiting) st.breakUntil = Math.min(st.breakUntil, Math.max(t + CASTLE.readySeconds, st.breakUntil - CASTLE.breakSeconds + CASTLE.readySeconds));
       if (t < st.breakUntil) return;
       for (const p of this.ctx.players) {
         if (p.state.classOffer !== '') this.awaken(p, p.state.classOffer);
@@ -2815,7 +2817,8 @@ export class Castle implements ServerMinigame {
       const dist = Math.hypot(s.x - m.x, ty - fy, s.z - m.z) || 1;
       const v = ARCHER_AI.arrowSpeed;
       this.arrows.push({ x: m.x, y: fy, z: m.z, vx: ((s.x - m.x) / dist) * v, vy: ((ty - fy) / dist) * v, vz: ((s.z - m.z) / dist) * v, until: t + dist / v + 0.4 });
-      this.ctx.flash?.('MSHOT', '', m.x, m.z, s.x, s.z, fy, ty);
+      // Xạ Thủ Sao Chép: the shot looks like its copied weapon's (the client picks it from the id).
+      this.ctx.flash?.(m.kind === 'MIMIC_SHOT' ? 'MIMIC_SHOT' : 'MSHOT', m.kind === 'MIMIC_SHOT' ? `m${m.id}` : '', m.x, m.z, s.x, s.z, fy, ty);
     }
   }
 
@@ -3370,7 +3373,7 @@ export class Castle implements ServerMinigame {
         m.enraged = true;
         this.ctx.flash?.('ENRAGE', '', m.x, m.z, m.x, m.z, ph, 0);
         this.banner(`⚠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()} — ${PHASE_NAMES[ph - 1]!.toUpperCase()}!`, t, 2.5);
-        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'GHOST' : 'SKELETON', ENRAGE.minions, t);
+        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'MIMIC' : 'SKELETON', ENRAGE.minions, t);
       }
     }
     if (m.hp > 0) return;

@@ -11,14 +11,15 @@ export const CASTLE = {
   gateHp: 150,
   keepHp: 400,
   /** Seconds before the first wave. */
-  prepSeconds: 10,
+  prepSeconds: 12,
   /** Gold everyone starts with (buy a first weapon before wave 1). */
   startGold: 25,
   dropChance: 0.3,
   pickupRadius: 1.2,
   pickupSeconds: 20,
-  /** Break between waves (weapon card pick); ends early once everyone picked. */
-  breakSeconds: 9,
+  /** Break between waves (weapon card pick, shopping); once everyone picked a card, at least `readySeconds` more. */
+  breakSeconds: 15,
+  readySeconds: 10,
   /** Gates/keep repaired by this fraction of their max between waves (broken gates come back too). */
   gateRepair: 0.25,
 } as const;
@@ -127,7 +128,7 @@ export function weaponPrice(id: WeaponId, tier: number): number {
 
 /** Gold: what monsters are worth, wave bonus, magnet, shop extras. */
 export const GOLD = {
-  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8, THIEN_DE: 0 } as Record<string, number>,
+  value: { SLIME: 1, SKELETON: 2, BAT: 2, ARCHER: 2, BOMBER: 2, SHIELD: 3, DRAGON: 0, MINOTAUR: 0, SLIME_KING: 0, COLOSSUS: 0, WASP: 1, SKULL: 2, GHOST: 3, SPIDER: 3, SPIDERLING: 1, THROWER: 6, SHAMAN: 4, MOLE: 3, YETI: 8, TITAN_S: 5, TITAN_L: 10, WOLF: 2, WOLF_ALPHA: 8, THIEN_DE: 0, MIMIC: 3, MIMIC_SHOT: 3, MIMIC_L: 9 } as Record<string, number>,
   eliteMul: 3,
   leader: 15,
   boss: 20,
@@ -432,7 +433,8 @@ export function isWeaponId(v: unknown): v is WeaponId {
 }
 
 export type MonsterKind = 'SLIME' | 'SKELETON' | 'BAT' | 'ARCHER' | 'SHIELD' | 'BOMBER' | 'DRAGON' | 'MINOTAUR' | 'SLIME_KING' | 'COLOSSUS'
-  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA' | 'THIEN_DE';
+  | 'WASP' | 'SKULL' | 'GHOST' | 'SPIDER' | 'SPIDERLING' | 'THROWER' | 'SHAMAN' | 'MOLE' | 'YETI' | 'TITAN_S' | 'TITAN_L' | 'WOLF' | 'WOLF_ALPHA' | 'THIEN_DE'
+  | 'MIMIC' | 'MIMIC_SHOT' | 'MIMIC_L';
 
 export interface MonsterInfo {
   kind: MonsterKind;
@@ -484,7 +486,29 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterInfo>> = {
   // Thiên Đế (final boss): a giant glowing god with twin swords, floating a little above the ground.
   THIEN_DE: { kind: 'THIEN_DE', hp: 70, speed: 2.4, gateDps: 10, fly: 0, points: 0, radius: 1.8, huntsPlayers: true },
   WOLF_ALPHA: { kind: 'WOLF_ALPHA', hp: 22, speed: 4, gateDps: 4, fly: 0, points: 8, radius: 0.9, huntsPlayers: true },
+  // Đêm của Kẻ Sao Chép: small golden doubles (like Thiên Đế) with a copied weapon each.
+  MIMIC: { kind: 'MIMIC', hp: 9, speed: 3.3, gateDps: 3, fly: 0, points: 3, radius: 0.6, huntsPlayers: true },
+  MIMIC_SHOT: { kind: 'MIMIC_SHOT', hp: 6, speed: 2.6, gateDps: 1, fly: 0, points: 3, radius: 0.6, huntsPlayers: false },
+  MIMIC_L: { kind: 'MIMIC_L', hp: 45, speed: 1.9, gateDps: 9, fly: 0, points: 9, radius: 1.2, huntsPlayers: false },
 };
+/**
+ * Kẻ Sao Chép: which weapon each one copied — picked from its id, so the server and every client
+ * agree without syncing anything. Melee doubles hunt players, shooters keep their distance.
+ */
+export const MIMIC = {
+  melee: ['SWORD', 'AXE', 'KATANA', 'LONGSWORD', 'BATMON'] as readonly WeaponId[],
+  ranged: ['BOW', 'GUN', 'SHOTGUN', 'CROSSBOW', 'LASER', 'STAFF'] as readonly WeaponId[],
+  /** Body heights (m): the doubles, the big one. */
+  height: 2.2,
+  heightL: 4.2,
+} as const;
+export function isMimic(kind: string): boolean {
+  return kind === 'MIMIC' || kind === 'MIMIC_SHOT' || kind === 'MIMIC_L';
+}
+export function mimicWeapon(kind: string, id: number): WeaponId {
+  const list = kind === 'MIMIC_SHOT' ? MIMIC.ranged : MIMIC.melee;
+  return list[Math.abs(Math.floor(id * 2654435761) >>> 0) % list.length]!;
+}
 export const WOLF_PACK = { howlEvery: 8, howlRange: 16, howlMul: 1.45, howlSeconds: 4, fleeRange: 20, fleeSeconds: 4, undeadHp: 0.5, undeadDelay: 1.6 } as const;
 /** Titans (and Cự Nhân): a weak spot on the nape; hits there deal `mul` damage. */
 export const NAPE: Readonly<Partial<Record<MonsterKind, { height: number; mul: number; reach: number; ray: number }>>> = {
@@ -499,6 +523,7 @@ export const TITAN = {
 /** Names shown for the new special monsters (wave banners, tooltips). */
 export const MONSTER_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = {
   TITAN_S: 'Titan Nhỏ', TITAN_L: 'Titan Lớn', WOLF: 'Sói Hoang', WOLF_ALPHA: 'Sói Đầu Đàn', WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
+  MIMIC: 'Kẻ Sao Chép', MIMIC_SHOT: 'Xạ Thủ Sao Chép', MIMIC_L: 'Đại Sao Chép',
 };
 /** Special monster tuning. */
 export const SPECIALS = {
@@ -696,6 +721,7 @@ export const WAVE_THEMES: readonly WaveTheme[] = [
   { name: '🕷 Ổ NHỆN!', mix: [['SPIDER', 1.3], ['MOLE', 0.8], ['ARCHER', 0.8], ['WASP', 1], ['SKELETON', 0.8]] },
   { name: '🐺 ĐÊM SÓI!', night: true, sky: 0x1c2c4e, mix: [['WOLF', 1.8], ['WOLF_ALPHA', 0.12], ['SKELETON', 0.6], ['ARCHER', 0.3]] },
   { name: '🦈 ĐÊM CÁ MẬP!', night: true, sky: 0x08283a, sharks: true, mix: [['SLIME', 1.5], ['SKELETON', 1.3], ['BOMBER', 0.6], ['SHIELD', 0.5], ['MOLE', 0.4]] },
+  { name: '🪞 ĐÊM CỦA KẺ SAO CHÉP!', night: true, sky: 0x2a2008, mix: [['MIMIC', 1.3], ['MIMIC_SHOT', 0.8], ['MIMIC_L', 0.22], ['SKELETON', 0.5]] },
   { name: '💀 ĐÊM XÁC SỐNG!', night: true, sky: 0x0f2a1a, undead: true, mix: [['SKELETON', 1.8], ['ARCHER', 0.7], ['SHIELD', 0.5], ['GHOST', 0.3], ['SHAMAN', 0.2]] },
 ];
 /** Themes of the first two waves stay put (easy start); the rest are shuffled per match. */
@@ -1013,6 +1039,7 @@ export const PLAYER_HP = {
   hit: {
     SLIME: 10, SKELETON: 14, BAT: 8, ARCHER: 6, SHIELD: 16, BOMBER: 10, DRAGON: 22, MINOTAUR: 35, SLIME_KING: 25, COLOSSUS: 30,
     WASP: 5, SKULL: 8, GHOST: 12, SPIDER: 12, SPIDERLING: 6, THROWER: 22, SHAMAN: 8, MOLE: 12, YETI: 26, TITAN_S: 16, TITAN_L: 28, WOLF: 9, WOLF_ALPHA: 18, THIEN_DE: 28,
+    MIMIC: 14, MIMIC_SHOT: 9, MIMIC_L: 26,
   } as Record<MonsterKind, number>,
   breath: 35,
   shark: 20,
