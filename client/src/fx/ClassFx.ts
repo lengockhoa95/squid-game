@@ -13,9 +13,9 @@ const ELEMENT_COLORS = [0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27d
 export const TORNADO_TINT = [0x7bffb0, 0xff7a2f, 0xbff4ff, 0xfff27a, 0x3a9fff, 0xdff8ff, 0xc9a27e, 0x8a5aff];
 
 /** Effects a class creates as a persistent object (moved / animated every frame). */
-const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
+const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'ICE_FIELD', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
 /** One-shot class flashes (particles only). */
-const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN']);
+const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN', 'ARROW_RAIN', 'OVERHEAT']);
 
 /**
  * Visuals for the Thức Tỉnh class passives and R skills: flying element slashes, lightning arcs,
@@ -33,11 +33,12 @@ export class ClassFx {
   private readonly runeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly runeMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, alphaMap: fxTexture('magic_01'), transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
   private readonly shardGeo = new THREE.OctahedronGeometry(0.15, 0);
+  private readonly crystalGeo = new THREE.ConeGeometry(1, 1.6, 5);
 
   constructor(fx: Particles, weapons: WeaponFx) {
     this.fx = fx;
     this.w = weapons;
-    this.res.push(this.rockGeo, this.rockMat, this.ringGeo, this.discGeo, this.chipGeo, this.shardGeo, this.runeGeo, this.runeMat);
+    this.res.push(this.rockGeo, this.rockMat, this.ringGeo, this.discGeo, this.chipGeo, this.shardGeo, this.crystalGeo, this.runeGeo, this.runeMat);
   }
 
   dispose(): void {
@@ -79,15 +80,29 @@ export class ClassFx {
         break;
       }
       case 'HOLY':
+      case 'ICE_FIELD':
       case 'MARK':
       case 'ANVIL': {
-        const color = e.kind === 'HOLY' ? 0xffe9a0 : e.kind === 'MARK' ? 0xff3b2f : 0xff9a3f;
+        const color = e.kind === 'ICE_FIELD' ? 0x9fe8ff : e.kind === 'HOLY' ? 0xffe9a0 : e.kind === 'MARK' ? 0xff3b2f : 0xff9a3f;
         const ring = new THREE.Mesh(this.ringGeo, basic(color, 0.85));
         const disc = new THREE.Mesh(this.discGeo, basic(color, e.kind === 'MARK' ? 0.12 : 0.18));
         ring.scale.set(r, 1, r);
         disc.scale.set(r, 1, r);
         ring.position.y = disc.position.y = 0.06;
         g.add(ring, disc);
+        if (e.kind === 'ICE_FIELD') {
+          // Vùng Băng Giá: ice crystals jutting from the frozen patch.
+          const mat = basic(0xdff8ff, 0.8);
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2 + Math.random();
+            const d = r * (0.3 + Math.random() * 0.6);
+            const c = new THREE.Mesh(this.crystalGeo, mat);
+            c.position.set(Math.cos(a) * d, 0.2, Math.sin(a) * d);
+            c.scale.set(0.25, 0.5 + Math.random() * 0.6, 0.25);
+            c.rotation.set((Math.random() - 0.5) * 0.6, Math.random() * 3, (Math.random() - 0.5) * 0.6);
+            g.add(c);
+          }
+        }
         if (e.kind === 'HOLY') {
           // A slowly turning rune circle.
           const rune = new THREE.Mesh(this.runeGeo, this.runeMat);
@@ -151,6 +166,19 @@ export class ClassFx {
             tex: fire ? 'flame_01' : 'star_01', color: fire ? 0xff7a2f : 0xbff4ff, pos: { x: e.x, y: e.y, z: e.z },
             vel: { x: 0, y: fire ? 1.2 : -0.3, z: 0 }, life: 0.35, size: 0.7, size1: 0.1, spin: 3,
           });
+        }
+        break;
+      }
+      case 'ICE_FIELD': {
+        o.position.y = 0;
+        const [ring, disc] = o.children as THREE.Mesh[];
+        (ring!.material as THREE.MeshBasicMaterial).opacity = 0.7 * fade;
+        (disc!.material as THREE.MeshBasicMaterial).opacity = 0.3 * fade;
+        o.scale.setScalar(Math.min(1, age * 6));
+        if (Math.random() < dt * 16) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * (e.y2 || 2.6);
+          this.fx.sprite({ tex: 'star_01', color: 0xdff8ff, pos: { x: e.x + Math.cos(a) * r, y: 0.2, z: e.z + Math.sin(a) * r }, vel: { x: 0, y: 0.8, z: 0 }, life: 0.6, size: 0.35, size1: 0.05 });
         }
         break;
       }
@@ -222,6 +250,28 @@ export class ClassFx {
             fx.sprite({ tex: idx === 4 ? 'flame_01' : 'spark_01', color: color.getHex(), pos: { x: sx + (e.x2 - sx) * ff, y: e.y + 0.9, z: sz + (e.z2 - sz) * ff }, life: 0.3, size: 0.5 * size, size1: 0.1, vel: { x: 0, y: 0.8, z: 0 } });
           }
         });
+        break;
+      }
+      case 'ARROW_RAIN': {
+        // Mưa Tên: a volley falls from the sky over the target circle.
+        const r = e.y2 || 4;
+        const gy = e.y1 || 0;
+        fx.decal('circle_01', 0xffe0a0, { x: e.x, y: gy + 0.08, z: e.z }, 0, 0, r * 2.2, r * 2.2, 0.7, false, 0.5);
+        for (let k = 0; k < 18; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.sqrt(Math.random()) * r;
+          const to = new THREE.Vector3(e.x + Math.cos(a) * d, gy + 0.1, e.z + Math.sin(a) * d);
+          const from = to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 14, (Math.random() - 0.5) * 2));
+          setTimeout(() => this.w.tracer(from, to, 0xffe0b0, 30, 1.2, 0.08, () => fx.sparks(to, 0xfff0d0, 3, 2)), 150 + Math.random() * 450);
+        }
+        break;
+      }
+      case 'OVERHEAT': {
+        // Quá Nhiệt: the barrel glows red, sparks and heat shimmer.
+        const p = { x: e.x, y: e.y1 || 1.4, z: e.z };
+        fx.sprite({ tex: 'light_01', color: 0xff4a1f, pos: p, life: 0.5, size: 1, size1: 3, opacity: 0.8 });
+        fx.sparks(p, 0xff8a2f, 14, 5);
+        for (let k = 0; k < 6; k++) fx.sprite({ tex: 'flame_01', color: 0xff6a2f, pos: p, vel: { x: (Math.random() - 0.5) * 2, y: 2 + Math.random(), z: (Math.random() - 0.5) * 2 }, life: 0.5, size: 0.6, size1: 0.1, spin: 3 });
         break;
       }
       case 'WIND_RING': {

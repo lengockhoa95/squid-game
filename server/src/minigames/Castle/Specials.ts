@@ -22,6 +22,8 @@ export interface SpecialHost {
   spawn(kind: MonsterKind, t: number, hpMul: number, side: number, at?: { x: number; z: number }): MonsterBrain;
   /** Nothing solid between A and B. */
   los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
+  /** Shrugs off every status (Bát Môn gates open). */
+  immune(p: GamePlayer): boolean;
 }
 
 interface Shot {
@@ -59,6 +61,13 @@ export class CastleSpecials {
 
   constructor(host: SpecialHost) {
     this.host = host;
+  }
+
+  /** Shake off poison, a titan's grip and a web's pull (Bát Môn). */
+  cleanse(p: GamePlayer): void {
+    this.poison.delete(p);
+    for (let i = this.grabs.length - 1; i >= 0; i--) if (this.grabs[i]!.p === p) this.grabs.splice(i, 1);
+    p.state.hookUntil = 0;
   }
 
   /** Runs `b`'s own AI; false = not a special (the castle's normal AI moves it). */
@@ -424,7 +433,7 @@ export class CastleSpecials {
     m.state = 'WALK';
     if (best > h.radius(b) + 0.4) h.moveToward(m, ps.x, ps.z, h.speed(b) * h.slowAt(b), dt);
     else m.yaw = Math.atan2(ps.x - m.x, ps.z - m.z);
-    if (best < TITAN.grabReach + h.radius(b) && t >= (b.sp!.grab ?? 0)) {
+    if (best < TITAN.grabReach + h.radius(b) && t >= (b.sp!.grab ?? 0) && !h.immune(prey)) {
       b.sp!.grab = t + TITAN.grabEvery;
       prey.state.stunUntil = Math.max(prey.state.stunUntil || 0, t + TITAN.liftSeconds + 0.3);
       this.grabs.push({ p: prey, by: b, throwAt: t + TITAN.liftSeconds });
@@ -486,7 +495,7 @@ export class CastleSpecials {
       m.state = 'ATTACK';
       h.hurt(prey, PLAYER_HP.hit.WASP, m.x, m.z, t, 2, 0);
       const cur = this.poison.get(prey);
-      this.poison.set(prey, { left: Math.max(cur?.left ?? 0, SP.waspPoisonTicks), next: cur?.next ?? t + 1, x: m.x, z: m.z });
+      if (!h.immune(prey)) this.poison.set(prey, { left: Math.max(cur?.left ?? 0, SP.waspPoisonTicks), next: cur?.next ?? t + 1, x: m.x, z: m.z });
     }
   }
 
@@ -593,7 +602,7 @@ export class CastleSpecials {
       for (const p of players) {
         const s = p.sim.state;
         const d = Math.hypot(s.x - m.x, s.z - m.z);
-        if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil) continue;
+        if (p.state.downed || d < 2.5 || d > best || s.y > 7 || t < p.state.stunUntil || h.immune(p)) continue;
         if (!h.los(m.x, h.centerY(b), m.z, s.x, s.y + 1, s.z)) continue; // web can't pass walls
         best = d;
         target = p;

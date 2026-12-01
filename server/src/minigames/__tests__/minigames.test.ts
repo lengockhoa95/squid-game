@@ -963,6 +963,7 @@ describe('Castle (Thủ Thành)', () => {
     // Hook: aim at its body from the ground → pulled up to its back.
     b.sim.reset(spot.x, spot.z + 10, Math.PI);
     b.sim.state.y = 0;
+    b.state.stunUntil = 0; // (the slam stunned them)
     const by = b.sim.state;
     const dist = Math.hypot(giant.m.x - by.x, giant.m.z - by.z);
     game.handleHook(b.id, t, Math.atan2(giant.m.x - by.x, giant.m.z - by.z), Math.atan2(4 - 1.2, dist));
@@ -1155,7 +1156,8 @@ describe('Castle (Thủ Thành)', () => {
     expect(hp - m.m.hp).toBeGreaterThan(first * 1.3);
     // Pháp Tướng: top tier alone is not enough; with Giáp Vàng the giant's arc reaches 5 m out.
     p.state.weaponTier = 5;
-    p.state.bag = 'SWORD:5';
+    p.state.bag = 'AXE:5'; // (the sword's Truyền thuyết wave would reach it)
+    p.state.weapon = 'AXE';
     const far = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 27 });
     (far as unknown as { stunUntil: number }).stunUntil = t + 99;
     const f0 = far.m.hp;
@@ -1379,6 +1381,57 @@ describe('Castle (Thủ Thành)', () => {
     const before = g.gates.get(p.id)!.level;
     t = run(game, players, t, GATES_FX.decayAfter + 3);
     expect(g.gates.get(p.id)!.level).toBeLessThanOrEqual(Math.max(0, before - 2));
+  });
+
+  it('Bát Môn: open gates make you faster and shrug off stuns and knockback; Tự Đánh reaches as far as the giant fist', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { GATES_SPEED, autoReach, fistReach, GATES_FX } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as { gates: Map<string, { level: number; hits: number; last: number }>; gateChanged(p: unknown, t: number): void; hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void };
+    const p = players[0]!;
+    let t = run(game, players, 0, 0.1);
+    g.gates.set(p.id, { level: 4, hits: 0, last: t });
+    g.gateChanged(p, t);
+    expect(p.state.moveMul).toBeCloseTo(1 + GATES_SPEED * 4);
+    g.hurt(p, 1, p.sim.state.x + 1, p.sim.state.z, t, 8, 2);
+    expect(p.state.stunUntil ?? 0).toBeLessThanOrEqual(t);
+    expect(p.sim.state.vy).not.toBe(5);
+    // Gates closed: back to normal speed, stuns land again.
+    g.gates.set(p.id, { level: 0, hits: 0, last: t });
+    g.gateChanged(p, t);
+    expect(p.state.moveMul).toBe(1);
+    t += 4; // past the spawn shield
+    g.hurt(p, 1, p.sim.state.x + 1, p.sim.state.z, t, 0, 2);
+    expect(p.state.stunUntil).toBeGreaterThan(t);
+    expect(autoReach('BATMON', 0, 2.8, 0)).toBe(2.8);
+    expect(autoReach('BATMON', 0, 2.8, GATES_FX.fistAt)).toBe(fistReach(GATES_FX.fistAt));
+    expect(autoReach('SWORD', 3, 3.4)).toBeGreaterThan(autoReach('SWORD', 2, 3.4));
+  });
+
+  it('Truyền thuyết: the bow rains arrows every 4th shot, the frost gun leaves icy ground', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { LEGEND } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'BOW';
+    p.state.bag = 'BOW:3';
+    p.state.weaponTier = 3;
+    let t = run(game, players, 0, 0.1);
+    for (let i = 0; i < LEGEND.rainEvery; i++) {
+      game.handleAttack(p.id, t, 0, 0);
+      t = run(game, players, t, 1.2);
+    }
+    expect(kinds).toContain('ARROW_RAIN');
   });
 
   it('just revived: 3 seconds without taking damage', async () => {

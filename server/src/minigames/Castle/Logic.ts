@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, GATES_SPEED, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -180,6 +180,11 @@ export class Castle implements ServerMinigame {
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   /** Găng Nguyên Tố giant-orb spheres lingering on the field. */
   private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number }> = [];
+  /** Truyền thuyết state: swing / shot counters, minigun heat or laser focus, icy patches, seal rings. */
+  private readonly legendCount = new Map<string, number>();
+  private readonly heat = new Map<string, { start: number; last: number }>();
+  private readonly iceFields: Array<{ x: number; z: number; until: number }> = [];
+  private readonly sealRings: Array<{ p: GamePlayer; x: number; z: number; r: number; dmg: number; until: number }> = [];
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
@@ -349,6 +354,7 @@ export class Castle implements ServerMinigame {
       breakGate: (side, amount) => this.breakGate(side, amount),
       spawn: (kind, t, hpMul, side, at) => this.spawn(kind, t, hpMul, side, at),
       los: (ax, ay, az, bx, by, bz) => this.los(ax, ay, az, bx, by, bz),
+      immune: (p) => this.immune(p),
     });
     this.mountSkills = new CastleMounts({
       ctx,
@@ -637,8 +643,10 @@ export class Castle implements ServerMinigame {
         hits.push({ b, along });
       }
       hits.sort((a, b) => a.along - b.along);
-      const struck = w.pierce ? hits : hits.slice(0, special === 'ARMOR' ? WEAPON_FX.boltPierce : 1);
-      const reach = w.pierce || struck.length === 0 ? wall : struck[0]!.along;
+      const legend = p.state.weaponTier >= ULT_TIER;
+      // Đạn Nổ Xuyên Giáp: the sniper round goes through everything at Truyền thuyết.
+      const struck = w.pierce || (legend && weapon === 'CROSSBOW') ? hits : hits.slice(0, special === 'ARMOR' ? WEAPON_FX.boltPierce : 1);
+      const reach = w.pierce || struck.length === 0 || (legend && weapon === 'CROSSBOW') ? wall : struck[0]!.along;
       this.ctx.flash?.('SHOT', id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, eyeY, eyeY + dy * reach);
       for (const h of struck) {
         const r = roll();
@@ -646,6 +654,7 @@ export class Castle implements ServerMinigame {
       }
       const bounces = perks.BOUNCE ?? 0;
       if (bounces > 0 && struck[0]) this.bounce(struck[0].b, bounces, w.damage * SKILL.bounceDamage * fire, p, t);
+      if (legend) this.rangedLegend(p, weapon, w.damage * fire, struck[0]?.b ?? null, { x: s.x + dx * reach, y: eyeY + dy * reach, z: s.z + dz * reach }, t);
       return;
     }
     this.ctx.flash?.('SLASH', id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range);
@@ -695,6 +704,91 @@ export class Castle implements ServerMinigame {
         b.m.z += (dz / d) * 0.8;
       }
     }
+    // Truyền thuyết: Kiếm Khí (sword) / Lốc Rìu (axe).
+    if (p.state.weaponTier >= ULT_TIER) {
+      if (weapon === 'SWORD') {
+        const reach = this.energyLine(p, yaw, LEGEND.swordWave, 1.3, w.damage * LEGEND.swordWaveMul, 0.8, t);
+        this.ctx.flash?.('ESLASH', id, s.x, s.z, s.x + fx * reach, s.z + fz * reach, -1, 1.6);
+      } else if (weapon === 'AXE') {
+        const n = (this.legendCount.get(id) ?? 0) + 1;
+        this.legendCount.set(id, n);
+        if (n % LEGEND.axeEvery === 0) {
+          this.ctx.flash?.('WIND_RING', id, s.x, s.z, s.x, s.z, s.y, LEGEND.axeRadius);
+          for (const b of this.alive()) {
+            if (Math.hypot(b.m.x - s.x, b.m.z - s.z) > LEGEND.axeRadius + this.radius(b) || Math.abs(this.centerY(b) - (s.y + 0.9)) > 2 + this.radius(b)) continue;
+            const r = roll();
+            this.damage(b, r.dmg * LEGEND.axeMul, p, t, { crit: r.crit, magic: true });
+          }
+        }
+      }
+    }
+  }
+
+  /** Truyền thuyết of the plain ranged weapons: Mưa Tên, Đạn Nảy, Đạn Nổ Xuyên Giáp. */
+  private rangedLegend(p: GamePlayer, weapon: WeaponId, dmg: number, first: MonsterBrain | null, end: { x: number; y: number; z: number }, t: number): void {
+    if (weapon === 'BOW') {
+      const n = (this.legendCount.get(p.id) ?? 0) + 1;
+      this.legendCount.set(p.id, n);
+      if (n % LEGEND.rainEvery !== 0) return;
+      const c = first ? { x: first.m.x, y: first.m.y, z: first.m.z } : end;
+      this.ctx.flash?.('ARROW_RAIN', p.id, c.x, c.z, c.x, c.z, c.y, LEGEND.rainRadius);
+      this.specials.schedule(t + LEGEND.rainDelay, (tt) => {
+        for (const b of this.alive()) {
+          if (Math.hypot(b.m.x - c.x, b.m.z - c.z) > LEGEND.rainRadius + this.radius(b)) continue;
+          this.damage(b, dmg * LEGEND.rainMul, p, tt, { magic: true });
+        }
+      });
+    } else if (weapon === 'GUN' && first) {
+      // Đạn Nảy: the bullet hops on to the nearest monsters.
+      let from = first;
+      const seen = new Set([first]);
+      for (let k = 0; k < LEGEND.bounces; k++) {
+        let next: MonsterBrain | null = null;
+        let best: number = LEGEND.bounceRange;
+        for (const o of this.alive()) {
+          if (seen.has(o)) continue;
+          const d = Math.hypot(o.m.x - from.m.x, o.m.z - from.m.z);
+          if (d < best) {
+            best = d;
+            next = o;
+          }
+        }
+        if (!next) break;
+        seen.add(next);
+        this.ctx.flash?.('SHOT', p.id, from.m.x, from.m.z, next.m.x, next.m.z, this.centerY(from), this.centerY(next));
+        this.damage(next, dmg * LEGEND.bounceMul, p, t, { magic: true });
+        from = next;
+      }
+    } else if (weapon === 'CROSSBOW') {
+      // … and bursts where it ends.
+      this.ctx.flash?.('EXPLODE', p.id, end.x, end.z);
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - end.x, b.m.z - end.z) > LEGEND.boltBlast + this.radius(b)) continue;
+        this.damage(b, dmg * LEGEND.boltBlastMul, p, t, { magic: true });
+      }
+    }
+  }
+
+  /** A line of sword energy from the player (stops at walls); returns how far it went. */
+  private energyLine(p: GamePlayer, yaw: number, len: number, width: number, dmg: number, knock: number, t: number): number {
+    const s = p.sim.state;
+    const chest = s.y + 0.9;
+    const lx = Math.sin(yaw);
+    const lz = Math.cos(yaw);
+    const reach = this.wallT(s.x, chest, s.z, lx, 0, lz, len);
+    for (const b of this.alive()) {
+      const dx = b.m.x - s.x;
+      const dz = b.m.z - s.z;
+      const along = dx * lx + dz * lz;
+      if (along < 0 || along > reach + this.radius(b) || Math.abs(dx * lz - dz * lx) > width + this.radius(b)) continue;
+      if (Math.abs(this.centerY(b) - chest) > 2 + this.radius(b)) continue;
+      this.damage(b, dmg, p, t, { magic: true });
+      if (knock > 0 && !isBoss(b.m.kind)) {
+        b.m.x += lx * knock;
+        b.m.z += lz * knock;
+      }
+    }
+    return reach;
   }
 
   /** The catapult this player is standing at (on the walkway), or −1. */
@@ -792,9 +886,45 @@ export class Castle implements ServerMinigame {
     const struck = special === 'BEAM' ? hits : hits.slice(0, 1);
     const reach = special === 'BEAM' || struck.length === 0 ? wall : struck[0]!.along;
     this.ctx.flash?.('SHOT', p.id, s.x, s.z, s.x + dx * reach, s.z + dz * reach, eyeY, eyeY + dy * reach);
+    const legend = p.state.weaponTier >= ULT_TIER;
+    // Quá Nhiệt (minigun): after a couple of seconds of steady fire, hotter rounds that burn.
+    let heatMul = 1;
+    if (legend && special === 'SPRAY') {
+      const hs = this.heat.get(p.id) ?? { start: t, last: -9 };
+      if (t - hs.last > 0.35) hs.start = t;
+      hs.last = t;
+      this.heat.set(p.id, hs);
+      if (t - hs.start >= LEGEND.heatAfter) {
+        heatMul = LEGEND.heatMul;
+        if (t - hs.start - LEGEND.heatAfter < 0.1) this.ctx.flash?.('OVERHEAT', p.id, s.x, s.z, s.x, s.z, eyeY, 0);
+      }
+    }
+    // Tia Tụ Năng (laser): each beam in a row hits harder; the fifth bursts at its end.
+    let focusMul = 1;
+    if (legend && special === 'BEAM') {
+      const fs = this.heat.get(p.id) ?? { start: 0, last: -9 };
+      fs.start = t - fs.last > 1.6 ? 1 : fs.start + 1;
+      fs.last = t;
+      this.heat.set(p.id, fs);
+      focusMul = 1 + LEGEND.focusStep * Math.min(LEGEND.focusMax, fs.start);
+      if (fs.start % LEGEND.focusMax === 0) {
+        const ex = s.x + dx * reach;
+        const ez = s.z + dz * reach;
+        this.ctx.flash?.('EXPLODE', p.id, ex, ez);
+        for (const b of this.alive()) {
+          if (Math.hypot(b.m.x - ex, b.m.z - ez) > LEGEND.focusBlast + this.radius(b)) continue;
+          this.damage(b, w.damage * LEGEND.focusBlastMul, p, t, { magic: true });
+        }
+      }
+    }
     for (const h of struck) {
       const r = roll();
-      this.damage(h.b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: special === 'BEAM' });
+      this.damage(h.b, r.dmg * heatMul * focusMul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: special === 'BEAM' });
+      if (heatMul > 1 && h.b.m.state !== 'DIE') {
+        h.b.burnUntil = t + 2;
+        h.b.burnDps = Math.max(h.b.burnDps, w.damage * 2);
+        h.b.burnBy = p;
+      }
       if (special === 'FROST' && h.b.m.state !== 'DIE') {
         // Súng Băng: always chills; three hits freeze.
         h.b.frostMul = Math.min(h.b.frostMul, 0.5);
@@ -803,6 +933,12 @@ export class Castle implements ServerMinigame {
         if (h.b.frostStacks >= 3) {
           h.b.frostStacks = 0;
           h.b.stunUntil = Math.max(h.b.stunUntil, t + ELEMENTAL.freezeSeconds * (isBoss(h.b.m.kind) ? 0.3 : 1));
+          // Vùng Băng Giá (Truyền thuyết): the freeze leaves an icy patch that slows everything on it.
+          if (legend) {
+            this.iceFields.push({ x: h.b.m.x, z: h.b.m.z, until: t + LEGEND.iceSeconds });
+            const e = this.ctx.spawnEffect?.('ICE_FIELD', p.id, h.b.m.x, h.b.m.z, LEGEND.iceSeconds);
+            if (e) e.y2 = LEGEND.iceRadius;
+          }
         }
       }
     }
@@ -856,8 +992,7 @@ export class Castle implements ServerMinigame {
       this.lastMount.set(p.id, mount);
     } else {
       p.state.mount = '';
-      const g = parseKit(p.state.kit).guard;
-      p.state.moveMul = g ? 1 - GUARDS[g].slow : 1;
+      p.state.moveMul = this.footSpeed(p);
     }
   }
 
@@ -1181,7 +1316,7 @@ export class Castle implements ServerMinigame {
     if (!isGuardId(g) || kit.guard === g || !pay(GUARDS[g].price)) return;
     kit.guard = g;
     p.state.kit = formatKit(kit);
-    if (!p.state.mount) p.state.moveMul = 1 - GUARDS[g].slow;
+    if (!p.state.mount) p.state.moveMul = this.footSpeed(p);
   }
 
   private dropGold(x: number, z: number, value: number, t: number): void {
@@ -1259,6 +1394,16 @@ export class Castle implements ServerMinigame {
         if (hit.b) {
           const r = roll();
           this.damage(hit.b, r.dmg, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: i === 0 });
+          // Đạn Lửa Chùm (Truyền thuyết): burning pellets that shove.
+          if (p.state.weaponTier >= ULT_TIER && hit.b.m.state !== 'DIE') {
+            hit.b.burnUntil = t + 3;
+            hit.b.burnDps = Math.max(hit.b.burnDps, w.damage * LEGEND.pelletBurn);
+            hit.b.burnBy = p;
+            if (!isBoss(hit.b.m.kind)) {
+              hit.b.m.x += hit.dx * LEGEND.pelletKnock;
+              hit.b.m.z += hit.dz * LEGEND.pelletKnock;
+            }
+          }
         }
       }
       return;
@@ -1299,6 +1444,22 @@ export class Castle implements ServerMinigame {
         const d = Math.hypot(dx, dz) || 1;
         b.m.x += (dx / d) * 1.2;
         b.m.z += (dz / d) * 1.2;
+      }
+    }
+    // Bom Chùm (Pháo Tay, Truyền thuyết): four bomblets scatter and go off around the blast.
+    if (special === 'ORB' && p.state.weaponTier >= ULT_TIER) {
+      const base = w.damage;
+      for (let k = 0; k < LEGEND.bomblets; k++) {
+        const a = (k / LEGEND.bomblets) * Math.PI * 2 + this.ctx.rng();
+        const bx = cx + Math.cos(a) * LEGEND.bombletRing;
+        const bz = cz + Math.sin(a) * LEGEND.bombletRing;
+        this.specials.schedule(t + 0.3 + k * 0.06, (tt) => {
+          this.ctx.flash?.('POP', p.id, bx, bz, bx, bz, 0, LEGEND.bombletRadius);
+          for (const o of this.alive()) {
+            if (Math.hypot(o.m.x - bx, o.m.z - bz) > LEGEND.bombletRadius + this.radius(o)) continue;
+            this.damage(o, base * LEGEND.bombletMul, p, tt, { magic: true });
+          }
+        });
       }
     }
   }
@@ -1619,6 +1780,7 @@ export class Castle implements ServerMinigame {
         }
       }
       this.gates.set(p.id, { level: 0, hits: 0, last: t });
+      this.gateChanged(p, t);
       this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, 0, 0);
       return;
     }
@@ -1639,7 +1801,7 @@ export class Castle implements ServerMinigame {
     }
     // Giant fist projection (gate 4 and up): a line of force straight ahead.
     if (gate >= GATES_FX.fistAt) {
-      const len = GATES_FX.fistLen + gate * 0.3;
+      const len = fistReach(gate);
       this.ctx.flash?.('QUYEN', p.id, s.x, s.z, s.x + fx * len, s.z + fz * len, gate, GATES_FX.fistWidth);
       for (const b of this.alive()) {
         const dx = b.m.x - s.x;
@@ -1659,6 +1821,8 @@ export class Castle implements ServerMinigame {
     if (g.hits >= per) {
       g.hits = 0;
       g.level = Math.min(GATES_FX.max, g.level + 1);
+      this.gates.set(p.id, g);
+      this.gateChanged(p, t);
       this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, g.level, 0);
     }
     this.gates.set(p.id, g);
@@ -1748,6 +1912,24 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Bát Môn: any gate open — immune to every status. */
+  immune(p: GamePlayer): boolean {
+    return (this.gates.get(p.id)?.level ?? 0) > 0;
+  }
+
+  /** On-foot speed: the shield slows, each open gate speeds up. */
+  private footSpeed(p: GamePlayer): number {
+    const g = parseKit(p.state.kit).guard;
+    return (g ? 1 - GUARDS[g].slow : 1) * (1 + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0));
+  }
+
+  /** A gate opened or closed: new speed, and statuses already on you are shaken off. */
+  private gateChanged(p: GamePlayer, t: number): void {
+    if (!p.state.mount) p.state.moveMul = this.footSpeed(p);
+    if (this.immune(p) && !p.state.downed && p.state.stunUntil > t) p.state.stunUntil = t;
+    if (this.immune(p)) this.specials.cleanse(p);
+  }
+
   /** Bát Môn: gates close one by one when the punching stops. */
   private updateGates(t: number): void {
     for (const [id, g] of this.gates) {
@@ -1756,7 +1938,36 @@ export class Castle implements ServerMinigame {
       g.hits = 0;
       g.last = t - GATES_FX.decayAfter + 1; // the next one a second later
       const p = this.player(id);
+      if (p) this.gateChanged(p, t);
       if (p) this.ctx.flash?.('GATE', p.id, p.sim.state.x, p.sim.state.z, p.sim.state.x, p.sim.state.z, g.level, 0);
+    }
+  }
+
+  /** Icy patches slow, seal rings bind and burn. */
+  private updateLegendZones(dt: number, t: number): void {
+    for (let i = this.iceFields.length - 1; i >= 0; i--) {
+      const f = this.iceFields[i]!;
+      if (t >= f.until) {
+        this.iceFields.splice(i, 1);
+        continue;
+      }
+      for (const b of this.alive()) {
+        if (MONSTERS[b.m.kind as MonsterKind].fly || Math.hypot(b.m.x - f.x, b.m.z - f.z) > LEGEND.iceRadius + this.radius(b)) continue;
+        b.frostMul = Math.min(b.frostMul || 1, 0.35);
+        b.frostUntil = Math.max(b.frostUntil, t + 0.3);
+      }
+    }
+    for (let i = this.sealRings.length - 1; i >= 0; i--) {
+      const r = this.sealRings[i]!;
+      if (t >= r.until) {
+        this.sealRings.splice(i, 1);
+        continue;
+      }
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - r.x, b.m.z - r.z) > r.r + this.radius(b)) continue;
+        if (!isBoss(b.m.kind)) b.stunUntil = Math.max(b.stunUntil, t + 0.25);
+        this.damage(b, r.dmg * dt, r.p, t, { magic: true });
+      }
     }
   }
 
@@ -1767,6 +1978,12 @@ export class Castle implements ServerMinigame {
       if (t < sl.at) continue;
       this.seals.splice(i, 1);
       this.ctx.flash?.('QUAKE', sl.p.id, sl.x, sl.z);
+      // Phong Ấn (Truyền thuyết): a binding ring stays where it fell.
+      if (sl.p.state.weaponTier >= ULT_TIER) {
+        this.sealRings.push({ p: sl.p, x: sl.x, z: sl.z, r: sl.radius, dmg: sl.dmg * LEGEND.sealRingDps, until: t + LEGEND.sealRingSeconds });
+        const e = this.ctx.spawnEffect?.('HOLY', sl.p.id, sl.x, sl.z, LEGEND.sealRingSeconds);
+        if (e) e.y2 = sl.radius;
+      }
       let first = true;
       for (const b of this.alive()) {
         const d = Math.hypot(b.m.x - sl.x, b.m.z - sl.z) - this.radius(b);
@@ -1922,6 +2139,7 @@ export class Castle implements ServerMinigame {
     this.updateTurrets(t);
     this.updateEchoes(t);
     this.updateSeals(t);
+    this.updateLegendZones(dt, t);
     this.updateSpheres(t);
     this.updateGates(t);
     this.updateWinches(dt, t, standing);
@@ -3528,7 +3746,7 @@ export class Castle implements ServerMinigame {
       p.state.mountHp = Math.max(0, p.state.mountHp - Math.round(amount));
       if (p.state.mountHp <= 0) {
         this.ride(p, '');
-        p.state.stunUntil = Math.max(p.state.stunUntil, t + 1);
+        p.state.stunUntil = Math.max(p.state.stunUntil || 0, t + 1);
       }
       return;
     }
@@ -3542,13 +3760,15 @@ export class Castle implements ServerMinigame {
     const dx = s.x - fromX;
     const dz = s.z - fromZ;
     const d = Math.hypot(dx, dz) || 1;
+    // Bát Môn: with a gate open, nothing knocks, stuns or holds you.
+    if (this.immune(p)) return;
     if (speed > 0) {
       s.vx = (dx / d) * speed;
       s.vz = (dz / d) * speed;
       s.vy = 5;
       s.grounded = false;
     }
-    p.state.stunUntil = Math.max(p.state.stunUntil, t + stun);
+    p.state.stunUntil = Math.max(p.state.stunUntil || 0, t + stun);
   }
 
   private goDown(p: GamePlayer, t: number): void {

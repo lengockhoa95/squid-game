@@ -357,12 +357,44 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
  * out one huge punch and closes them all. Gates close one by one after `decayAfter` s without a punch.
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
-export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 5, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
+export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 7, fistPerGate: 0.8, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
+/**
+ * Truyền thuyết specials of the original weapons: Kiếm Khí (sword), Mưa Tên (bow), Đạn Nảy (gun),
+ * Đạn Nổ Xuyên Giáp (sniper), Đạn Lửa Chùm (shotgun), Bom Chùm (hand cannon), Lốc Rìu (axe),
+ * Quá Nhiệt (minigun), Vùng Băng Giá (frost gun), Tia Tụ Năng (laser), Phong Ấn (seal).
+ */
+export const LEGEND = {
+  swordWave: 8, swordWaveMul: 0.7,
+  rainEvery: 4, rainRadius: 4, rainDelay: 0.6, rainMul: 1,
+  bounces: 2, bounceRange: 7, bounceMul: 0.6,
+  boltBlast: 3, boltBlastMul: 0.8,
+  pelletBurn: 0.5, pelletKnock: 1.2,
+  bomblets: 4, bombletRing: 2.5, bombletRadius: 1.8, bombletMul: 0.6,
+  axeEvery: 3, axeRadius: 3.6, axeMul: 1.2,
+  heatAfter: 2, heatMul: 1.3,
+  iceRadius: 2.6, iceSeconds: 2.5,
+  focusMax: 5, focusStep: 0.1, focusBlast: 3.5, focusBlastMul: 1.5,
+  sealRingSeconds: 2, sealRingDps: 0.35,
+} as const;
+/** Bát Môn: each open gate makes you this much faster; while any gate is open, no status sticks. */
+export const GATES_SPEED = 0.04;
 /** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
 export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
-/** How far a weapon reaches for Tự Đánh: its range, or how far its long-range effect flies (Katana's waves). */
-export function autoReach(weapon: WeaponId, tier: number, range: number): number {
-  return weapon === 'KATANA' ? Math.max(range, KATANA_FX.range + KATANA_FX.rangePerTier * tier) : range;
+/** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`). */
+export function fistReach(gate: number): number {
+  return gate >= GATES_FX.fistAt ? GATES_FX.fistLen + GATES_FX.fistPerGate * gate : 0;
+}
+/**
+ * How far a weapon reaches for Tự Đánh: its range, or how far its long-range effect flies — Katana's
+ * waves, the Truyền thuyết sword wave and Kiếm Dài's phantom sweep, Bát Môn's giant fist (`gate` open).
+ */
+export function autoReach(weapon: WeaponId, tier: number, range: number, gate = 0): number {
+  let far = 0;
+  if (weapon === 'KATANA') far = KATANA_FX.range + KATANA_FX.rangePerTier * tier;
+  else if (weapon === 'SWORD' && tier >= ULT_TIER) far = LEGEND.swordWave;
+  else if (weapon === 'LONGSWORD' && tier >= ULT_TIER) far = GREATSWORD_FX.arcRadius + GREATSWORD_FX.arcPerTier * tier;
+  else if (weapon === 'BATMON') far = fistReach(gate);
+  return Math.max(range, far);
 }
 /**
  * Kiếm Dài: cuts alternate sideways / overhead; every `every`-th cut (every cut from Truyền thuyết) a

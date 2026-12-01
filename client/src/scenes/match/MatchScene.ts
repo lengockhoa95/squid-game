@@ -22,6 +22,7 @@ import { RemoteInterpolator, createSample } from '../../player/RemoteInterpolato
 import type { MatchNetAdapter, NetPlayer } from '../../network/types.ts';
 import { VIEW_LOADERS, type MinigameView, type ViewFrame } from '../../minigames/framework/MinigameView.ts';
 import { ElementEffectsView } from '../../elements/ElementEffectsView.ts';
+import { openGates } from '../../fx/MysticFx.ts';
 import { elementUi } from '../../elements/elementUi.ts';
 
 const MAX_STEPS_PER_FRAME = 6;
@@ -374,7 +375,7 @@ class MatchScene implements GameScene {
     const pos = this.actors.get(this.net.localId)?.model.group.position;
     if (!state?.castle || !me || !pos || !me.alive || me.downed || me.roundState !== 'ACTIVE') return;
     const weapon = isWeaponId(me.weapon) ? me.weapon : 'FIST';
-    const reach = autoReach(weapon, me.weaponTier, weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range);
+    const reach = autoReach(weapon, me.weaponTier, weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range, openGates.get(this.net.localId) ?? 0);
     const chest = pos.y + 1;
     let best: { yaw: number; pitch: number } | null = null;
     let bestD = Infinity;
@@ -710,6 +711,8 @@ class MatchScene implements GameScene {
       // On a mount: sit (not stand) on its back.
       // (On the flying sword you stand.)
       actor.model.setPose(pose === 'normal' && isMountId(p.mount) && p.mount !== 'SWORD' ? 'ride' : pose);
+      // Sped up on foot (Bát Môn gates…): the ninja run.
+      actor.model.setNinja?.(!p.mount && (p.moveMul || 1) > 1.01);
       this.updateShield(p, actor);
       // Somersault on the mid-air jump (the local player flips from its own prediction instead).
       if (p.airJumps > actor.airJumps && !(p.id === this.net.localId && this.local)) actor.model.flip();

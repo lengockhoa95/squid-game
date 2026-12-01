@@ -8,6 +8,8 @@ import { dotTexture } from './WeaponFx.ts';
 
 const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'AVATAR_STRIKE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
+/** Bát Môn: gates open per player (from the GATE flashes) — the aura, and Tự Đánh's reach. */
+export const openGates = new Map<string, number>();
 const GATE_COLOR = [0xffffff, 0xfff0a0, 0xffd23f, 0xffb02f, 0xff8a2f, 0xff6a2f, 0xff4a2f, 0xff2a3a, 0xff1a4a];
 
 /**
@@ -24,8 +26,7 @@ export class MysticFx {
   private readonly starGeo: THREE.BufferGeometry;
   private readonly ringGeo = new THREE.RingGeometry(0.45, 0.6, 24);
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f0, side: THREE.DoubleSide });
-  /** Bát Môn: gates open per player (from the GATE flashes) for their aura. */
-  private readonly gates = new Map<string, number>();
+  private readonly gates = openGates;
   private auraT = 0;
   /** Where the owner is drawn (swords fly from the back and come back to it). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;

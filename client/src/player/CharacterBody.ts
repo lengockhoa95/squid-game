@@ -23,6 +23,8 @@ export interface CharacterBody {
   setWeapon(model: string, tier?: number): void;
   /** Giáp level (0–3) and Khiên ('' / 'R' / 'T'). */
   setGear?(armor: number, guard: string): void;
+  /** Sped up (Bát Môn…): run like a ninja — leaning forward, both arms swept back. */
+  setNinja?(on: boolean): void;
   /** Phi Kiếm: sword `i` of the back fan flies out. */
   fanFire?(i: number): void;
   /** Play an attack (swing or shot). */

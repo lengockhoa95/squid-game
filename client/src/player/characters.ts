@@ -260,6 +260,10 @@ const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; 
   '../weapons/blaster/blaster-r': { rotX: 0, scale: 0.9, gripY: 0, rotY: Math.PI },
 };
 
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+/** Ninja run pose: torso lean (rad) and the arms' local rotation (swept back, slightly out). */
+const NINJA = { lean: 0.55, armL: new THREE.Euler(0, 1.3, -0.45), armR: new THREE.Euler(0, -1.3, 0.45) };
+
 class KenneyBody implements CharacterBody {
   readonly group = new THREE.Group();
   readonly head: THREE.Object3D;
@@ -273,6 +277,10 @@ class KenneyBody implements CharacterBody {
   private readonly armR: THREE.Object3D;
   private look: ElementLook | null = null;
   private current: Clip | null = null;
+  /** Ninja run: wanted, and how far into the pose (0–1, eased). */
+  private ninja = false;
+  private ninjaK = 0;
+  private readonly qTmp = new THREE.Quaternion();
   private pose: Pose = 'normal';
   private disposed = false;
   private readonly spin = new THREE.Group();
@@ -353,6 +361,15 @@ class KenneyBody implements CharacterBody {
     if (this.weapon && this.attackT < 0 && (this.pose === 'normal' || this.pose === 'ride')) this.armR.quaternion.copy(this.armHold);
     // The left hand too while dual-wielding (except while that hand swings).
     if (this.weaponL && (this.attackT < 0 || !this.attackClip.includes('left')) && (this.pose === 'normal' || this.pose === 'ride')) this.armL.quaternion.copy(this.armHoldL);
+    // Ninja run: lean forward, arms swept straight back (eases in and out).
+    const running = this.ninja && this.attackT < 0 && this.pose === 'normal' && grounded && horizontalSpeed > 0.4;
+    this.ninjaK += ((running ? 1 : 0) - this.ninjaK) * Math.min(1, dt * 10);
+    if (this.ninjaK > 0.01) {
+      const k = this.ninjaK;
+      this.torso.quaternion.multiply(this.qTmp.setFromAxisAngle(AXIS_X, NINJA.lean * k));
+      this.armL.quaternion.slerp(this.qTmp.setFromEuler(NINJA.armL), k);
+      this.armR.quaternion.slerp(this.qTmp.setFromEuler(NINJA.armR), k);
+    }
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
     this.twinT += dt;
@@ -603,6 +620,10 @@ class KenneyBody implements CharacterBody {
 
   setPose(pose: Pose): void {
     this.pose = pose;
+  }
+
+  setNinja(on: boolean): void {
+    this.ninja = on;
   }
 
   setElement(element: string): void {
