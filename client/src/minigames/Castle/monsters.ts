@@ -71,6 +71,55 @@ interface Loaded {
 const library = new Map<FbxKind, Loaded>();
 let loading: Promise<void> | null = null;
 
+/**
+ * One draw call per distinct material instead of per geometry group: some models (the bat) come
+ * split into ~100 groups over a handful of identical-looking materials. Equal materials are merged,
+ * then each material's triangles are made contiguous with a single group.
+ */
+function mergeMaterialGroups(mesh: THREE.Mesh): void {
+  const geo = mesh.geometry;
+  if (!Array.isArray(mesh.material) || geo.groups.length < 2) return;
+  const mats = mesh.material as THREE.Material[];
+  const keyOf = (m: THREE.Material) => {
+    const p = m as THREE.MeshPhongMaterial;
+    return `${m.type}|${p.color?.getHex() ?? ''}|${p.map?.uuid ?? ''}|${m.transparent}|${m.opacity}|${m.side}|${p.emissive?.getHex() ?? ''}`;
+  };
+  const uniq: THREE.Material[] = [];
+  const keyIndex = new Map<string, number>();
+  const remap = mats.map((m) => {
+    const k = keyOf(m);
+    let i = keyIndex.get(k);
+    if (i === undefined) {
+      i = uniq.length;
+      uniq.push(m);
+      keyIndex.set(k, i);
+    }
+    return i;
+  });
+  // Non-indexed geometry (FBX): vertex i is index i.
+  const src = geo.index?.array ?? null;
+  const length = src ? src.length : geo.getAttribute('position').count;
+  const per: number[][] = uniq.map(() => []);
+  for (const g of geo.groups) {
+    const into = per[remap[g.materialIndex ?? 0] ?? 0]!;
+    const end = Math.min(length, g.start + g.count);
+    for (let i = g.start; i < end; i++) into.push(src ? src[i]! : i);
+  }
+  const total = per.reduce((n, a) => n + a.length, 0);
+  const out = length > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+  geo.clearGroups();
+  let at = 0;
+  per.forEach((list, mi) => {
+    if (list.length === 0) return;
+    out.set(list, at);
+    geo.addGroup(at, list.length, mi);
+    at += list.length;
+  });
+  geo.setIndex(new THREE.BufferAttribute(out, 1));
+  mesh.material = uniq.length === 1 ? uniq[0]! : uniq;
+  if (uniq.length === 1) geo.clearGroups();
+}
+
 export function loadMonsters(): Promise<void> {
   loading ??= (async () => {
     const loader = new FBXLoader();
@@ -102,7 +151,9 @@ export function loadMonsters(): Promise<void> {
         const box = new THREE.Box3().setFromObject(object);
         const height = Math.max(0.01, box.max.y - box.min.y);
         object.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+          if (!(o as THREE.Mesh).isMesh) return;
+          o.castShadow = true;
+          mergeMaterialGroups(o as THREE.Mesh);
         });
         library.set(kind, { object, clips: object.animations, scale: FILES[kind].height / height });
       }),
@@ -178,6 +229,7 @@ export class MonsterModel {
         const halo = new THREE.Mesh(ringGeo, blade);
         halo.position.set(0, THIEN_DE.height * 0.86, -1.1);
         halo.name = 'halo';
+        this.halo = halo;
         this.root.add(halo);
         return;
       }
@@ -428,6 +480,8 @@ export class MonsterModel {
   /** Cự Nhân's nape crystal (pulses). */
   private nape: THREE.Mesh | null = null;
   private time = 0;
+  /** Thiên Đế's halo (found once, not searched every frame). */
+  private halo: THREE.Object3D | null = null;
 
   /** Stone skin with a molten glow (own material copies; tint / glow / hit flash work on them). */
   private stoneSkin(group: THREE.Object3D): void {
@@ -529,8 +583,7 @@ export class MonsterModel {
       const speed = this.bodyAnim === 'charge' ? 8 : this.bodyAnim === 'move' ? this.bodySpeed : 0;
       this.body.animate(dt, speed, true);
     }
-    const halo = this.root.getObjectByName('halo');
-    if (halo) halo.rotation.z += dt * 0.8;
+    if (this.halo) this.halo.rotation.z += dt * 0.8;
     if (this.nape) {
       this.time += dt;
       const pulse = 1 + Math.sin(this.time * 6) * 0.18;

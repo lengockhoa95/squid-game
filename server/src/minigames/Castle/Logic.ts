@@ -184,6 +184,10 @@ export class Castle implements ServerMinigame {
   private readonly legendCount = new Map<string, number>();
   /** Bát Môn: players mid-leap (double jump with GATES_LEAP_AT gates open). */
   private readonly leaping = new Set<string>();
+  /** separate(): scratch arrays. */
+  private sepX = new Float64Array(64);
+  private sepZ = new Float64Array(64);
+  private sepR = new Float64Array(64);
   private readonly heat = new Map<string, { start: number; last: number }>();
   private readonly iceFields: Array<{ x: number; z: number; until: number }> = [];
   private readonly sealRings: Array<{ p: GamePlayer; x: number; z: number; r: number; dmg: number; until: number }> = [];
@@ -4038,27 +4042,51 @@ export class Castle implements ServerMinigame {
   /** Keep walkers from stacking into one blob. */
   private separate(): void {
     const list = this.alive().filter((b) => b.m.kind !== 'DRAGON');
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i]!;
-        const c = list[j]!;
-        const dx = c.m.x - a.m.x;
-        const dz = c.m.z - a.m.z;
-        const d = Math.hypot(dx, dz);
+    const n = list.length;
+    // Plain arrays (synced-state getters are slow in an n² loop); written back once at the end.
+    if (this.sepX.length < n) {
+      this.sepX = new Float64Array(n * 2);
+      this.sepZ = new Float64Array(n * 2);
+      this.sepR = new Float64Array(n * 2);
+    }
+    const xs = this.sepX;
+    const zs = this.sepZ;
+    const rs = this.sepR;
+    let maxR = 0;
+    for (let i = 0; i < n; i++) {
+      const b = list[i]!;
+      xs[i] = b.m.x;
+      zs[i] = b.m.z;
+      rs[i] = this.radius(b) * 0.72;
+      if (rs[i]! > maxR) maxR = rs[i]!;
+    }
+    for (let i = 0; i < n; i++) {
+      const ra = rs[i]!;
+      const reach = ra + maxR;
+      for (let j = i + 1; j < n; j++) {
+        const dx = xs[j]! - xs[i]!;
+        if (dx > reach || dx < -reach) continue;
+        const dz = zs[j]! - zs[i]!;
+        if (dz > reach || dz < -reach) continue;
         // Monsters crowd tightly (a mob piling up at the gate) but never fully overlap.
-        const min = (this.radius(a) + this.radius(c)) * 0.72;
-        if (d >= min || d < 1e-4) continue;
-        const push = (min - d) / 2;
-        a.m.x -= (dx / d) * push;
-        a.m.z -= (dz / d) * push;
-        c.m.x += (dx / d) * push;
-        c.m.z += (dz / d) * push;
+        const min = ra + rs[j]!;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= min * min || d2 < 1e-8) continue;
+        const d = Math.sqrt(d2);
+        const push = (min - d) / 2 / d;
+        xs[i]! -= dx * push;
+        zs[i]! -= dz * push;
+        xs[j]! += dx * push;
+        zs[j]! += dz * push;
       }
     }
     const lim = MAP.half - 0.5;
-    for (const b of list) {
-      b.m.x = Math.max(-lim, Math.min(lim, b.m.x));
-      b.m.z = Math.max(-lim, Math.min(lim, b.m.z));
+    for (let i = 0; i < n; i++) {
+      const m = list[i]!.m;
+      const x = Math.max(-lim, Math.min(lim, xs[i]!));
+      const z = Math.max(-lim, Math.min(lim, zs[i]!));
+      if (m.x !== x) m.x = x;
+      if (m.z !== z) m.z = z;
     }
   }
 

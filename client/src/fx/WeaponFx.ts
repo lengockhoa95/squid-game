@@ -25,6 +25,38 @@ const RIBBON_COLS: ReadonlyArray<[number, number, boolean]> = [[-0.5, 0, false],
  * glowing tracers that face the camera, arrows that fly and stick, ice shards that shatter, shell
  * casings, muzzle flashes and meaty hit impacts (ring, slash mark, coloured debris).
  */
+/** Ribbon strips per colour + shape, built once and shared (no per-effect allocation / upload). */
+const ribbonGeos = new Map<string, THREE.BufferGeometry>();
+function ribbonGeometry(color: THREE.ColorRepresentation, shape: 'tail' | 'spike' | 'beam'): THREE.BufferGeometry {
+  const c = new THREE.Color(color);
+  const key = `${c.getHexString()}|${shape}`;
+  const hit = ribbonGeos.get(key);
+  if (hit) return hit;
+  const pos = new Float32Array(RIBBON_COLS.length * 2 * 3);
+  const col = new Float32Array(RIBBON_COLS.length * 2 * 4);
+  RIBBON_COLS.forEach(([off, alpha, core], i) => {
+    for (let row = 0; row < 2; row++) {
+      const k = i * 2 + row;
+      // row 0 = start (a), row 1 = end (b).
+      const w = shape === 'spike' ? (row === 0 ? 1 : 0.05) : shape === 'beam' ? 1 : row === 0 ? 0.3 : 1;
+      pos.set([off * w, 0, row], k * 3);
+      const a0 = shape === 'tail' ? (row === 0 ? 0 : alpha) : alpha;
+      col.set(core ? [1, 1, 1, a0] : [c.r, c.g, c.b, a0], k * 4);
+    }
+  });
+  const idx: number[] = [];
+  for (let i = 0; i < RIBBON_COLS.length - 1; i++) {
+    const p = i * 2;
+    idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  geo.setIndex(idx);
+  ribbonGeos.set(key, geo); // a few dozen colours at most
+  return geo;
+}
+
 export class WeaponFx {
   private readonly fx: Particles;
   private readonly shaftGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(Math.PI / 2);
@@ -341,28 +373,7 @@ export class WeaponFx {
    * Returns a setter to move it, plus the round dot texture (for heads).
    */
   ribbon(a: THREE.Vector3, b: THREE.Vector3, color: THREE.ColorRepresentation, width: number, life: number, fadeIn: number, shape: 'tail' | 'spike' | 'beam'): { set: (a: THREE.Vector3, b: THREE.Vector3) => void; dot: THREE.Texture } {
-    const pos = new Float32Array(RIBBON_COLS.length * 2 * 3);
-    const col = new Float32Array(RIBBON_COLS.length * 2 * 4);
-    const c = new THREE.Color(color);
-    RIBBON_COLS.forEach(([off, alpha, core], i) => {
-      for (let row = 0; row < 2; row++) {
-        const k = i * 2 + row;
-        // row 0 = start (a), row 1 = end (b).
-        const w = shape === 'spike' ? (row === 0 ? 1 : 0.05) : shape === 'beam' ? 1 : row === 0 ? 0.3 : 1;
-        pos.set([off * w, 0, row], k * 3);
-        const a0 = shape === 'tail' ? (row === 0 ? 0 : alpha) : alpha;
-        col.set(core ? [1, 1, 1, a0] : [c.r, c.g, c.b, a0], k * 4);
-      }
-    });
-    const idx: number[] = [];
-    for (let i = 0; i < RIBBON_COLS.length - 1; i++) {
-      const p = i * 2;
-      idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
-    geo.setIndex(idx);
+    const geo = ribbonGeometry(color, shape);
     const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
@@ -383,10 +394,7 @@ export class WeaponFx {
     this.fx.custom(mesh, life, (f) => {
       mat.opacity = shape === 'tail' ? (f > 0.85 ? (1 - f) / 0.15 : 1) : 1 - f * f;
       if (fadeIn < 1) mat.opacity *= Math.min(1, f / fadeIn);
-    }, () => {
-      geo.dispose();
-      mat.dispose();
-    });
+    }, () => mat.dispose()); // the geometry is shared (cached per colour + shape)
     return {
       set: (na, nb) => {
         A.copy(na);

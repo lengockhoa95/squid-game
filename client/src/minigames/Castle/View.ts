@@ -22,6 +22,9 @@ import { DamageNumbers, combatFeel } from '../../fx/DamageNumbers.ts';
 import { shake } from '../../core/CameraManager.ts';
 
 const DEG = Math.PI / 180;
+/** Monsters this far (m) from the camera focus animate every 2nd / 3rd frame. */
+const ANIM_MID = 18;
+const ANIM_FAR = 30;
 /** Where damage numbers start (above the head). */
 const MONSTER_TOP: Record<string, number> = {
   SLIME: 1.1, SKELETON: 1.9, BAT: 1.2, ARCHER: 1.9, SHIELD: 1.9, BOMBER: 1.4, DRAGON: 6.8, MINOTAUR: 4.8, SLIME_KING: 3.4, COLOSSUS: 9.8,
@@ -49,6 +52,9 @@ interface MonsterEntity {
   /** Hit flash (white), hit-stop freeze, death fling. */
   flashT: number;
   freezeT: number;
+  /** Far from the camera the animation steps every 2nd / 3rd frame: time saved up meanwhile. */
+  animDt?: number;
+  animSkip?: number;
   fling: { vx: number; vy: number; vz: number } | null;
   /** Pháp Sư's ward bubble (made when first warded). */
   ward?: THREE.Mesh;
@@ -316,7 +322,17 @@ class CastleView implements MinigameView {
           this.fx.sprite({ tex: 'circle_01', color: 0x8aff5a, pos: { x: g.position.x + (Math.random() - 0.5) * 0.5, y: g.position.y + 0.5 + Math.random() * 0.5, z: g.position.z + (Math.random() - 0.5) * 0.5 }, vel: { x: 0, y: 1, z: 0 }, life: 0.5, size: 0.25, size1: 0.05 });
         }
         // Frozen (Băng Giá) or in hit-stop: no animation.
-        if (mon.fx !== 'F' && e.freezeT <= 0) e.model.update(dt);
+        if (mon.fx !== 'F' && e.freezeT <= 0) {
+          // Far away: animate less often (same motion, fewer bone updates).
+          const far = Math.hypot(g.position.x - frame.focus.x, g.position.z - frame.focus.z);
+          const every = isBoss(e.kind) ? 1 : far > ANIM_FAR ? 3 : far > ANIM_MID ? 2 : 1;
+          e.animDt = (e.animDt ?? 0) + dt;
+          e.animSkip = ((e.animSkip ?? Math.floor(Math.random() * 3)) + 1) % every;
+          if (e.animSkip === 0) {
+            e.model.update(e.animDt);
+            e.animDt = 0;
+          }
+        }
         e.freezeT -= dt;
         const boss = isBoss(e.kind);
         const mid = { x: g.position.x, y: g.position.y + (boss ? 2 : 0.6), z: g.position.z };

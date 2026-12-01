@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SpriteBucket } from './SpriteBatch.ts';
 
 /**
  * Lightweight particle effects on Kenney "Particle Pack" textures (CC0, black-background
@@ -81,6 +82,33 @@ export interface SpriteOptions {
 }
 
 const MAX_PARTICLES = 400;
+/** Camera-facing puffs per texture + blending (drawn in one call each). */
+const BUCKET_SIZE = 512;
+/** Default budget of live puffs (the quality setting lowers or raises it). */
+const SPRITE_BUDGET = 700;
+
+/** One batched puff. */
+interface Puff {
+  bucket: SpriteBucket;
+  slot: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  age: number;
+  life: number;
+  size0: number;
+  size1: number;
+  opacity: number;
+  rot: number;
+  spin: number;
+  r: number;
+  g: number;
+  b: number;
+}
 
 /** A hand-animated object (weapon effects): `step` gets the 0–1 progress; return false to end early. */
 interface Custom {
@@ -94,6 +122,13 @@ interface Custom {
 export class Particles {
   readonly root = new THREE.Group();
   private readonly list: Particle[] = [];
+  private readonly puffs: Puff[] = [];
+  /** Per bucket: which puff sits in each slot (to fix up the one moved on removal). */
+  private readonly slots = new Map<SpriteBucket, Puff[]>();
+  private readonly buckets = new Map<string, SpriteBucket>();
+  private readonly tmpColor = new THREE.Color();
+  /** Live puffs allowed (quality); extras are skipped. */
+  budget = SPRITE_BUDGET;
   private readonly lobs: Array<{ object: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; age: number; life: number; arc: number; onArrive?: () => void }> = [];
   private readonly customs: Custom[] = [];
   private readonly quad = new THREE.PlaneGeometry(1, 1);
@@ -110,17 +145,61 @@ export class Particles {
   }
 
   sprite(o: SpriteOptions): void {
-    if (this.list.length >= MAX_PARTICLES) return;
-    const mat = material(new THREE.SpriteMaterial({ color: o.color, opacity: o.opacity ?? 1 }), o.tex, o.additive !== false);
-    const s = new THREE.Sprite(mat);
-    s.position.set(o.pos.x, o.pos.y, o.pos.z);
-    s.scale.setScalar(o.size);
-    mat.rotation = Math.random() * Math.PI * 2;
-    this.root.add(s);
-    this.list.push({
-      object: s, material: mat, age: 0, life: o.life, vel: new THREE.Vector3(o.vel?.x ?? 0, o.vel?.y ?? 0, o.vel?.z ?? 0),
-      gravity: o.gravity ?? 0, size0: o.size, size1: o.size1 ?? o.size, opacity: o.opacity ?? 1, spin: o.spin ?? 0,
-    });
+    if (this.puffs.length >= this.budget) return;
+    const additive = o.additive !== false;
+    const key = `${o.tex}|${additive ? 1 : 0}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = new SpriteBucket(texture(o.tex), additive, BUCKET_SIZE);
+      this.buckets.set(key, bucket);
+      this.slots.set(bucket, []);
+      this.root.add(bucket.mesh);
+    }
+    const slot = bucket.add();
+    if (slot < 0) return;
+    const c = this.tmpColor.set(o.color);
+    const puff: Puff = {
+      bucket, slot, x: o.pos.x, y: o.pos.y, z: o.pos.z, vx: o.vel?.x ?? 0, vy: o.vel?.y ?? 0, vz: o.vel?.z ?? 0,
+      gravity: o.gravity ?? 0, age: 0, life: o.life, size0: o.size, size1: o.size1 ?? o.size, opacity: o.opacity ?? 1,
+      rot: Math.random() * Math.PI * 2, spin: o.spin ?? 0, r: c.r, g: c.g, b: c.b,
+    };
+    this.slots.get(bucket)![slot] = puff;
+    bucket.set(slot, puff.x, puff.y, puff.z, puff.size0, puff.rot, puff.r, puff.g, puff.b, puff.opacity);
+    this.puffs.push(puff);
+  }
+
+  /** Live batched puffs (debug overlay). */
+  get puffCount(): number {
+    return this.puffs.length;
+  }
+
+  private updatePuffs(dt: number): void {
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i]!;
+      p.age += dt;
+      if (p.age >= p.life) {
+        const owners = this.slots.get(p.bucket)!;
+        const moved = p.bucket.remove(p.slot);
+        if (moved >= 0) {
+          const q = owners[moved]!;
+          q.slot = p.slot;
+          owners[p.slot] = q;
+        }
+        owners.length = p.bucket.count;
+        // Swap-remove from the live list too.
+        const last = this.puffs.pop()!;
+        if (last !== p) this.puffs[i] = last;
+        continue;
+      }
+      const f = p.age / p.life;
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rot += p.spin * dt;
+      p.bucket.set(p.slot, p.x, p.y, p.z, p.size0 + (p.size1 - p.size0) * f, p.rot, p.r, p.g, p.b, p.opacity * (1 - f * f));
+    }
+    for (const b of this.buckets.values()) b.flush();
   }
 
   /** A trail flying from `from` to `to` at `speed` m/s; `onArrive` fires at the end (impact puff). */
@@ -199,7 +278,7 @@ export class Particles {
 
   /** Number of live effects (callers skip optional extras when busy). */
   get busy(): number {
-    return this.list.length + this.customs.length;
+    return this.list.length + this.customs.length + (this.puffs.length >> 2);
   }
 
   /** Add `object` and animate it by hand for `life` seconds; `dispose` frees what it owns. */
@@ -259,6 +338,7 @@ export class Particles {
   }
 
   update(dt: number): void {
+    this.updatePuffs(dt);
     for (let i = this.customs.length - 1; i >= 0; i--) {
       const c = this.customs[i]!;
       c.age += dt;
@@ -339,6 +419,10 @@ export class Particles {
       if (p.ownsGeometry) (p.object as THREE.Mesh).geometry.dispose();
     }
     this.list.length = 0;
+    this.puffs.length = 0;
+    for (const b of this.buckets.values()) b.dispose();
+    this.buckets.clear();
+    this.slots.clear();
     this.quad.dispose();
     this.cross.dispose();
     this.root.removeFromParent();

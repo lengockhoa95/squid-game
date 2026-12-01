@@ -23,6 +23,7 @@ import type { MatchNetAdapter, NetPlayer } from '../../network/types.ts';
 import { VIEW_LOADERS, type MinigameView, type ViewFrame } from '../../minigames/framework/MinigameView.ts';
 import { ElementEffectsView } from '../../elements/ElementEffectsView.ts';
 import { openGates } from '../../fx/MysticFx.ts';
+import { debugStore } from '../../store/debug.ts';
 import { elementUi } from '../../elements/elementUi.ts';
 
 const MAX_STEPS_PER_FRAME = 6;
@@ -37,6 +38,10 @@ const FACE_ATTACK_MS = 450;
 const AUTO_MS = 110;
 /** Phi Kiếm (Truyền thuyết+): hover this high (m) over the ground. */
 const HOVER = 0.45;
+/** Live particles allowed per quality (Thấp / Vừa / Cao). */
+function particleBudget(p: QualityPreset): number {
+  return !p.shadows ? 300 : p.antialias ? 800 : 550;
+}
 /** Pháp Tướng: size of the giant double, its colour by element (class colour wins). */
 const AVATAR_SCALE = 4;
 const AVATAR_COLOR: Record<string, string> = {
@@ -103,6 +108,7 @@ class MatchScene implements GameScene {
     this.root.add(this.marker.mesh);
     this.effects = new ElementEffectsView(ctx.materials);
     this.effects.localId = net.localId;
+    this.effects.fx.budget = particleBudget(ctx.quality);
     // Attacks: play the swing/shot animation on whoever attacked.
     this.effects.onNewEffect = (e) => {
       if (e.kind === 'FLYSWORD') this.actors.get(e.owner)?.model.fanFire?.(Math.round(e.y1));
@@ -158,6 +164,7 @@ class MatchScene implements GameScene {
     }
 
     this.moveLooks(state, dt);
+    this.debugLine(state, dt);
     this.effects.update(dt, state, gameTime, (id) => {
       const a = this.actors.get(id);
       return a && a.model.group.visible ? a.model.group.position : null;
@@ -361,6 +368,7 @@ class MatchScene implements GameScene {
   /** Hold to attack: repeat at most every AUTO_MS (the server keeps the weapon's own pace). */
   private nextAuto = 0;
   private hoverT = 0;
+  private debugT = 0;
   private readonly hovered = new Map<string, { y: number; off: number }>();
 
   onAttackHeld(ray: AimRay): void {
@@ -578,6 +586,7 @@ class MatchScene implements GameScene {
 
   applyQuality(p: QualityPreset): void {
     this.view?.applyQuality(p);
+    this.effects.fx.budget = particleBudget(p);
   }
 
   entityCount(): number {
@@ -625,6 +634,16 @@ class MatchScene implements GameScene {
       const airJumps = id === this.net.localId && this.local ? (this.local.state.airJumps ?? 0) : p.airJumps;
       this.effects.moveFx.step(id, pos, dt, p.weapon, openGates.get(id) ?? 0, airJumps, !!p.mount);
     }
+  }
+
+  /** F3: live particles / effects / monsters, twice a second while the overlay is open. */
+  private debugLine(state: MatchState, dt: number): void {
+    this.debugT -= dt;
+    if (this.debugT > 0 || !debugStore.get().visible) return;
+    this.debugT = 0.5;
+    const fx = this.effects.fx;
+    const monsters = state.castle?.monsters.length ?? 0;
+    debugStore.set({ extra: `Hạt ${fx.puffCount} · Hiệu ứng ${fx.busy} · Quái ${monsters}` });
   }
 
   private localPlayer(): NetPlayer | null {
