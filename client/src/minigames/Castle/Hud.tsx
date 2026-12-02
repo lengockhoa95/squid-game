@@ -56,6 +56,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   const gates = useRef<Array<HTMLDivElement | null>>([]);
   const keep = useRef<HTMLDivElement>(null);
   const boss = useRef<HTMLDivElement>(null);
+  const bossText = useRef<HTMLSpanElement>(null);
   const bossBox = useRef<HTMLDivElement>(null);
   const rage = useRef<HTMLDivElement>(null);
   const score = useRef<HTMLSpanElement>(null);
@@ -127,6 +128,10 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
     const downLeft = me.downed ? Math.max(0, Math.ceil(PLAYER_HP.autoReviveSeconds - (state.gameTime - downSince.current))) : 0;
     if (bossBox.current) bossBox.current.style.display = d ? '' : 'none';
     if (d && boss.current) boss.current.style.transform = `scaleX(${d.hp / (d.maxHp || 1)})`;
+    if (d && bossText.current) {
+      const txt = `${Math.max(0, Math.ceil(d.hp)).toLocaleString('en-US')} / ${Math.ceil(d.maxHp).toLocaleString('en-US')}`;
+      if (bossText.current.textContent !== txt) bossText.current.textContent = txt;
+    }
     if (rage.current) rage.current.style.transform = `scaleX(${me.rage})`;
     // Class skill (R): seconds left, ring fill.
     if (skillCd.current && skillBox.current && isClassId(me.heroClass)) {
@@ -245,6 +250,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
           <div className="boss-title"><b>{slow.boss}</b>{slow.bossPhase > 1 && <em>{PHASE_NAMES[slow.bossPhase - 1]}</em>}</div>
           <div className="boss-meter">
             <div ref={boss} className="boss-fill" />
+            <span ref={bossText} className="boss-hp-text" />
             {BOSS_PHASES.map((f) => <i key={f} className="boss-mark" style={{ left: `${f * 100}%` }} />)}
           </div>
         </div>

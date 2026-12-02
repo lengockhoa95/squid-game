@@ -1,4 +1,4 @@
-import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, THIEN_DE as TD, formatKit, hasAvatar, isBoss, parseKit, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, THIEN_DE as TD, formatKit, hasAvatar, isBoss, parseKit, parseShop, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 import type { MonsterBrain } from './Logic.ts';
@@ -428,7 +428,10 @@ export class CastleSpecials {
         for (const p of h.ctx.players) {
           if (p.state.roundState !== 'ACTIVE') continue;
           const kit = parseKit(p.state.kit);
-          if (p.state.weapon === 'FIST' || !hasAvatar(p.state.weaponTier, kit.armor, kit.lost)) continue;
+          // Everyone who could wear a Pháp Tướng loses it for good — the one holding the top weapon now,
+          // and also one who carries it in the bag and would otherwise get it back by switching weapons.
+          const bagTop = parseShop(p.state.bag).some((b) => b !== null && b.weapon !== 'FIST' && hasAvatar(b.tier, kit.armor, kit.lost));
+          if (kit.lost || (!bagTop && (p.state.weapon === 'FIST' || !hasAvatar(p.state.weaponTier, kit.armor, kit.lost)))) continue;
           kit.lost = 1;
           p.state.kit = formatKit(kit);
           taken++;

@@ -1,6 +1,6 @@
 import {
   hasAcc, kitAccs,
-  BOSS_LOOT, HON_BINH, HON_BINH_FX, HON_BINH_KINDS, RELIC, honBinhChance, WEAPONS, formatDraft, formatKit, isAccessoryId, isBoss, isGuardId, isWeaponId, parseDraft, parseKit,
+  BOSS_LOOT, HON_BINH, HON_BINH_FX, HON_BINH_KINDS, RELIC, ULT_TIER, honBinhSoul, WEAPONS, formatDraft, formatKit, isAccessoryId, isBoss, isGuardId, isWeaponId, parseDraft, parseKit,
   type LootDraft, type MonsterKind, type WeaponId,
 } from '@sp/shared';
 import type { CastleState, ElementEffect } from '@sp/shared/schema';
@@ -26,10 +26,12 @@ export interface RelicHost {
   banner(text: string, t: number, seconds: number): void;
 }
 
-/** A fighter on a player's side: a spirit wolf, a spiderling or a raised skeleton. */
+/** A fighter on a player's side: a spirit wolf, a spiderling, a raised skeleton or the soul of a boss weapon (Hồn Binh). */
 interface Ally {
   owner: GamePlayer;
-  kind: 'WOLF' | 'SPIDERLING' | 'SKELETON';
+  kind: 'WOLF' | 'SPIDERLING' | 'SKELETON' | 'SOUL';
+  /** SOUL: which boss it is (HON_BINH_KINDS index). */
+  idx?: number;
   x: number;
   z: number;
   until: number;
@@ -38,8 +40,8 @@ interface Ally {
   e: ElementEffect | null;
 }
 
-const ALLY_FX: Record<Ally['kind'], string> = { WOLF: 'ALLY_WOLF', SPIDERLING: 'ALLY_SPIDER', SKELETON: 'ALLY_SKELETON' };
-const ALLY_SPEED: Record<Ally['kind'], number> = { WOLF: 10, SPIDERLING: 8, SKELETON: 6 };
+const ALLY_FX: Record<Ally['kind'], string> = { WOLF: 'ALLY_WOLF', SPIDERLING: 'ALLY_SPIDER', SKELETON: 'ALLY_SKELETON', SOUL: 'ALLY_SOUL' };
+const ALLY_SPEED: Record<Ally['kind'], number> = { WOLF: 10, SPIDERLING: 8, SKELETON: 6, SOUL: 9 };
 
 /**
  * Đồ boss: who did the most against the boss (cống hiến), the loot draft after it falls, and what
@@ -57,6 +59,12 @@ export class CastleRelics {
   /** Per player: swing / shot counters, last time each item fired, run start (Vòng Sừng). */
   private readonly counts = new Map<string, number>();
   private readonly ready = new Map<string, number>();
+  /** Hồn Binh: how full each player's soul is (seconds of attacking). */
+  private readonly soulCharge = new Map<string, number>();
+  /** Thiên Kiếp Lôi Kiếm: the storm cloud over each wielder. */
+  private readonly clouds = new Map<string, ElementEffect>();
+  /** Hồn Binh: until when the soul is busy with its move, and where it faces then. */
+  private readonly soulBusy = new Map<string, { until: number; x: number; z: number }>();
   private readonly runFrom = new Map<string, number>();
   /** Nanh Tru: players hasted until. */
   private readonly hasteUntil = new Map<string, number>();
@@ -70,6 +78,8 @@ export class CastleRelics {
   reset(): void {
     for (const a of this.allies) if (a.e) a.e.until = 0;
     this.allies.length = 0;
+    for (const e of this.clouds.values()) e.until = 0;
+    this.clouds.clear();
     this.contrib.clear();
     this.fighting = false;
     this.h.state.loot = '';
@@ -238,21 +248,45 @@ export class CastleRelics {
       this.h.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + fx * reach, s.z + fz * reach, 4, 1.8);
       for (const b of hits) this.burn(b, p, dmg * 0.5, RELIC.dragonBurn, t);
     } else if (special === 'KIEPSWORD') {
-      // Thiên Kiếp Lôi Kiếm: what the blade hits sends lightning on to a neighbour.
-      for (const b of hits.slice(0, 2)) {
-        let next: MonsterBrain | null = null;
-        let best: number = RELIC.kiepArc;
-        for (const o of this.h.alive()) {
-          if (o === b || hits.includes(o)) continue;
-          const d = Math.hypot(o.m.x - b.m.x, o.m.z - b.m.z);
-          if (d < best) {
-            best = d;
-            next = o;
+      // Thiên Kiếp Lôi Kiếm: the first monster hit sends lightning chaining on through the nearest ones,
+      // and every few hits a thunderbolt falls from the storm cloud over you onto the spot.
+      const first = hits[0];
+      if (first) {
+        const seen = new Set<MonsterBrain>(hits);
+        let from = first;
+        let mul: number = RELIC.kiepArcMul;
+        for (let k = 0; k < RELIC.kiepChain; k++) {
+          let next: MonsterBrain | null = null;
+          let best: number = RELIC.kiepArc;
+          for (const o of this.h.alive()) {
+            if (seen.has(o)) continue;
+            const d = Math.hypot(o.m.x - from.m.x, o.m.z - from.m.z);
+            if (d < best) {
+              best = d;
+              next = o;
+            }
           }
+          if (!next) break;
+          seen.add(next);
+          this.h.ctx.flash?.('KIEP_ARC', p.id, from.m.x, from.m.z, next.m.x, next.m.z, this.h.centerY(from), this.h.centerY(next));
+          this.h.damage(next, dmg * mul, p, t, { magic: true });
+          this.root(next, 0.3, t);
+          from = next;
+          mul *= RELIC.kiepChainFall;
         }
-        if (!next) continue;
-        this.h.ctx.flash?.('ZAP', p.id, b.m.x, b.m.z, next.m.x, next.m.z, this.h.centerY(b), this.h.centerY(next));
-        this.h.damage(next, dmg * RELIC.kiepArcMul, p, t, { magic: true });
+        if (this.count(p.id, 'kiep') % RELIC.kiepStrikeEvery === 0) {
+          const sx = first.m.x;
+          const sz = first.m.z;
+          const R = RELIC.kiepStrikeRadius;
+          this.h.ctx.flash?.('KIEP_MARK', p.id, sx, sz, sx, sz, RELIC.kiepStrikeDelay, R);
+          this.h.schedule(t + RELIC.kiepStrikeDelay, (tt) => {
+            this.h.ctx.flash?.('KIEP_BOLT', p.id, sx, sz, sx, sz, 0, R);
+            for (const b of this.near(sx, sz, R)) {
+              this.h.damage(b, dmg * RELIC.kiepStrikeMul, p, tt, { magic: true });
+              this.root(b, 0.8, tt);
+            }
+          });
+        }
       }
     } else if (special === 'CLAW') {
       // Vuốt Lang Vương: every 3rd hit bleeds; at night the claws bite harder.
@@ -276,12 +310,24 @@ export class CastleRelics {
 
   // --- Hồn Binh -------------------------------------------------------------------------------
 
-  /** A landed hit with a boss weapon: now and then the boss's ghost appears and does its move once. */
+  /**
+   * A landed hit with a boss weapon charges the soul that stays beside you; when full, the boss's
+   * ghost does its move once. It grows with your kills (bigger, stronger, wider).
+   */
   private honBinh(p: GamePlayer, weapon: WeaponId, aim: { x: number; z: number }, dmg: number, t: number): void {
     const kind = HON_BINH[weapon];
-    if (!kind || t < (this.ready.get(`${p.id}:hon`) ?? 0) || this.h.ctx.rng() >= honBinhChance(p.state.weaponTier)) return;
-    this.ready.set(`${p.id}:hon`, t + HON_BINH_FX.cooldown);
+    if (!kind || p.state.weaponTier < ULT_TIER) return;
     const F = HON_BINH_FX;
+    const key = `${p.id}:hon`;
+    const charge = Math.min(F.chargeNeed, (this.soulCharge.get(key) ?? 0) + WEAPONS[weapon].cooldown);
+    this.soulCharge.set(key, charge);
+    if (charge < F.chargeNeed - 1e-6 || t < (this.ready.get(key) ?? 0)) return;
+    this.soulCharge.set(key, 0);
+    this.ready.set(key, t + F.cooldown);
+    this.soulBusy.set(p.id, { until: t + F.seconds, x: aim.x, z: aim.z });
+    const soul = honBinhSoul(parseKit(p.state.kit).kills);
+    dmg *= soul.power;
+    const A = soul.area;
     const s = p.sim.state;
     const yaw = Math.atan2(aim.x - s.x, aim.z - s.z);
     const fx = Math.sin(yaw);
@@ -300,8 +346,8 @@ export class CastleRelics {
         // Cự Nhân stamps: a big shock ring, everything thrown up.
         const cx = s.x + fx * 3;
         const cz = s.z + fz * 3;
-        this.h.ctx.flash?.('BULL_STOMP', p.id, cx, cz, cx, cz, s.y, F.stompRadius);
-        for (const b of this.near(cx, cz, F.stompRadius)) {
+        this.h.ctx.flash?.('BULL_STOMP', p.id, cx, cz, cx, cz, s.y, (F.stompRadius * A));
+        for (const b of this.near(cx, cz, (F.stompRadius * A))) {
           this.h.damage(b, dmg * F.stompMul, p, t, { magic: true });
           this.push(b, cx, cz, 3);
           this.root(b, 0.8, t);
@@ -310,8 +356,8 @@ export class CastleRelics {
       }
       case 'MINOTAUR': {
         // Minotaur charges down the line, scattering what it hits.
-        this.h.ctx.flash?.('CHARGE', p.id, s.x, s.z, s.x + fx * F.chargeLen, s.z + fz * F.chargeLen, s.y, 3);
-        for (const b of line(F.chargeLen, F.chargeWidth)) {
+        this.h.ctx.flash?.('CHARGE', p.id, s.x, s.z, s.x + fx * (F.chargeLen * A), s.z + fz * (F.chargeLen * A), s.y, 3);
+        for (const b of line((F.chargeLen * A), F.chargeWidth)) {
           this.h.damage(b, dmg * F.chargeMul, p, t, { magic: true });
           if (!isBoss(b.m.kind)) {
             const side = (b.m.x - s.x) * fz - (b.m.z - s.z) * fx >= 0 ? 1 : -1;
@@ -325,7 +371,7 @@ export class CastleRelics {
       case 'DRAGON': {
         // Hỏa Long sweeps past breathing a lane of fire.
         this.h.ctx.flash?.('MOUNT_FIRE', p.id, s.x, s.z, s.x + fx, s.z + fz, s.y + 3, 3);
-        for (const b of line(F.fireLen, F.fireWidth)) {
+        for (const b of line((F.fireLen * A), F.fireWidth)) {
           this.h.damage(b, dmg * F.fireMul, p, t, { magic: true });
           this.burn(b, p, dmg, F.fireBurn, t);
         }
@@ -333,10 +379,10 @@ export class CastleRelics {
       }
       case 'SPIDER_QUEEN': {
         // Nhện Chúa throws a great web over the spot ahead.
-        const cx = s.x + fx * F.webAt;
-        const cz = s.z + fz * F.webAt;
-        this.h.ctx.flash?.('WEB_NET', p.id, cx, cz, cx, cz, 0, F.webRadius);
-        for (const b of this.near(cx, cz, F.webRadius)) {
+        const cx = s.x + fx * F.webAt * A;
+        const cz = s.z + fz * F.webAt * A;
+        this.h.ctx.flash?.('WEB_NET', p.id, cx, cz, cx, cz, 0, (F.webRadius * A));
+        for (const b of this.near(cx, cz, (F.webRadius * A))) {
           this.h.damage(b, dmg * F.webMul, p, t, { magic: true });
           this.root(b, F.webRoot, t);
         }
@@ -345,7 +391,7 @@ export class CastleRelics {
       case 'WOLF_KING': {
         // Lang Vương pounces on the three nearest, one after another.
         const prey = this.h.alive()
-          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < F.pounceRange)
+          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < (F.pounceRange * A))
           .sort((a, b) => Math.hypot(a.m.x - s.x, a.m.z - s.z) - Math.hypot(b.m.x - s.x, b.m.z - s.z))
           .slice(0, F.pounces);
         prey.forEach((b, k) => {
@@ -361,7 +407,7 @@ export class CastleRelics {
       case 'THIEN_KIEP': {
         // Thiên Kiếp Sứ: a volley of element orbs, one into each of the nearest monsters ahead.
         const prey = this.h.alive()
-          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < F.kiepRange)
+          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < (F.kiepRange * A))
           .sort((a, b) => Math.hypot(a.m.x - aim.x, a.m.z - aim.z) - Math.hypot(b.m.x - aim.x, b.m.z - aim.z))
           .slice(0, F.kiepOrbs);
         prey.forEach((b, k) => {
@@ -379,8 +425,8 @@ export class CastleRelics {
       }
       case 'DARK_LORD': {
         // Hắc Ám Pháp Vương: a burst of darkness ahead, and skeletons rise on your side.
-        this.h.ctx.flash?.('POP', p.id, aim.x, aim.z, aim.x, aim.z, 0, F.burstRadius);
-        for (const b of this.near(aim.x, aim.z, F.burstRadius)) this.h.damage(b, dmg * F.burstMul, p, t, { magic: true });
+        this.h.ctx.flash?.('POP', p.id, aim.x, aim.z, aim.x, aim.z, 0, (F.burstRadius * A));
+        for (const b of this.near(aim.x, aim.z, (F.burstRadius * A))) this.h.damage(b, dmg * F.burstMul, p, t, { magic: true });
         for (let k = 0; k < F.raise; k++) {
           const a = (k / F.raise) * Math.PI * 2;
           const x = s.x + fx * 2 + Math.cos(a) * 1.5;
@@ -482,6 +528,28 @@ export class CastleRelics {
         }
       }
       if (hasAcc(kit, 'SPIRIT') && !this.allies.some((a) => a.owner === p && a.kind === 'WOLF')) this.spawnAlly(p, 'WOLF', s.x - 1, s.z - 1, 9999, t);
+      // Thiên Kiếp Lôi Kiếm: a storm cloud hangs over your head.
+      let cloud = this.clouds.get(p.id);
+      if (p.state.weapon === 'KIEPSWORD') {
+        if (!cloud) {
+          cloud = this.h.ctx.spawnEffect?.('KIEP_CLOUD', p.id, s.x, s.z, 9999) ?? undefined;
+          if (cloud) this.clouds.set(p.id, cloud);
+        }
+        if (cloud) {
+          cloud.x = s.x;
+          cloud.z = s.z;
+          cloud.y = s.y + 3.2;
+        }
+      } else if (cloud) {
+        cloud.until = Math.min(cloud.until, t);
+        this.clouds.delete(p.id);
+      }
+      // Hồn Binh (Truyền thuyết): the boss's soul walks beside you and bites monsters on its own.
+      const hk = HON_BINH[p.state.weapon as WeaponId];
+      const want = hk && p.state.weaponTier >= ULT_TIER ? HON_BINH_KINDS.indexOf(hk) : -1;
+      const mine = this.allies.find((a) => a.owner === p && a.kind === 'SOUL');
+      if (mine && mine.idx !== want) mine.until = 0;
+      if (want >= 0 && (!mine || mine.until === 0)) this.spawnAlly(p, 'SOUL', s.x - 2, s.z - 2, 9999, t, want);
       if (kit.guard === 'D' && t >= (this.ready.get(`${p.id}:dark`) ?? 0)) {
         this.ready.set(`${p.id}:dark`, t + RELIC.darkShieldEvery);
         if (p.state.shield < RELIC.darkShield) {
@@ -534,9 +602,9 @@ export class CastleRelics {
 
   // --- Allies ---------------------------------------------------------------------------------
 
-  private spawnAlly(owner: GamePlayer, kind: Ally['kind'], x: number, z: number, seconds: number, t: number): void {
+  private spawnAlly(owner: GamePlayer, kind: Ally['kind'], x: number, z: number, seconds: number, t: number, idx?: number): void {
     const e = this.h.ctx.spawnEffect?.(ALLY_FX[kind], owner.id, x, z, Math.min(seconds, 9999)) ?? null;
-    this.allies.push({ owner, kind, x, z, until: t + seconds, next: t + 0.4, angle: this.h.ctx.rng() * Math.PI * 2, e });
+    this.allies.push({ owner, kind, idx, x, z, until: t + seconds, next: t + 0.4, angle: this.h.ctx.rng() * Math.PI * 2, e });
   }
 
   private updateAllies(dt: number, t: number): void {
@@ -549,10 +617,13 @@ export class CastleRelics {
         continue;
       }
       // Bite the monster nearest to it within 12 m of its owner; otherwise trot around the owner.
+      // (A boss soul is bigger the more its owner has killed: it keeps farther out and reaches farther.)
+      const soul = a.kind === 'SOUL' ? honBinhSoul(parseKit(a.owner.state.kit).kills) : null;
+      const maxY = a.kind === 'SOUL' && a.idx === 2 ? 12 : 4; // (the dragon's soul can bite flyers)
       let target: MonsterBrain | null = null;
       let best = 12;
       for (const b of this.h.alive()) {
-        if (Math.hypot(b.m.x - o.x, b.m.z - o.z) > 12 || this.h.centerY(b) > 4) continue;
+        if (Math.hypot(b.m.x - o.x, b.m.z - o.z) > 12 || this.h.centerY(b) > maxY) continue;
         const d = Math.hypot(b.m.x - a.x, b.m.z - a.z);
         if (d < best) {
           best = d;
@@ -565,14 +636,15 @@ export class CastleRelics {
         tx = target.m.x;
         tz = target.m.z;
       } else {
-        a.angle += dt * 1.2;
-        tx = o.x + Math.sin(a.angle) * 2;
-        tz = o.z + Math.cos(a.angle) * 2;
+        a.angle += dt * (soul ? 0.5 : 1.2);
+        const ring = soul ? 2 + 3.5 * soul.size : 2;
+        tx = o.x + Math.sin(a.angle) * ring;
+        tz = o.z + Math.cos(a.angle) * ring;
       }
       const dx = tx - a.x;
       const dz = tz - a.z;
       const d = Math.hypot(dx, dz);
-      const reach = target ? this.h.radius(target) + 0.8 : 0.2;
+      const reach = target ? this.h.radius(target) + 0.8 + (soul ? 1.5 * soul.size : 0) : 0.2;
       if (d > reach) {
         const step = Math.min(d - reach, ALLY_SPEED[a.kind] * dt);
         a.x += (dx / d) * step;
@@ -584,10 +656,21 @@ export class CastleRelics {
         a.e.y = 0;
         if (d > 0.05) a.e.yaw = Math.atan2(dx, dz);
         a.e.y1 = target && d <= reach + 0.2 ? 1 : 0; // attacking (for the animation)
+        if (soul) {
+          // The soul also turns to the aim and swings while it does its charged move.
+          const busy = this.soulBusy.get(a.owner.id);
+          if (busy && t < busy.until) {
+            a.e.yaw = Math.atan2(busy.x - a.x, busy.z - a.z);
+            a.e.y1 = 1;
+          }
+          a.e.x2 = soul.size; // (the client draws it at this size and as this boss)
+          a.e.z2 = a.idx ?? 0;
+        }
       }
       if (target && d <= reach + 0.2 && t >= a.next) {
-        a.next = t + 0.8;
-        this.h.damage(target, this.h.weaponDamage(a.owner) * RELIC.allyMul, a.owner, t, { magic: true });
+        a.next = t + (soul ? HON_BINH_FX.autoEvery : 0.8);
+        const mul = soul ? HON_BINH_FX.autoMul * soul.power : RELIC.allyMul;
+        this.h.damage(target, this.h.weaponDamage(a.owner) * mul, a.owner, t, { magic: true });
       }
     }
   }

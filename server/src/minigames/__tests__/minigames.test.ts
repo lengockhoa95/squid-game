@@ -1404,7 +1404,6 @@ describe('Castle (Thủ Thành)', () => {
       kinds.push(kind);
       return null;
     };
-    (ctx as { rng: () => number }).rng = () => 0; // always merge
     let t = run(game, players, 0, 0.1);
     p.state.weapon = 'FLYSWORD';
     p.state.weaponTier = ULT_TIER;
@@ -1413,6 +1412,11 @@ describe('Castle (Thủ Thành)', () => {
     const a = g.spawn('YETI', t, 500, 2, { x: 30, z: 22 + FLYSWORD_FX.mergeReach });
     (a as unknown as { stunUntil: number }).stunUntil = t + 99;
     const h0 = a.m.hp;
+    // Kiếm Trận: only every mergeEvery-th throw becomes the giant sword.
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).not.toContain('SKY_SWORD');
+    t = run(game, players, t, 1);
+    (game as unknown as { swordCount: Map<string, number> }).swordCount.set(p.id, FLYSWORD_FX.mergeEvery - 1);
     game.handleAttack(p.id, t, 0, 0);
     expect(kinds).toContain('SKY_SWORD');
     const h1 = a.m.hp; // the thrown swords may hit it
@@ -1567,6 +1571,149 @@ describe('Castle (Thủ Thành)', () => {
     g.gates.set(p.id, { level: 3, hits: 0, last: t });
     t = run(game, players, t, 3 * (GATES_FX.decayAfter + 1) + 1);
     expect(g.gates.get(p.id)!.level).toBe(0);
+  });
+
+  it('Thập Tự Trảm: the X hangs for 2 s and keeps cutting; the Hồn Binh soul grows with kills', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CROSS_SLASH, ULT_TIER, honBinhSoul, HON_BINH_FX } = await import('@sp/shared');
+    expect(CROSS_SLASH.hold).toBeGreaterThanOrEqual(2);
+    // The soul: small and weak at first, the boss's full size (and stronger) after fullKills kills.
+    expect(honBinhSoul(0).size).toBeCloseTo(HON_BINH_FX.sizeMin);
+    expect(honBinhSoul(HON_BINH_FX.fullKills).size).toBe(1);
+    expect(honBinhSoul(HON_BINH_FX.fullKills).power).toBeGreaterThan(honBinhSoul(0).power);
+    expect(honBinhSoul(999).size).toBe(1);
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { legendCount: Map<string, number> };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'KATANA';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `KATANA:${ULT_TIER}`;
+    let t = run(game, players, 0, 0.5);
+    const m = g.spawn('YETI', t, 5000, 2, { x: 30, z: 22 + CROSS_SLASH.at });
+    (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+    g.legendCount.set(`${p.id}:cross`, CROSS_SLASH.every - 1);
+    const hp0 = m.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    const first = m.m.hp;
+    expect(first).toBeLessThan(hp0);
+    t = run(game, players, t, CROSS_SLASH.hold + 0.3);
+    expect(m.m.hp).toBeLessThan(first); // the hanging X kept cutting
+    const after = m.m.hp;
+    t = run(game, players, t, 1.5);
+    expect(m.m.hp).toBe(after); // …and is gone now
+  });
+
+  it('Vạn Tượng Thần Thủ (Truyền thuyết): when every orb of the ring is thrown they become a Thái Cực millstone that traps, crushes and holds', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ULT_TIER, TAIJI_MILL, orbRingSize } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'GAUNTLET';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `GAUNTLET:${ULT_TIER}`;
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    let t = run(game, players, 0, 0.5);
+    const m = g.spawn('YETI', t, 50000, 2, { x: 30, z: 30 });
+    (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+    const ring = orbRingSize(ULT_TIER);
+    for (let i = 0; i < ring - 1; i++) {
+      game.handleAttack(p.id, t, 0, 0);
+      t = run(game, players, t, 1.5);
+    }
+    expect(kinds).not.toContain('TAIJI_MILL'); // some orbs are still on the ring
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).toContain('TAIJI_MILL'); // the last one: they all fly up
+    const cx = 30;
+    const cz = m.m.z; // (the millstone is where the last orb burst: on the monster)
+    t = run(game, players, t, 0.2);
+    // While it falls the monster cannot leave the circle.
+    m.m.x = cx + 20;
+    t = run(game, players, t, 0.1);
+    expect(Math.hypot(m.m.x - cx, m.m.z - cz)).toBeLessThanOrEqual(TAIJI_MILL.radius + 0.01);
+    const hp = m.m.hp;
+    t = run(game, players, t, TAIJI_MILL.fall - 0.3 + 0.05); // (0.3 s have passed since it began): just landed
+    expect(kinds).toContain('TAIJI_LAND');
+    expect(m.m.hp).toBeLessThan(hp); // crushed
+    expect((m as unknown as { lift?: unknown }).lift).toBeTruthy(); // floating on the ground
+    const after = m.m.hp;
+    t = run(game, players, t, TAIJI_MILL.hold + 0.5);
+    expect(m.m.hp).toBeLessThan(after); // (it ground it for the half second too)
+    expect((m as unknown as { lift?: unknown }).lift).toBeFalsy(); // …then let go
+  });
+
+  it('Hồn Binh: the soul walks beside you (an ally) and bites monsters on its own; it goes when you change weapon', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ULT_TIER } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'MACE';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `MACE:${ULT_TIER}`;
+    const kinds: string[] = [];
+    (ctx as { spawnEffect?: (kind: string) => unknown }).spawnEffect = (kind) => {
+      kinds.push(kind);
+      return { x: 0, z: 0, y: 0, y1: 0, y2: 0, x2: 0, z2: 0, yaw: 0, until: 99999 };
+    };
+    let t = run(game, players, 0, 0.5);
+    expect(kinds).toContain('ALLY_SOUL');
+    const m = g.spawn('YETI', t, 5000, 2, { x: 30, z: 28 });
+    (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+    const hp = m.m.hp;
+    t = run(game, players, t, 6); // no attack from you
+    expect(m.m.hp).toBeLessThan(hp); // the soul walked up and bit it
+    // Another weapon: the soul is not respawned for it (only one soul, for the boss weapon).
+    const before = kinds.filter((k) => k === 'ALLY_SOUL').length;
+    p.state.weapon = 'SWORD';
+    p.state.weaponTier = 0;
+    run(game, players, t, 2);
+    expect(kinds.filter((k) => k === 'ALLY_SOUL').length).toBe(before);
+  });
+
+  it('Hồn Binh: hits charge the soul, a full soul does its move; kills make it stronger', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ULT_TIER, HON_BINH_FX, WEAPONS } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'MACE';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `MACE:${ULT_TIER}`;
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    let t = run(game, players, 0, 0.5);
+    const m = g.spawn('YETI', t, 5000, 2, { x: 30, z: 24 });
+    (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+    const need = Math.ceil(HON_BINH_FX.chargeNeed / WEAPONS.MACE.cooldown);
+    let swings = 0;
+    while (!kinds.includes('HON_BINH') && swings < need + 6) {
+      m.m.z = 24; // (the mace's smash throws it back: put it in reach again)
+      game.handleAttack(p.id, t, 0, 0);
+      t = run(game, players, t, 1.5);
+      swings++;
+    }
+    expect(kinds).toContain('HON_BINH'); // full: the ghost moves
+    expect(swings).toBeGreaterThanOrEqual(need - 1); // …but not after the first hits
   });
 
   it('Bát Môn (Truyền thuyết): the giant fist follows the aim up at flyers and through very tall bodies', async () => {
@@ -2224,9 +2371,9 @@ describe('Castle (Thủ Thành)', () => {
     expect((await calls('SWORD', 30)).length).toBe(0);
   });
 
-  it('new looks: Kết Giới (Không Gian 3), Thập Tự Trảm (Katana), light beams (Bát Môn), orbs bursting out of the giant orb (Găng Nguyên Tố)', async () => {
+  it('new looks: Kết Giới (Không Gian 3), Thập Tự Trảm (Katana), light beams (Bát Môn), the giant orb of Găng Nguyên Tố leaves no small orbs', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
-    const { CROSS_SLASH, KET_GIOI, ORB_SHARDS, giantOrbSeconds } = await import('@sp/shared');
+    const { CROSS_SLASH, KET_GIOI, giantOrbSeconds } = await import('@sp/shared');
     const setup = () => {
       const { ctx, players } = makeContext(1);
       const game = new Castle();
@@ -2287,7 +2434,7 @@ describe('Castle (Thủ Thành)', () => {
       expect(kinds.filter((k) => k === 'LIGHT_BEAM').length).toBe(2);
       expect(Math.sign(ends[0]![0])).not.toBe(Math.sign(ends[1]![0]));
     }
-    // Găng Nguyên Tố (top tier): when the giant orb fades, its orbs fly out.
+    // Găng Nguyên Tố (top tier): when the giant orb fades nothing flies out of it any more (only the Thái Cực mill follows).
     {
       const s0 = setup();
       const { game, players, p, kinds } = s0;
@@ -2299,7 +2446,7 @@ describe('Castle (Thủ Thành)', () => {
       game.handleAttack(p.id, t, 0, 0);
       const before = kinds.filter((k) => k === 'EORB').length;
       t = run(game, players, t, giantOrbSeconds(3) + 0.6);
-      expect(kinds.filter((k) => k === 'EORB').length - before).toBeGreaterThanOrEqual(ORB_SHARDS.count);
+      expect(kinds.filter((k) => k === 'EORB').length).toBe(before);
     }
   });
 

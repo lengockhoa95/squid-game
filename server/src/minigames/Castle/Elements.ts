@@ -220,7 +220,7 @@ export class CastleElements {
   }
 
   /** Nhốt: floating, unable to act, until `until` (not limited by Kháng khống chế: it is the big one). */
-  private hold(b: Mob, until: number, t: number): void {
+  hold(b: Mob, until: number, t: number): void {
     if (heavy(b)) return;
     b.stunUntil = Math.max(b.stunUntil, until);
     const base = b.lift ? b.lift.base : b.m.y;

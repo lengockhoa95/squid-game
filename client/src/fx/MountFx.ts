@@ -3,11 +3,16 @@ import type { ElementEffect } from '@sp/shared/schema';
 import type { Particles } from './Particles.ts';
 import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
+import { HON_BINH_KINDS } from '@sp/shared';
+import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { MonsterModel, loadMonsters } from '../minigames/Castle/monsters.ts';
 
 /** Đồ boss allies and the monster model each one uses. */
 const ALLY_MODEL: Partial<Record<string, 'WOLF' | 'SPIDERLING' | 'SKELETON'>> = { ALLY_WOLF: 'WOLF', ALLY_SPIDER: 'SPIDERLING', ALLY_SKELETON: 'SKELETON' };
 const ONE_SHOT = new Set(['HOWL', 'CHARGE', 'BULL_STOMP', 'FEATHER', 'MOUNT_FIRE']);
+/** Hồn Binh: the soul's colour per boss (Cự Nhân, Minotaur, Hỏa Long, Nhện Chúa, Lang Vương, Hắc Ám Pháp Vương, Thiên Kiếp Sứ). */
+const SOUL_COLORS = [0xffd27a, 0xff8a4a, 0xff5a1f, 0xb07dff, 0x9fe8ff, 0x8a3aff, 0xc49bff];
+const SOUL_DRAGON = 2;
 
 /**
  * Chiêu thú visuals: the wolf's howl and its spirit wolves, the horse's charge, the bull's stomp,
@@ -23,6 +28,12 @@ export class MountFx {
     ALLY_SKELETON: new THREE.MeshBasicMaterial({ color: 0xc08aff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }),
   };
   private readonly spirits = new Map<THREE.Object3D, MonsterModel>();
+  /** Hồn Binh souls: their own see-through material and which boss they are. */
+  private readonly souls = new Map<THREE.Object3D, { mat: THREE.MeshLambertMaterial; index: number; age: number }>();
+  /** Needed to dress some of the boss models (set by the effects view). */
+  materials: MaterialLibrary | null = null;
+  /** Whose screen this is (your own soul is fainter, you look through it). */
+  localId = '';
 
   constructor(fx: Particles, weapons: WeaponFx) {
     this.fx = fx;
@@ -30,12 +41,13 @@ export class MountFx {
   }
 
   handles(kind: string): boolean {
-    return kind === 'SPIRIT_WOLF' || kind in ALLY_MODEL || ONE_SHOT.has(kind);
+    return kind === 'SPIRIT_WOLF' || kind === 'ALLY_SOUL' || kind in ALLY_MODEL || ONE_SHOT.has(kind);
   }
 
   /** Sói ma: a see-through glowing wolf. */
   create(e: ElementEffect): THREE.Object3D | null {
     if (ONE_SHOT.has(e.kind)) return new THREE.Group();
+    if (e.kind === 'ALLY_SOUL') return this.createSoul(e);
     const ally = ALLY_MODEL[e.kind];
     if (e.kind !== 'SPIRIT_WOLF' && !ally) return null;
     void loadMonsters();
@@ -57,6 +69,7 @@ export class MountFx {
 
   animate(o: THREE.Object3D, e: ElementEffect, _age: number, f: number, dt: number): boolean {
     if (ONE_SHOT.has(e.kind)) return true;
+    if (e.kind === 'ALLY_SOUL') return this.animateSoul(o, e, dt);
     if (e.kind !== 'SPIRIT_WOLF' && !ALLY_MODEL[e.kind]) return false;
     const model = this.spirits.get(o);
     if (!model) return true;
@@ -72,8 +85,61 @@ export class MountFx {
     return true;
   }
 
+  /** Hồn Binh: the soul of a boss weapon, walking beside its owner (the server moves it, like the spirit wolf). */
+  private createSoul(e: ElementEffect): THREE.Object3D | null {
+    const index = Math.max(0, Math.round(e.z2));
+    const kind = HON_BINH_KINDS[index];
+    if (!kind) return null;
+    void loadMonsters();
+    const color = SOUL_COLORS[index] ?? 0xffffff;
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35), emissive: color, emissiveIntensity: 0.6, transparent: true, opacity: 0, depthWrite: false });
+    const model = new MonsterModel(kind, mat, this.materials ?? undefined);
+    model.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.material = mat;
+        mesh.castShadow = false;
+      }
+    });
+    model.play('idle');
+    model.root.scale.setScalar(Math.max(0.05, (e.x2 || 0.3) * 0.6)); // grows into its size
+    this.spirits.set(model.root, model);
+    this.souls.set(model.root, { mat, index, age: 0 });
+    this.fx.sprite({ tex: 'magic_01', color, pos: { x: e.x, y: 1, z: e.z }, life: 0.6, size: 1, size1: 5, spin: 3 });
+    return model.root;
+  }
+
+  private animateSoul(o: THREE.Object3D, e: ElementEffect, dt: number): boolean {
+    const model = this.spirits.get(o);
+    const soul = this.souls.get(o);
+    if (!model || !soul) return true;
+    soul.age += dt;
+    const size = Math.max(0.05, e.x2 || 0.3);
+    o.scale.setScalar(o.scale.x + (size - o.scale.x) * Math.min(1, dt * 3));
+    const moved = Math.hypot(o.position.x - e.x, o.position.z - e.z);
+    const lift = (soul.index === SOUL_DRAGON ? 2 + 4 * size : 0) + Math.sin(soul.age * 1.6) * 0.1; // (the dragon hovers)
+    const k = Math.min(1, dt * 8);
+    o.position.set(o.position.x + (e.x - o.position.x) * k, e.y + lift, o.position.z + (e.z - o.position.z) * k);
+    let d = e.yaw - o.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    o.rotation.y += d * Math.min(1, dt * 8);
+    model.play(e.y1 >= 1 ? (soul.index === SOUL_DRAGON ? 'breath' : 'attack') : moved > 0.03 ? 'move' : 'idle');
+    model.update(dt * (moved > 0.03 ? 1.5 : 1));
+    soul.mat.opacity = (e.owner === this.localId ? 0.28 : 0.5) + (e.y1 >= 1 ? 0.25 : 0) + Math.sin(soul.age * 2.2) * 0.04;
+    if (Math.random() < dt * 8 * (0.4 + size)) {
+      const r = 1.5 * size + 0.5;
+      this.fx.sprite({ tex: 'star_01', color: SOUL_COLORS[soul.index] ?? 0xffffff, pos: { x: o.position.x + (Math.random() - 0.5) * 2 * r, y: o.position.y + Math.random() * 3 * size, z: o.position.z + (Math.random() - 0.5) * 2 * r }, vel: { x: 0, y: 1.5, z: 0 }, life: 0.7, size: 0.3, size1: 0.05 });
+    }
+    return true;
+  }
+
   /** The drawn object is gone (effect ended). */
   release(o: THREE.Object3D): void {
+    const soul = this.souls.get(o);
+    if (soul) {
+      soul.mat.dispose();
+      this.souls.delete(o);
+    }
     const model = this.spirits.get(o);
     if (!model) return;
     model.dispose(); // its own material copies; the shared ghost material stays

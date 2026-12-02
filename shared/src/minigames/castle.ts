@@ -102,7 +102,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   // Hắc Ám Pháp Vương: dark bolts; what they kill gets up as a skeleton on your side.
   DARKSTAFF: { id: 'DARKSTAFF', name: 'Trượng Hắc Ám', model: 'proc:darkstaff', damage: 4.2, range: 22, arc: 0, ranged: true, cooldown: 0.7, special: 'DARKSTAFF' },
   // Thiên Kiếp's drop: a storm-violet long sword; its hits jump to a neighbour as lightning.
-  KIEPSWORD: { id: 'KIEPSWORD', name: 'Thiên Kiếp Lôi Kiếm', model: 'tint:9b6bff:obj:LongSword', damage: 6.2, range: 3.8, arc: 1.5, ranged: false, cooldown: 0.6, special: 'KIEPSWORD' },
+  KIEPSWORD: { id: 'KIEPSWORD', name: 'Thiên Kiếp Lôi Kiếm', model: 'tint:9b6bff:obj:LongSword', damage: 7.5, range: 3.8, arc: 1.5, ranged: false, cooldown: 0.6, special: 'KIEPSWORD' },
 };
 
 /** Shop prices (gold) by weapon; × rarity factor. */
@@ -391,8 +391,18 @@ export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerT
  * sphere of energy there for `seconds` (longer each tier) that hurts and afflicts whatever is inside.
  */
 export const GIANT_ORB = { fromTier: 3, burstMul: 2.2, radius: 3, radiusPerTier: 0.5, seconds: 2, secondsPerTier: 0.5, every: 0.35, tickMul: 0.5 } as const;
-/** When the giant orb fades, the small orbs swirling inside fly out and burst around it. */
-export const ORB_SHARDS = { count: 5, out: 1.5, radius: 2, mul: 0.7, flight: 0.35 } as const;
+/** Vạn Tượng Thần Thủ: orbs in the ring behind the back (3 + tier, at most 8). */
+export function orbRingSize(tier: number): number {
+  return Math.min(8, 3 + tier);
+}
+/**
+ * Vạn Tượng Thần Thủ (Truyền thuyết+): once every orb of the ring has been thrown (`orbRingSize` throws),
+ * the orbs fly up and become one giant Thái Cực lying flat in the sky over the aim. `fall` s after that
+ * (from the first throw of the orbs) it comes down like a millstone — nothing inside can leave while it
+ * falls — crushes everything within `radius` m (`landMul` × the weapon's damage) and holds it floating
+ * `hold` s on the ground, grinding (`grindMul` × damage every `grindEvery` s).
+ */
+export const TAIJI_MILL = { radius: 6, fall: 2, hold: 0.5, landMul: 6, grindMul: 1.5, grindEvery: 0.25 } as const;
 export function giantOrbSeconds(tier: number): number {
   return GIANT_ORB.seconds + GIANT_ORB.secondsPerTier * Math.max(0, tier - GIANT_ORB.fromTier);
 }
@@ -401,10 +411,10 @@ export function giantOrbRadius(tier: number): number {
 }
 /**
  * Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks.
- * Vạn Kiếm Quy Tông (Truyền thuyết+): now and then (`merge` + `mergePerTier` per tier above) the whole
- * fan flies up, becomes one giant sword and drops on the aim `mergeFall` s later.
+ * Kiếm Trận / Vạn Kiếm Quy Tông (Truyền thuyết+): every `mergeEvery`-th throw the whole fan flies up,
+ * becomes one giant sword and drops on the aim `mergeFall` s later.
  */
-export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2, merge: 0.08, mergePerTier: 0.03, mergeRadius: 3.5, mergeMul: 8, mergeFall: 2.5, rainFall: 2, mergeReach: 6 } as const;
+export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2, mergeEvery: 10, mergeRadius: 3.5, mergeMul: 8, mergeFall: 2.5, rainFall: 2, mergeReach: 6 } as const;
 /** Phi Kiếm: swords thrown per attack by tier (more swords leave the fan at once higher up). */
 export function swordsPerThrow(tier: number): number {
   return tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
@@ -424,7 +434,7 @@ export const SEAL_FX = { fall: 2, radius: 2.6, radiusPerTier: 0.6, stun: 1.2, sh
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
 /** Bát Môn: every punch also throws a line of light (tilted left / right in turn, so a flurry crosses). */
 export const GATES_BEAM = { len: 6, perGate: 0.8, width: 0.9, mul: 0.6, tilt: 0.18 } as const;
-export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 10, fistPerGate: 1.2, fistWidth: 1.5, fistWidthLegend: 2.4, fistLenLegend: 22, legendFloor: 5, tuEvery: 4, tuHold: 4, tuSpeed: 2.6, fistMul: 1.6, finalRadius: 5, finalMul: 12, finalFall: 2.2 } as const;
+export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.15, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 10, fistPerGate: 1.2, fistWidth: 1.5, fistWidthLegend: 2.4, fistLenLegend: 22, legendFloor: 5, tuEvery: 4, tuHold: 4, tuSpeed: 2.6, fistMul: 0.9, finalRadius: 5, finalMul: 8, finalFall: 2.2 } as const;
 /**
  * Truyền thuyết specials of the original weapons: Kiếm Khí (sword), Mưa Tên (bow), Đạn Nảy (gun),
  * Đạn Nổ Xuyên Giáp (sniper), Đạn Lửa Chùm (shotgun), Bom Chùm (hand cannon), Lốc Rìu (axe),
@@ -453,8 +463,8 @@ export const TIER_SPEED = 0.05;
 export const NINJA_TIER = 2;
 /** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
 export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
-/** Katana (Truyền thuyết): every `every`-th cut, Thập Tự Trảm — two great blades of light cross in an X `at` m ahead. */
-export const CROSS_SLASH = { every: 5, at: 7, half: 6, width: 1.5, mul: 2.5 } as const;
+/** Katana (Truyền thuyết): every `every`-th cut, Thập Tự Trảm — two great blades of light cross in an X `at` m ahead, stay `hold` s and cut again every `tick` s (`tickMul` × a hit). */
+export const CROSS_SLASH = { every: 5, at: 8, half: 8, width: 1.6, mul: 2.5, hold: 2, tick: 0.4, tickMul: 0.6 } as const;
 /** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`; from Truyền thuyết always, as far as Phi Kiếm). */
 export function fistReach(gate: number, tier = 0): number {
   // From Truyền thuyết the giant fist comes with every punch (even with no gate open).

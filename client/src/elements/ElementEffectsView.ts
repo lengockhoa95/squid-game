@@ -10,6 +10,8 @@ import { audio } from '../audio/AudioManager.ts';
 import { Particles, fxTexture } from '../fx/Particles.ts';
 import { WeaponFx } from '../fx/WeaponFx.ts';
 import { MountFx } from '../fx/MountFx.ts';
+import { StormFx } from '../fx/StormFx.ts';
+import { TaijiMillFx } from '../fx/TaijiMillFx.ts';
 import { MonsterFx } from '../fx/MonsterFx.ts';
 import { MysticFx } from '../fx/MysticFx.ts';
 import { MoveFx } from '../fx/MoveFx.ts';
@@ -91,6 +93,8 @@ export class ElementEffectsView {
   private readonly classFx = new ClassFx(this.fx, this.weapons);
   /** Chiêu thú. */
   private readonly mountFx = new MountFx(this.fx, this.weapons);
+  private readonly stormFx = new StormFx(this.fx);
+  private readonly taijiFx = new TaijiMillFx(this.fx);
   /** Special monsters, mythic weapons. */
   private readonly monsterFx = new MonsterFx(this.fx, this.weapons);
   /** Phi Kiếm, Phiên Thiên Ấn, Phi Tiêu. */
@@ -112,7 +116,8 @@ export class ElementEffectsView {
 
   constructor(materials: MaterialLibrary) {
     this.materials = materials;
-    this.honBinh = new HonBinhFx(this.fx, materials);
+    this.honBinh = new HonBinhFx(this.fx);
+    this.mountFx.materials = materials;
     this.root.add(this.fx.root);
     const t = <G extends THREE.BufferGeometry>(g: G) => this.res.track(g);
     this.geo = {
@@ -162,6 +167,8 @@ export class ElementEffectsView {
     this.monsterFx.actorPos = actorPosition;
     this.mysticFx.actorPos = actorPosition;
     this.mysticFx.localId = this.localId;
+    this.mountFx.localId = this.localId;
+    this.taijiFx.actorPos = actorPosition;
     this.mysticFx.giant = this.giant;
     this.mysticFx.monsters = () => state.castle?.monsters ?? [];
     this.skillFx.actorPos = actorPosition;
@@ -274,7 +281,7 @@ export class ElementEffectsView {
   private readonly ninjaMat = new THREE.MeshBasicMaterial({ color: 0x0c0c14, transparent: true, opacity: 0.82, depthWrite: false });
 
   private create(e: ElementEffect, state: MatchState): Drawn {
-    const cls = this.skillFx.create(e) ?? this.classFx.create(e) ?? this.mountFx.create(e) ?? this.monsterFx.create(e);
+    const cls = this.skillFx.create(e) ?? this.classFx.create(e) ?? this.mountFx.create(e) ?? this.stormFx.create(e) ?? this.monsterFx.create(e);
     if (cls) return { object: cls, kind: e.kind };
     switch (e.kind) {
       case 'PILLAR': {
@@ -411,7 +418,7 @@ export class ElementEffectsView {
     const life = Math.max(0.01, e.until - e.start);
     const f = Math.min(1, age / life);
     const o = d.object;
-    if (this.skillFx.animate(o, e, age, f, dt) || this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt) || this.monsterFx.animate(o, e, age, f)) return;
+    if (this.skillFx.animate(o, e, age, f, dt) || this.classFx.animate(o, e, age, f, dt) || this.mountFx.animate(o, e, age, f, dt) || this.stormFx.animate(o, e, age, f, dt) || this.monsterFx.animate(o, e, age, f)) return;
     switch (d.kind) {
       case 'PILLAR': {
         const rise = Math.min(1, age / 0.25);
@@ -681,6 +688,14 @@ export class ElementEffectsView {
     }
     if (this.mountFx.handles(e.kind)) {
       this.mountFx.burst(e, this.localId);
+      return;
+    }
+    if (this.stormFx.handles(e.kind)) {
+      this.stormFx.burst(e, this.localId);
+      return;
+    }
+    if (this.taijiFx.handles(e.kind)) {
+      this.taijiFx.burst(e, this.localId, ORB_COLOR[state.players.get(e.owner)?.element ?? ''] ?? 0xd0b0ff);
       return;
     }
     if (this.monsterFx.handles(e.kind)) {

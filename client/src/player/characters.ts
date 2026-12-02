@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { RARITIES, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared';
+import { RARITIES, orbRingSize, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared';
 import { fxTexture } from '../fx/Particles.ts';
 import { SwingTrail } from '../fx/SwingTrail.ts';
 import { tierAccent, tierRank } from '../fx/tierLook.ts';
@@ -453,8 +453,10 @@ class KenneyBody implements CharacterBody {
   private fanAway: number[] = [];
   /** Vạn Tượng Thần Thủ: orbs of your element floating in a ring behind the back. */
   private orbRing: THREE.Group | null = null;
-  /** Vạn Tượng Thần Thủ: the Thái Cực turning behind the ring of orbs. */
+  /** Vạn Tượng Thần Thủ: the Thái Cực turning behind the ring of orbs (off while a Pháp Tướng shows it instead). */
   private taiji: THREE.Mesh | null = null;
+  private wheelOn = true;
+  private wheelOpacity = 1;
   private orbs: THREE.Sprite[] = [];
   private orbAway: number[] = [];
   private orbNext = 0;
@@ -868,21 +870,22 @@ class KenneyBody implements CharacterBody {
 
   /** Vạn Tượng Thần Thủ: 3 + tier orbs (up to 8) in a vertical ring behind the back, element-coloured. */
   private addOrbRing(tier: number): void {
-    const n = Math.min(8, 3 + tier);
+    const n = orbRingSize(tier);
     const ring = new THREE.Group();
     ring.name = 'orbring';
     const holder = new THREE.Group();
     holder.name = 'orbholder';
     holder.position.set(0, 0.28, -0.42); // floating a little behind the back
     // Thái Cực (like Thiên Đế's): a yin-yang with the eight trigrams, just behind the orbs.
-    const wheelMat = new THREE.MeshBasicMaterial({ map: taijiTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const wheelMat = new THREE.MeshBasicMaterial({ map: taijiTexture(), transparent: true, opacity: this.wheelOpacity, depthWrite: false, side: THREE.DoubleSide });
     this.weaponMats.push(wheelMat);
     TAIJI_PLANE ??= new THREE.PlaneGeometry(1, 1);
     const wheel = new THREE.Mesh(TAIJI_PLANE, wheelMat);
     wheel.scale.setScalar(1.1);
     wheel.position.z = 0.03;
     wheel.renderOrder = 1;
-    wheel.userData.keepLook = true; // Pháp Tướng paints every mesh gold — but not this
+    wheel.userData.keepLook = true; // Pháp Tướng paints every mesh gold — but not this (and hides it on the giant)
+    wheel.visible = this.wheelOn;
     holder.add(wheel);
     this.taiji = wheel;
     holder.add(ring);
@@ -917,6 +920,14 @@ class KenneyBody implements CharacterBody {
     this.orbNext++;
     this.orbs[k]!.visible = false;
     this.orbAway[k] = 0.45;
+  }
+
+  /** Vạn Tượng Thần Thủ: every orb of the ring is gone for `seconds` (they flew up to become the Thái Cực). */
+  orbsAway(seconds: number): void {
+    for (let i = 0; i < this.orbs.length; i++) {
+      this.orbs[i]!.visible = false;
+      this.orbAway[i] = seconds;
+    }
   }
 
   /** Phi Kiếm: sword `i` leaves the fan for a moment (it is flying). */
@@ -1030,12 +1041,26 @@ class KenneyBody implements CharacterBody {
     if (this.copies[i]) this.copyLunge[i] = 0.3;
   }
 
-  setElement(element: string): void {
-    if (element !== this.orbElement) {
-      this.orbElement = element;
-      const c = orbColor(element);
-      for (const o of this.orbs) (o.material as THREE.SpriteMaterial).color.setHex(c);
+  /** Vạn Tượng Thần Thủ: the orbs in this element's colour. */
+  setOrbElement(element: string): void {
+    if (element === this.orbElement) return;
+    this.orbElement = element;
+    const c = orbColor(element);
+    for (const o of this.orbs) (o.material as THREE.SpriteMaterial).color.setHex(c);
+  }
+
+  /** The Thái Cực behind the orbs on / off, and how see-through (the Pháp Tướng shows it; the person inside does not). */
+  setWheel(on: boolean, opacity = 1): void {
+    this.wheelOn = on;
+    this.wheelOpacity = opacity;
+    if (this.taiji) {
+      this.taiji.visible = on;
+      (this.taiji.material as THREE.MeshBasicMaterial).opacity = opacity;
     }
+  }
+
+  setElement(element: string): void {
+    this.setOrbElement(element);
     if (!element && !this.look) return;
     this.ensureLook().set(element);
   }

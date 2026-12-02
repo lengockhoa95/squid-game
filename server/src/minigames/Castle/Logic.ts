@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, DRAGON_TRAP, kitPinned, TD_PRESSURE, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, DRAGON_TRAP, kitPinned, TD_PRESSURE, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, TAIJI_MILL, orbRingSize, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -201,6 +201,9 @@ export class Castle implements ServerMinigame {
   /** Bát Môn: gates open per player, punches toward the next, last punch time. */
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   /** Găng Nguyên Tố giant-orb spheres lingering on the field. */
+  /** Vạn Tượng Thần Thủ: orbs thrown since the last Thái Cực, and the Thái Cực mills in the sky / on the ground. */
+  private readonly ringThrown = new Map<string, number>();
+  private readonly mills: Array<{ p: GamePlayer; x: number; z: number; landAt: number; endAt: number; nextGrind: number; landed: boolean; base: number; roll: () => { dmg: number; crit: boolean }; trapped: Set<MonsterBrain> }> = [];
   private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number; base: number }> = [];
   /** Truyền thuyết state: swing / shot counters, minigun heat or laser focus, icy patches, seal rings. */
   private readonly legendCount = new Map<string, number>();
@@ -1694,6 +1697,13 @@ export class Castle implements ServerMinigame {
     this.ctx.flash?.('EORB', p.id, s.x, s.z, cx, cz, eyeY, cy);
     // The burst (with the element's special, like the small orbs at Truyền thuyết).
     this.orbBlast(p, cx, cy, cz, radius, GIANT_ORB.burstMul, roll, el, true, t, true);
+    // Every orb of the ring thrown: they all fly up and become the Thái Cực millstone over the aim.
+    const thrown = (this.ringThrown.get(p.id) ?? 0) + 1;
+    if (thrown >= orbRingSize(tier)) {
+      this.ringThrown.set(p.id, 0);
+      this.ctx.flash?.('TAIJI_MILL', p.id, cx, cz, s.x, s.z, TAIJI_MILL.fall, TAIJI_MILL.radius);
+      this.mills.push({ p, x: cx, z: cz, landAt: t + TAIJI_MILL.fall, endAt: t + TAIJI_MILL.fall + TAIJI_MILL.hold, nextGrind: t + TAIJI_MILL.fall + TAIJI_MILL.grindEvery, landed: false, base: w.damage, roll, trapped: new Set() });
+    } else this.ringThrown.set(p.id, thrown);
     const e = this.ctx.spawnEffect?.('ESPHERE', p.id, cx, cz, seconds) ?? null;
     if (e) {
       e.y = Math.max(0, cy - radius * 0.4);
@@ -1703,22 +1713,60 @@ export class Castle implements ServerMinigame {
     this.spheres.push({ p, x: cx, y: cy, z: cz, r: radius, until: t + seconds, next: t + GIANT_ORB.every, el, dmg: w.damage * GIANT_ORB.tickMul, base: w.damage });
   }
 
+  /**
+   * Thái Cực millstones: while one falls nothing inside can leave (bosses are too big to be held, but
+   * still crushed); it lands, crushes everything under it, holds it floating and grinds for a moment.
+   */
+  private updateMills(t: number): void {
+    for (let i = this.mills.length - 1; i >= 0; i--) {
+      const m = this.mills[i]!;
+      if (t >= m.endAt) {
+        this.mills.splice(i, 1);
+        continue;
+      }
+      const R = TAIJI_MILL.radius;
+      const inside = (b: MonsterBrain): boolean => Math.hypot(b.m.x - m.x, b.m.z - m.z) <= R + this.radius(b);
+      if (!m.landed) {
+        // Falling: whoever is inside stays inside (pushed back to the wall of the circle).
+        for (const b of this.alive()) {
+          if (isBoss(b.m.kind)) continue;
+          const dx = b.m.x - m.x;
+          const dz = b.m.z - m.z;
+          const d = Math.hypot(dx, dz);
+          if (inside(b)) m.trapped.add(b);
+          if (m.trapped.has(b) && d > R - 0.4) {
+            b.m.x = m.x + (dx / (d || 1)) * (R - 0.4);
+            b.m.z = m.z + (dz / (d || 1)) * (R - 0.4);
+          }
+        }
+        if (t < m.landAt) continue;
+        // It lands: crush what is inside, hold it floating for the time it stays on the ground.
+        m.landed = true;
+        this.ctx.flash?.('TAIJI_LAND', m.p.id, m.x, m.z, m.x, m.z, 0, R);
+        for (const b of this.alive()) {
+          if (!inside(b)) continue;
+          const r = m.roll();
+          this.damage(b, r.dmg * TAIJI_MILL.landMul, m.p, t, { crit: r.crit, magic: true });
+          if (b.m.state !== 'DIE') this.elements.hold(b, m.endAt + 0.15, t);
+        }
+        continue;
+      }
+      if (t < m.nextGrind) continue;
+      m.nextGrind = t + TAIJI_MILL.grindEvery;
+      for (const b of this.alive()) {
+        if (!inside(b)) continue;
+        const r = m.roll();
+        this.damage(b, r.dmg * TAIJI_MILL.grindMul, m.p, t, { magic: true });
+      }
+    }
+  }
+
   /** Giant-orb spheres: every tick, monsters inside are hurt and get the element's status. */
   private updateSpheres(t: number): void {
     for (let i = this.spheres.length - 1; i >= 0; i--) {
       const sp = this.spheres[i]!;
       if (t >= sp.until) {
         this.spheres.splice(i, 1);
-        // The orbs inside fly out and burst all around.
-        const roll = () => ({ dmg: sp.base, crit: false });
-        const a0 = this.ctx.rng() * Math.PI * 2;
-        for (let k = 0; k < ORB_SHARDS.count; k++) {
-          const a = a0 + (k / ORB_SHARDS.count) * Math.PI * 2;
-          const x = sp.x + Math.cos(a) * sp.r * ORB_SHARDS.out;
-          const z = sp.z + Math.sin(a) * sp.r * ORB_SHARDS.out;
-          this.ctx.flash?.('EORB', sp.p.id, sp.x, sp.z, x, z, sp.y, 0.6);
-          this.specials.schedule(t + ORB_SHARDS.flight, (tt) => this.orbBlast(sp.p, x, 0.6, z, ORB_SHARDS.radius, ORB_SHARDS.mul, roll, sp.el, false, tt, false));
-        }
         continue;
       }
       if (t < sp.next) continue;
@@ -1861,12 +1909,11 @@ export class Castle implements ServerMinigame {
           first = false;
         }
       }
-      // Kiếm Trận: every few swords, a ring of swords rains down where you aim.
+      // Kiếm Trận: every `mergeEvery`-th throw the whole fan goes up, becomes one giant sword and drops on the aim.
       const count = (this.swordCount.get(p.id) ?? 0) + 1;
       this.swordCount.set(p.id, count);
-      const merge = FLYSWORD_FX.merge + FLYSWORD_FX.mergePerTier * Math.max(0, tier - ULT_TIER);
-      if (tier >= ULT_TIER && count % FLYSWORD_FX.rainEvery !== 0 && this.ctx.rng() < merge) {
-        // Vạn Kiếm Quy Tông: the fan goes up, becomes one giant sword and drops on the aim.
+      if (tier >= ULT_TIER && count % FLYSWORD_FX.mergeEvery === 0) {
+        // Vạn Kiếm Quy Tông.
         // On the first monster in the aim, else where the aim meets the ground, else mergeReach ahead.
         const first = this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range);
         const along = first.b ? first.along : dy < -1e-3 ? Math.min(w.range, -eyeY / dy) : FLYSWORD_FX.mergeReach;
@@ -1874,18 +1921,6 @@ export class Castle implements ServerMinigame {
         const cz = s.z + Math.cos(yaw) * cp * along;
         this.ctx.flash?.('SKY_SWORD', p.id, s.x, s.z, cx, cz, swords, FLYSWORD_FX.mergeRadius);
         this.skyDrops.push({ p, x: cx, z: cz, fromX: s.x, fromZ: s.z, radius: FLYSWORD_FX.mergeRadius, mul: FLYSWORD_FX.mergeMul, knock: 2, roll, at: t + FLYSWORD_FX.mergeFall });
-      }
-      if (tier >= ULT_TIER && count % FLYSWORD_FX.rainEvery === 0) {
-        const cx = s.x + dx * Math.max(4, reach);
-        const cz = s.z + dz * Math.max(4, reach);
-        this.ctx.flash?.('SWORD_RAIN', p.id, cx, cz, cx, cz, 0, FLYSWORD_FX.rainRadius);
-        this.specials.schedule(t + FLYSWORD_FX.rainFall, (tt) => {
-          for (const b of this.alive()) {
-            if (Math.hypot(b.m.x - cx, b.m.z - cz) > FLYSWORD_FX.rainRadius + this.radius(b)) continue;
-            const r = roll();
-            this.damage(b, r.dmg * FLYSWORD_FX.rainMul * 3, p, tt, { crit: r.crit, magic: true });
-          }
-        });
       }
       return;
     }
@@ -2246,20 +2281,25 @@ export class Castle implements ServerMinigame {
           const cx = s.x + fx * CROSS_SLASH.at;
           const cz = s.z + fz * CROSS_SLASH.at;
           this.ctx.flash?.('CROSS_SLASH', p.id, cx, cz, cx + fx, cz + fz, chest, CROSS_SLASH.half);
-          const struck = new Set<MonsterBrain>();
-          for (const a of [yaw + Math.PI / 4, yaw - Math.PI / 4]) {
-            const lx = Math.sin(a);
-            const lz = Math.cos(a);
-            for (const b of this.alive()) {
-              const dx = b.m.x - cx;
-              const dz = b.m.z - cz;
-              if (Math.abs(dx * lx + dz * lz) > CROSS_SLASH.half + this.radius(b) || Math.abs(dx * lz - dz * lx) > CROSS_SLASH.width + this.radius(b)) continue;
-              if (struck.has(b)) continue;
-              struck.add(b);
-              const r = roll();
-              this.damage(b, r.dmg * CROSS_SLASH.mul, p, t, { crit: r.crit, magic: true });
+          // The X cuts once now and then every `tick` s for as long as it hangs there.
+          const cut = (mul: number, tt: number): void => {
+            const struck = new Set<MonsterBrain>();
+            for (const a of [yaw + Math.PI / 4, yaw - Math.PI / 4]) {
+              const lx = Math.sin(a);
+              const lz = Math.cos(a);
+              for (const b of this.alive()) {
+                const dx = b.m.x - cx;
+                const dz = b.m.z - cz;
+                if (Math.abs(dx * lx + dz * lz) > CROSS_SLASH.half + this.radius(b) || Math.abs(dx * lz - dz * lx) > CROSS_SLASH.width + this.radius(b)) continue;
+                if (struck.has(b)) continue;
+                struck.add(b);
+                const r = roll();
+                this.damage(b, r.dmg * mul, p, tt, { crit: r.crit, magic: true });
+              }
             }
-          }
+          };
+          cut(CROSS_SLASH.mul, t);
+          for (let k = 1; k * CROSS_SLASH.tick <= CROSS_SLASH.hold + 1e-6; k++) this.specials.schedule(t + k * CROSS_SLASH.tick, (tt) => cut(CROSS_SLASH.tickMul, tt));
         }
       }
       return;
@@ -2804,6 +2844,7 @@ export class Castle implements ServerMinigame {
     this.updateNinjaClones(t);
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
+    this.updateMills(t);
     this.updateGates(t);
     this.updateLeaps(active, t);
     this.relics.tick(dt, t);

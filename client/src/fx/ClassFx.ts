@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_IDS, LEGEND, SKY_FALL } from '@sp/shared';
+import { CROSS_SLASH, ELEMENT_IDS, LEGEND, SKY_FALL } from '@sp/shared';
 import type { ElementEffect } from '@sp/shared/schema';
 import { fxTexture, type Particles } from './Particles.ts';
 import { WeaponFx, dotTexture } from './WeaponFx.ts';
@@ -283,18 +283,30 @@ export class ClassFx {
         break;
       }
       case 'CROSS_SLASH': {
-        // Thập Tự Trảm: two great white blades cross in an X over the spot (the second a beat later).
+        // Thập Tự Trảm: two great white blades cross in an X over the spot (the second a beat later)
+        // and hang there for CROSS_SLASH.hold s, sparks crackling along them, a glow on the ground.
         const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
-        const half = e.y2 || 6;
+        const half = e.y2 || CROSS_SLASH.half;
         const y = (e.y1 || 1) + 0.2;
+        const hold = CROSS_SLASH.hold;
+        fx.decal('magic_01', 0xdfe8f0, { x: e.x, y: 0.08, z: e.z }, yaw + Math.PI / 4, 0, half * 1.2, half * 1.6, hold, true, 0.5);
+        let spark = 0;
+        fx.custom(new THREE.Object3D(), hold, (_f, dt) => {
+          spark -= dt;
+          if (spark > 0) return;
+          spark = 0.08;
+          const a = yaw + (Math.random() < 0.5 ? Math.PI / 4 : -Math.PI / 4);
+          const d = (Math.random() * 2 - 1) * half;
+          fx.sparks({ x: e.x + Math.sin(a) * d, y, z: e.z + Math.cos(a) * d }, 0xffffff, 2, 3);
+        });
         [yaw + Math.PI / 4, yaw - Math.PI / 4].forEach((a, k) => {
           const dx = Math.sin(a) * half;
           const dz = Math.cos(a) * half;
           const draw = () => {
             const from = new THREE.Vector3(e.x - dx, y, e.z - dz);
             const to = new THREE.Vector3(e.x + dx, y, e.z + dz);
-            this.w.ribbon(from, to, 0xdfe8f0, 1.6, 0.45, 0.15, 'beam');
-            this.w.ribbon(from, to, 0xffffff, 0.5, 0.35, 0.15, 'beam');
+            this.w.ribbon(from, to, 0xdfe8f0, 1.6, hold, 0.15, 'beam');
+            this.w.ribbon(from, to, 0xffffff, 0.5, hold * 0.9, 0.15, 'beam');
             fx.sparks({ x: e.x, y, z: e.z }, 0xffffff, 8, 6);
           };
           if (k === 0) draw();

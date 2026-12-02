@@ -7,7 +7,7 @@ import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, AVATAR, CASTLE_ELEMENTS, maxHpFor, HON_BINH_FX, ULT_TIER, NINJA_TIER, autoReach, fistReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, AVATAR, CASTLE_ELEMENTS, maxHpFor, HON_BINH_FX, TAIJI_MILL, ULT_TIER, NINJA_TIER, autoReach, fistReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -31,6 +31,38 @@ const MAX_STEPS_PER_FRAME = 6;
 /** Other players are drawn this far in the past so there are always two snapshots to blend. */
 const RENDER_DELAY_MS = 100;
 /** Monster model heights (aiming at their centre). */
+/**
+ * The riding dragon: its body is tilted (rotation.x) to lie along the ride, which also points its
+ * (originally forward-looking) head at the ground and its tail up into the air. Returns a per-frame
+ * fix that turns the Neck and Tail1 bones — and so everything beyond them — back by the body's tilt,
+ * about the body's own x axis, so the head looks ahead and the tail trails behind.
+ */
+const DRAGON_LIE = 1.15;
+function levelNeck(model: MonsterModel): () => void {
+  const body = model.root.children[0];
+  const bones: THREE.Object3D[] = [];
+  model.root.traverse((o) => {
+    if ((o.name === 'Neck' || o.name === 'Tail1') && o.parent) bones.push(o);
+  });
+  if (!body || bones.length === 0) return () => {};
+  const qb = new THREE.Quaternion();
+  const qp = new THREE.Quaternion();
+  const r = new THREE.Quaternion();
+  const tmp = new THREE.Quaternion();
+  const axis = new THREE.Vector3(1, 0, 0);
+  return () => {
+    body.updateMatrixWorld(true);
+    body.getWorldQuaternion(qb);
+    // R = Qb · Rx(−lie) · Qb⁻¹ (in the world), then each bone's local change = Qp⁻¹ · R · Qp.
+    r.setFromAxisAngle(axis, -DRAGON_LIE).premultiply(qb).multiply(tmp.copy(qb).invert());
+    for (const bone of bones) {
+      bone.parent!.getWorldQuaternion(qp);
+      tmp.copy(qp).invert().multiply(r).multiply(qp);
+      bone.quaternion.premultiply(tmp);
+    }
+  };
+}
+
 const MONSTER_HEIGHT: Record<string, number> = { SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
   WASP: 0.9, SKULL: 1.1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.7, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.2, WOLF_ALPHA: 1.75, THIEN_DE: 8.5, MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2, SPIDER_QUEEN: 3.2, WOLF_KING: 3.4, DARK_LORD: 4.2 };
 /** How long a character keeps facing its attack direction. */
@@ -120,6 +152,7 @@ class MatchScene implements GameScene {
     this.effects.onNewEffect = (e) => {
       if (e.kind === 'FLYSWORD') this.actors.get(e.owner)?.model.fanFire?.(Math.round(e.y1));
       if (e.kind === 'EORB') this.actors.get(e.owner)?.model.orbFire?.();
+      if (e.kind === 'TAIJI_MILL') this.actors.get(e.owner)?.model.orbsAway?.(e.y1 + TAIJI_MILL.hold + 0.3);
       if (e.kind === 'HON_BINH') this.honAt.set(e.owner, (this.net.getState()?.gameTime ?? 0) + HON_BINH_FX.cooldown);
       if (e.owner) this.actors.get(e.owner)?.model.backEvent?.(e.kind);
       if (e.kind === 'KING') this.actors.get(e.owner)?.model.copyFire?.(e.y2);
@@ -314,6 +347,7 @@ class MatchScene implements GameScene {
       const p = state.players.get(id);
       const kit = parseKit(p?.kit ?? '');
       const on = castle && !!p && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, kit.armor, kit.lost) && a.model.group.visible && !p.downed;
+      a.model.setWheel?.(!on); // the Pháp Tướng shows the Thái Cực: none behind the person inside
       let av = this.avatars.get(id);
       const color = p ? (isClassId(p.heroClass) ? CLASSES[p.heroClass].color : AVATAR_COLOR[p.element] ?? '#ffe9a0') : '#ffe9a0';
       const key = on && p ? `${a.character}|${p.weapon}|${p.weaponTier}|${color}` : '';
@@ -328,16 +362,23 @@ class MatchScene implements GameScene {
         const body = createCharacterBody(this.ctx.materials, p.slot, a.character);
         body.setWeapon(WEAPONS[p.weapon as keyof typeof WEAPONS].model, p.weaponTier);
         body.setGear?.(3, '');
+        body.setOrbElement?.(p.element); // the same orbs as the person inside
+        body.setWheel?.(true, 0.55); // …and the Thái Cực behind the giant, see-through like Thiên Đế's
         // Solid-looking glowing gold in the class / element colour, like Thiên Đế (still see-through).
         const tint = new THREE.Color(color);
         const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0xffe9a0).lerp(tint, 0.35), emissive: tint, emissiveIntensity: 0.55, transparent: true, opacity: 0.5, depthWrite: false });
         body.group.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (m.isMesh && !m.userData.keepLook) {
+          if (m.isMesh && !m.userData.keepLook) { // (the Thái Cực keeps its own look)
             m.material = mat;
             m.castShadow = false;
           }
-          if ((o as THREE.Sprite).isSprite) o.visible = false;
+          // Name tags and glints are hidden on the giant, but not the ring of orbs (like the person inside).
+          if ((o as THREE.Sprite).isSprite) {
+            let inOrbs = false;
+            for (let q: THREE.Object3D | null = o.parent; q; q = q.parent) if (q.name === 'orbholder') inOrbs = true;
+            if (!inOrbs) o.visible = false;
+          }
         });
         body.group.scale.multiplyScalar(AVATAR_SCALE);
         this.root.add(body.group);
@@ -536,11 +577,21 @@ class MatchScene implements GameScene {
           model.root.scale.setScalar(0.42); // the boss model is 6 m: the mount is a small dragon
           const body = model.root.children[0];
           if (body) {
-            body.rotation.x = 1.15;
+            body.rotation.x = DRAGON_LIE;
             body.position.set(0, 1.83, -2); // (1.1, -1.2) at the old 0.7 scale
           }
         }
         if (model instanceof MonsterModel) dressMount(model, kind, level);
+        if (kind === 'DRAGON' && model instanceof MonsterModel) {
+          // Lying the dragon down (above) also pitched its head down into the ground: after every animation
+          // step turn the neck back up so the head looks forward while the body lies along the ride.
+          const fix = levelNeck(model);
+          const prev = model.onUpdate;
+          model.onUpdate = (d) => {
+            prev?.(d);
+            fix();
+          };
+        }
         this.root.add(model.root);
         m = { kind, level, model, x: a.model.group.position.x, z: a.model.group.position.z };
         this.mounts.set(id, m);
@@ -563,6 +614,7 @@ class MatchScene implements GameScene {
   }
 
   private mountFallback: THREE.Material | null = null;
+
 
   /** Khiên Phép: a soft bubble around players who still have a shield. */
   private readonly shieldGeo = new THREE.SphereGeometry(1.15, 20, 14);

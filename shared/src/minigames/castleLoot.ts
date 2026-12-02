@@ -38,8 +38,10 @@ export const BOSS_LOOT: Readonly<Partial<Record<MonsterKind, readonly LootId[]>>
 };
 
 /**
- * Hồn Binh: the boss weapons carry the boss's soul — a hit now and then calls a ghost of that boss,
- * which does its signature move once and fades.
+ * Hồn Binh: the boss weapons carry the boss's soul — a ghost of that boss stays beside you (from
+ * Truyền thuyết). Every landed hit charges it (by the weapon's cooldown, `chargeNeed` s in all); when
+ * full it does its signature move once. The more monsters you kill, the bigger and stronger it grows:
+ * from `sizeMin` of the boss's size to the boss's full size at `fullKills` kills.
  */
 export const HON_BINH: Readonly<Partial<Record<WeaponId, MonsterKind>>> = {
   TITANFIST: 'COLOSSUS', MACE: 'MINOTAUR', DRAGONBOW: 'DRAGON', DRAGONBLADE: 'DRAGON', WEBBOW: 'SPIDER_QUEEN', CLAW: 'WOLF_KING', DARKSTAFF: 'DARK_LORD', KIEPSWORD: 'THIEN_KIEP',
@@ -48,8 +50,12 @@ export function isHonBinh(weapon: string): boolean {
   return weapon in HON_BINH;
 }
 export const HON_BINH_FX = {
-  /** Chance per landed hit at Truyền thuyết, + per tier above; then a wait before the next. */
-  chance: 0.1, chancePerTier: 0.04, cooldown: 12, seconds: 1.5,
+  /** Seconds of attacking to fill the soul, the least wait between two moves, how long the ghost is busy. */
+  chargeNeed: 4, cooldown: 2, seconds: 1.5,
+  /** Growth: kills to reach the boss's full size; size / damage / reach at the start (full size = ×1; damage up to `powerMax`). */
+  /** The soul also fights by itself: a bite every `autoEvery` s for `autoMul` × the weapon's damage (× its growth). */
+  autoEvery: 1.1, autoMul: 0.8,
+  fullKills: 30, sizeMin: 0.3, powerMin: 0.7, powerMax: 1.5, areaMin: 0.75,
   stompRadius: 6, stompMul: 3,
   chargeLen: 10, chargeWidth: 2, chargeMul: 3,
   fireLen: 14, fireWidth: 3, fireMul: 2.5, fireBurn: 3,
@@ -60,8 +66,11 @@ export const HON_BINH_FX = {
 } as const;
 /** Which ghost each boss kind is drawn as (index sent with the flash). */
 export const HON_BINH_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD', 'THIEN_KIEP'];
-export function honBinhChance(tier: number): number {
-  return HON_BINH_FX.chance + HON_BINH_FX.chancePerTier * Math.max(0, tier - 3);
+/** The soul's growth after `kills` kills: progress 0–1, size (× the boss's own size), damage and reach multipliers. */
+export function honBinhSoul(kills: number): { progress: number; size: number; power: number; area: number } {
+  const g = Math.max(0, Math.min(1, kills / HON_BINH_FX.fullKills));
+  const F = HON_BINH_FX;
+  return { progress: g, size: F.sizeMin + (1 - F.sizeMin) * g, power: F.powerMin + (F.powerMax - F.powerMin) * g, area: F.areaMin + (1 - F.areaMin) * g };
 }
 
 /** One line on what each boss weapon does (draft cards, shop). */
@@ -73,13 +82,13 @@ export const BOSS_WEAPON_DESC: Readonly<Partial<Record<WeaponId, string>>> = {
   WEBBOW: 'Tên trói quái 1 giây; phát thứ 5 tung lưới trùm cả vùng',
   CLAW: 'Đánh rất nhanh, đòn thứ 3 gây chảy máu; mạnh hơn 30% ban đêm',
   DARKSTAFF: 'Quái chết vì trượng sống dậy thành xương binh phe bạn 10 giây',
-  KIEPSWORD: 'Mỗi nhát chém trúng phóng sét sang 1 quái gần; hồn Thiên Kiếp Sứ ra thả một loạt cầu nguyên tố',
+  KIEPSWORD: 'Mây sấm lơ lửng trên đầu; nhát chém trúng phóng sét chuyền qua 4 quái, cứ 3 nhát một tia thiên lôi giáng xuống choáng cả vùng; hồn Thiên Kiếp Sứ thả loạt cầu nguyên tố',
 };
 
 /** Name, what kind of item, what it does and its colour, for a loot entry. */
 export function lootInfo(id: string, weapons: Readonly<Record<string, { name: string }>>, guards: Readonly<Record<string, { name: string; desc: string }>>): { name: string; kind: string; desc: string; color: string } {
   const [k, v = ''] = id.split(':');
-  if (k === 'W') return { name: weapons[v]?.name ?? v, kind: 'Hồn Binh', desc: `${BOSS_WEAPON_DESC[v as WeaponId] ?? ''}. Thỉnh thoảng gọi hồn boss ra đánh giúp`, color: '#ff3b8a' };
+  if (k === 'W') return { name: weapons[v]?.name ?? v, kind: 'Hồn Binh', desc: `${BOSS_WEAPON_DESC[v as WeaponId] ?? ''}. Hồn boss đồng hành: mỗi đòn nạp cho hồn, đủ nạp thì tự ra đòn; giết càng nhiều quái hồn càng to và mạnh`, color: '#ff3b8a' };
   if (k === 'G') return { name: guards[v]?.name ?? v, kind: 'Khiên', desc: guards[v]?.desc ?? '', color: '#9fb3d6' };
   const a = ACCESSORIES[v as AccessoryId];
   return { name: a?.name ?? v, kind: 'Phụ kiện', desc: a?.desc ?? '', color: a?.color ?? '#ffffff' };
@@ -104,8 +113,14 @@ export const RELIC = {
   weaponTier: 3,
   /** Kiếp Lôi Thuẫn: lightning through 3 monsters (× weapon damage) at most every `kiepShieldEvery` s. */
   kiepShieldEvery: 0.8, kiepShieldMul: 1.2, kiepShieldRange: 8,
-  /** Thiên Kiếp Lôi Kiếm: each hit arcs to a neighbour within `kiepArc` m (× the hit's damage). */
-  kiepArc: 5, kiepArcMul: 0.5,
+  /**
+   * Thiên Kiếp Lôi Kiếm: the first monster it hits sends lightning on through up to `kiepChain` more,
+   * each within `kiepArc` m of the last (first jump × `kiepArcMul`, then × `kiepChainFall` each). Every
+   * `kiepStrikeEvery`-th hit marks the spot; `kiepStrikeDelay` s later a thunderbolt falls from the storm
+   * cloud over you — `kiepStrikeMul` × damage in `kiepStrikeRadius` m, and stuns.
+   */
+  kiepArc: 6, kiepArcMul: 0.7, kiepChain: 4, kiepChainFall: 0.8,
+  kiepStrikeEvery: 3, kiepStrikeDelay: 1.2, kiepStrikeRadius: 3.2, kiepStrikeMul: 2.5,
   /** Độ Kiếp Đan: back up at once with this share of health, once a wave. */
   pillHp: 0.5,
   /** Draft: seconds per pick; gold for those left without an item (× their share of the cống hiến). */

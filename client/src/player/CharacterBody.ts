@@ -33,12 +33,18 @@ export interface CharacterBody {
   fanFire?(i: number): void;
   /** Vạn Tượng Thần Thủ: an orb of the ring behind the back was thrown. */
   orbFire?(): void;
+  /** Vạn Tượng Thần Thủ: every orb of the ring flew up (to become the Thái Cực) for this long. */
+  orbsAway?(seconds: number): void;
   /** Thần khí / Hồn Binh look behind the back for this weapon id. */
   setBackGear?(weapon: string, tier: number): void;
   /** Pháp Tướng tier: the golden seal under the feet. */
   setTierAura?(tier: number): void;
   /** One of this player's effects (flash kind): the back gear reacts. */
   backEvent?(kind: string): void;
+  /** Vạn Tượng Thần Thủ: orbs / Thái Cực in this element's colour only (no element look). */
+  setOrbElement?(element: string): void;
+  /** Vạn Tượng Thần Thủ: the Thái Cực behind the orbs on / off. */
+  setWheel?(on: boolean, opacity?: number): void;
   /** Bát Môn gates open, Hồn Binh ghost ready. */
   setBackState?(gates: number, honReady: boolean): void;
   /** Swing / shot animation speed (1 = normal; Pháp Tướng swings slower). */

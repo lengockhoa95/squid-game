@@ -1073,6 +1073,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .hud-kills { margin-left: auto; padding: 0 6px; border-radius: 999px; background: rgba(255, 90, 60, 0.85); color: #fff; font-weight: 800; font-size: 11px; }
 /* Boss: a big health bar top-centre with the phase marks (66% / 33%). */
 .boss-bar-big { position: absolute; left: 50%; top: 108px; transform: translateX(-50%); width: min(620px, calc(100% - 420px)); min-width: 300px; pointer-events: none; z-index: 5; }
+.boss-hp-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; letter-spacing: 0.06em; color: #fff; text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; z-index: 2; }
 .boss-title { display: flex; justify-content: center; align-items: baseline; gap: 10px; margin-bottom: 4px; text-shadow: 0 2px 4px #000; }
 .boss-title b { font-size: 20px; letter-spacing: 0.12em; text-transform: uppercase; color: #ffd9a0; }
 .boss-title em { font-style: normal; font-size: 13px; font-weight: 900; padding: 1px 10px; border-radius: 999px; background: #c0392b; color: #fff; letter-spacing: 0.08em; text-transform: uppercase; }
