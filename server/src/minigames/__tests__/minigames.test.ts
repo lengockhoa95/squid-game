@@ -2015,7 +2015,7 @@ describe('Castle (Thủ Thành)', () => {
 
   it('Thiên Đế áp chế: while it lives nobody flies (no flying mount, no wings); after it falls they fly again', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
-    const { kitPinned, effectStep, createElementField, FLY_HEIGHT } = await import('@sp/shared');
+    const { kitPinned, effectStep, createElementField, FLY_HEIGHT, TD_PRESSURE } = await import('@sp/shared');
     const { ctx, players } = makeContext(1);
     const game = new Castle();
     game.initialize(ctx);
@@ -2035,11 +2035,31 @@ describe('Castle (Thủ Thành)', () => {
     const st2 = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true } as never as { y: number };
     for (let i = 0; i < 60; i++) free(st2 as never, { dirX: 0, dirZ: 0, jump: false } as never, 1 / 30, i / 30);
     expect(st2.y).toBeGreaterThan(FLY_HEIGHT * 0.5);
+    // Áp chế: slower feet, weaker and slower hits.
+    const walk = (kit: string) => {
+      const f = effectStep((s, _i, dt) => { s.vx = 5; s.x += 5 * dt; s.grounded = true; }, createElementField(), { stunUntil: 0, hasteUntil: 0, cards: '', kit }, 'x');
+      const s0 = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true } as never as { x: number };
+      for (let i = 0; i < 30; i++) f(s0 as never, { dirX: 1, dirZ: 0, jump: false } as never, 1 / 30, i / 30);
+      return s0.x;
+    };
+    expect(walk(p.state.kit) / walk('0:0:')).toBeCloseTo(TD_PRESSURE.move, 2);
+    const sk = g.spawn('SKELETON', t, 50, 2, { x: 60, z: 60 });
+    const h0 = sk.m.hp;
+    g.damage(sk, 10, p, t, {});
+    expect(h0 - sk.m.hp).toBeCloseTo(10 * TD_PRESSURE.damage, 3);
+    const ready = (game as unknown as { attackReady: Map<string, number> }).attackReady;
+    p.state.weapon = 'SWORD';
+    p.state.bag = 'SWORD:0';
+    game.handleAttack(p.id, t, 0, 0);
+    const slow = ready.get(p.id)! - t;
     // It falls: flying comes back.
     td.sp = { ...(td.sp ?? {}), immune: 0, born: -100, held: 1, grown: 1 };
     g.damage(td, 1e9, p, t, { ult: true });
     t = run(game, players, t, 0.3);
     expect(kitPinned(p.state.kit)).toBe(false);
+    t = run(game, players, t, 3);
+    game.handleAttack(p.id, t, 0, 0);
+    expect(slow / (ready.get(p.id)! - t)).toBeCloseTo(TD_PRESSURE.attack, 1);
   });
 
   it('Lang Vương pounces on you and howls up a pack; at phase 2 the night falls', async () => {
@@ -2402,7 +2422,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(kinds).toContain('TD_SWEEP_WARN');
     expect(kinds).toContain('TD_SWEEP');
     expect(p.state.hp).toBeLessThan(100);
-    g.damage(td, td.m.maxHp * 0.4, p, t, { magic: true });
+    g.damage(td, (td.m.maxHp * 0.4) / 0.8, p, t, { magic: true }); // ÷ áp chế (−20% while it lives)
     expect(td.m.phase).toBe(2);
     p.state.hp = 100;
     p.state.downed = false;

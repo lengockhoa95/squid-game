@@ -411,7 +411,7 @@ export class CastleSpecials {
     const sp = b.sp!;
     if (sp.born === undefined) {
       sp.born = t;
-      h.banner('☯ THIÊN ĐẾ ÁP CHẾ — không ai bay được!', t, 3);
+      h.banner('☯ THIÊN ĐẾ ÁP CHẾ — không bay, đánh chậm ½, sát thương −20%, chạy chậm −30%!', t, 3.5);
     }
     const age = t - sp.born;
     const people = h.ctx.players.filter((p) => p.state.roundState === 'ACTIVE' && !p.state.downed);

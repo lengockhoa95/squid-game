@@ -4,7 +4,7 @@ import { pushOutOfBodies } from '../sim/bodies.ts';
 import type { CharacterState, MoveIntent } from '../sim/kinematics.ts';
 import type { StepFn } from '../sim/step.ts';
 import { ELEMENT_FX } from './elements.ts';
-import { hasAcc, jumpStyle, kitPinned, mountFlies } from '../minigames/castle.ts';
+import { TD_PRESSURE, hasAcc, jumpStyle, kitPinned, mountFlies } from '../minigames/castle.ts';
 
 /** Area effects that change movement. Server owns the real list; clients mirror it from the synced state. */
 export interface ElementField {
@@ -145,7 +145,7 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
       const wings = !status.mount && status.kit !== undefined && hasAcc(status.kit, 'WINGS');
       const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.weaponTier).air * (wings ? WINGS_AIR : 1) : 1;
       if (wings && !s.grounded && s.vy < -WINGS_FALL) s.vy = -WINGS_FALL;
-      const speedMul = mods.speedMul * (status.moveMul || 1) * air;
+      const speedMul = mods.speedMul * (status.moveMul || 1) * air * (pinned ? TD_PRESSURE.move : 1);
       if (speedMul !== 1 && mul > 0) {
         s.x += s.vx * dt * (speedMul - 1);
         s.z += s.vz * dt * (speedMul - 1);

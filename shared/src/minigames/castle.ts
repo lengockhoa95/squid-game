@@ -956,6 +956,8 @@ export const ECHO = { mul: 0.4, delay: 0.16 } as const;
 export const AVATAR_TIER = 5;
 /** Pháp Tướng: `slow` × attack cooldown and `heavy` × damage — fewer, much heavier blows. */
 export const AVATAR = { armor: 3, reduce: 0.3, arcRadius: 5.5, arcHalf: 1.05, lineLen: 26, lineWidth: 1.3, mul: 1.1, napeMul: 2, slow: 1.35, heavy: 1.5 } as const;
+/** Thiên Đế áp chế: while it lives, every player attacks `attack` × slower, hits `damage` ×, moves `move` ×. */
+export const TD_PRESSURE = { attack: 2, damage: 0.8, move: 0.7 } as const;
 /** Thiên Đế áp chế (kit ends ":G"): nobody flies — no flying mount, no wings — while it lives. */
 export function kitPinned(kit: string | undefined): boolean {
   return kit !== undefined && kit.endsWith(':G');
