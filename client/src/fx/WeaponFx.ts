@@ -133,6 +133,10 @@ export class WeaponFx {
         if (local) shake(over ? 0.16 : 0.08);
         break;
       }
+      case 'CLAW':
+        this.clawMarks(at, yaw, reach, n, rarity, accent, tier);
+        if (local) shake(0.04);
+        break;
       case 'FIST':
       case '':
         slash(at, yaw, reach * 0.7, reach * 0.25, 0.7, n % 2 ? 0.3 : -0.3, rarity, 0.07, 0.16, n % 2 === 1);
@@ -157,6 +161,48 @@ export class WeaponFx {
       }
     }
     if (tier >= 5) this.lightCrack(at, yaw, reach);
+  }
+
+  /**
+   * Vuốt Lang Vương: a rake of three (Truyền thuyết+: four) parallel claw marks torn diagonally across
+   * the air in front, one after another, each pointed at both ends; left and right in turn, every
+   * third a big downward rake. Shreds fly off where they cross.
+   */
+  private clawMarks(at: V3, yaw: number, reach: number, n: number, color: THREE.Color, accent: THREE.Color, tier: number): void {
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const up = new THREE.Vector3(0, 1, 0);
+    const big = n % 3 === 2;
+    // Angle of the rake in the plane facing you: steep diagonal, mirrored every other swipe.
+    const th = big ? Math.PI / 2 - 0.15 : (n % 2 ? 1 : -1) * 0.95;
+    const dir = right.clone().multiplyScalar(Math.cos(th)).addScaledVector(up, Math.sin(th));
+    const across = right.clone().multiplyScalar(-Math.sin(th)).addScaledVector(up, Math.cos(th));
+    const len = reach * (big ? 1.25 : 1);
+    const gap = reach * 0.16;
+    const centre = new THREE.Vector3(at.x, at.y + 0.15, at.z).addScaledVector(fwd, reach * 0.7);
+    const marks = tier >= 3 ? 4 : 3;
+    const width = 0.22 + tierRank(tier) * 0.04 + (big ? 0.06 : 0);
+    for (let k = 0; k < marks; k++) {
+      const off = (k - (marks - 1) / 2) * gap;
+      const c = centre.clone().addScaledVector(across, off).addScaledVector(fwd, Math.abs(off) * -0.3);
+      // The middle mark reaches furthest, like a paw.
+      const l = len * (1 - Math.abs(off) / (gap * marks) * 0.5);
+      const head = c.clone().addScaledVector(dir, l * 0.4);
+      const tail = c.clone().addScaledVector(dir, -l * 0.6);
+      const mid = c.clone().addScaledVector(dir, l * 0.15);
+      const draw = () => {
+        // Tapered both ends: two spikes from the widest point.
+        this.ribbon(mid, head, color, width, 0.3, 0.03, 'spike');
+        this.ribbon(mid, tail, color, width, 0.3, 0.03, 'spike');
+        this.ribbon(mid, head, 0xffffff, width * 0.35, 0.24, 0.03, 'spike');
+        this.ribbon(mid, tail, 0xffffff, width * 0.35, 0.24, 0.03, 'spike');
+        if (tier >= 4) this.ribbon(mid.clone().addScaledVector(fwd, -0.15), tail.clone().addScaledVector(dir, -0.3), accent, width * 1.6, 0.4, 0.05, 'spike');
+        this.fx.sparks({ x: mid.x, y: mid.y, z: mid.z }, color.getHex(), 3, 4);
+      };
+      if (k === 0) draw();
+      else setTimeout(draw, k * 30);
+    }
+    if (big) this.fx.sprite({ tex: 'light_01', color: color.getHex(), pos: { x: centre.x, y: centre.y, z: centre.z }, life: 0.2, size: reach * 0.8, size1: reach * 1.4, opacity: 0.5 });
   }
 
   /**

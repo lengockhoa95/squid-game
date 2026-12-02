@@ -2830,4 +2830,44 @@ describe('Castle (Thủ Thành)', () => {
     expect(b.stunUntil).toBe(until);
     expect(ELEMENT_CC.max).toBeLessThan(4);
   });
+
+  it('Bão Táp carries monsters round its eye instead of piling them in the middle', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE } = await import('@sp/shared');
+    const { TEMPEST_RING } = await import('../Castle/Elements.ts');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    let t = run(game, players, 0, CASTLE.prepSeconds + 12);
+    const p = players[0]!;
+    p.state.element = 'WIND';
+    p.state.elementLevel = 5;
+    p.sim.reset(30, 20, 0);
+    const mons = match.castle!.monsters.filter((m) => m.state !== 'DIE' && m.y < 2 && !['MINOTAUR', 'DRAGON', 'COLOSSUS', 'SLIME_KING'].includes(m.kind)).slice(0, 3);
+    expect(mons.length).toBeGreaterThan(0);
+    for (const o of match.castle!.monsters) if (!mons.includes(o)) o.x = -60;
+    mons.forEach((m, i) => {
+      m.x = 30 + (i - 1) * 1.5;
+      m.z = 24;
+      m.hp = m.maxHp = 5000;
+    });
+    expect(game.elementCast('WIND', p.id, 30, 30, t)).toBeTruthy();
+    type Zone = { kind: string; x: number; z: number };
+    const zones = (game as unknown as { elements: { zones: Zone[] } }).elements.zones;
+    const zn = zones.find((z) => z.kind === 'TEMPEST')!;
+    expect(zn).toBeTruthy();
+    const angle = (m: { x: number; z: number }) => Math.atan2(m.z - zn.z, m.x - zn.x);
+    t = run(game, players, t, 1);
+    const a0 = mons.map(angle);
+    t = run(game, players, t, 0.5);
+    const held = mons.filter((m) => Math.hypot(m.x - zn.x, m.z - zn.z) < 4);
+    expect(held.length).toBeGreaterThan(0);
+    for (const m of held) {
+      const d = Math.hypot(m.x - zn.x, m.z - zn.z);
+      expect(d).toBeGreaterThan(TEMPEST_RING * 0.5);
+      let turn = Math.abs(angle(m) - a0[mons.indexOf(m)]!);
+      if (turn > Math.PI) turn = 2 * Math.PI - turn;
+      expect(turn).toBeGreaterThan(0.5);
+    }
+  });
 });

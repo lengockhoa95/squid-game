@@ -30,6 +30,11 @@ export class MysticFx {
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xdfe6f0, side: THREE.DoubleSide });
   private readonly gates = openGates;
   private auraT = 0;
+  /** Bát Môn: the column of khí round each player with open gates (two turning shells). */
+  private readonly pillars = new Map<string, THREE.Group>();
+  private readonly pillarGeo = new THREE.CylinderGeometry(1.35, 0.85, 1, 28, 1, true).translate(0, 0.5, 0);
+  private readonly pillarTex = pillarTexture();
+  private readonly pillarFade = fadeTexture();
   /** Where the owner is drawn (swords fly from the back and come back to it). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
   /** Pháp Tướng: attack size for a player (1 = normal), see ElementEffectsView.giant. */
@@ -589,24 +594,79 @@ export class MysticFx {
       // Ground stars sink away at the end.
       if (st.mon < 0 && st.until - st.t < 0.4) st.obj.scale.multiplyScalar(0.9);
     }
+    for (const [id, g] of this.pillars) {
+      if (this.gates.has(id)) continue;
+      this.fx.root.remove(g);
+      for (const c of g.children) ((c as THREE.Mesh).material as THREE.Material).dispose();
+      this.pillars.delete(id);
+    }
     for (const [id, level] of this.gates) {
       const p = this.actorPos(id);
-      if (!p || Math.random() > dt * (4 + level * 3)) continue;
-      const a = Math.random() * Math.PI * 2;
-      this.fx.sprite({
-        tex: level >= 6 ? 'flame_01' : 'smoke_01',
-        color: GATE_COLOR[level]!,
-        pos: { x: p.x + Math.cos(a) * 0.4, y: p.y + 0.2 + Math.random() * 0.8, z: p.z + Math.sin(a) * 0.4 },
-        vel: { x: 0, y: 1.5 + level * 0.2, z: 0 },
-        life: 0.6,
-        size: 0.4 + level * 0.06,
-        size1: 0.9 + level * 0.1,
-        opacity: 0.7,
-      });
+      if (!p) continue;
+      const color = GATE_COLOR[level]!;
+      // The column: wider and taller with every gate (gate 8 ≈ 4 m across at the foot, 10 m high).
+      let pillar = this.pillars.get(id);
+      if (!pillar) {
+        pillar = new THREE.Group();
+        for (let k = 0; k < 2; k++) {
+          const tex = this.pillarTex;
+          const mat = new THREE.MeshBasicMaterial({ map: tex, alphaMap: this.pillarFade, color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+          const shell = new THREE.Mesh(this.pillarGeo, mat);
+          shell.userData.k = k;
+          shell.renderOrder = 2;
+          pillar.add(shell);
+        }
+        this.fx.root.add(pillar);
+        this.pillars.set(id, pillar);
+      }
+      const gs = this.giant(id);
+      const wide = (0.9 + level * 0.16) * gs;
+      const tall = (3 + level * 0.9) * gs;
+      pillar.position.set(p.x, p.y, p.z);
+      for (const c of pillar.children) {
+        const shell = c as THREE.Mesh;
+        const k = shell.userData.k as number;
+        const pulse = 1 + Math.sin(this.auraT * (7 + k * 3)) * 0.05;
+        shell.scale.set(wide * (k ? 0.7 : 1) * pulse, tall * (k ? 0.85 : 1), wide * (k ? 0.7 : 1) * pulse);
+        shell.rotation.y += dt * (k ? -5 : 3);
+        const mat = shell.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(k ? 0xffffff : color);
+        mat.opacity = Math.min(k ? 0.45 : 0.6 + level * 0.04, mat.opacity + dt * 2);
+      }
+      this.pillarTex.offset.y = -this.auraT * 0.8;
+      // Khí rising round it: steam (gates 1–5), flame (6+), denser and wider with every gate.
+      const n = Math.min(6, Math.floor(dt * (8 + level * 5) + Math.random()));
+      for (let k = 0; k < n; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const rr = wide * (0.5 + Math.random() * 0.6);
+        this.fx.sprite({
+          tex: level >= 6 ? 'flame_01' : 'smoke_01',
+          color,
+          pos: { x: p.x + Math.cos(a) * rr, y: p.y + 0.2 + Math.random() * 1.2, z: p.z + Math.sin(a) * rr },
+          vel: { x: -Math.sin(a) * 1.5, y: 3 + level * 0.5, z: Math.cos(a) * 1.5 },
+          life: 0.7,
+          size: (0.5 + level * 0.08) * gs,
+          size1: (1.2 + level * 0.15) * gs,
+          opacity: 0.7,
+        });
+      }
+      // Sparks of light shooting up the column (gate 4+).
+      if (level >= 4 && Math.random() < dt * level * 2) {
+        const a = Math.random() * Math.PI * 2;
+        this.fx.sprite({ tex: 'spark_01', color: 0xffffff, pos: { x: p.x + Math.cos(a) * wide * 0.6, y: p.y + 0.3, z: p.z + Math.sin(a) * wide * 0.6 }, vel: { x: 0, y: 8 + level, z: 0 }, life: 0.5, size: 0.35, size1: 0.1 });
+      }
     }
   }
 
   dispose(): void {
+    for (const g of this.pillars.values()) {
+      this.fx.root.remove(g);
+      for (const c of g.children) ((c as THREE.Mesh).material as THREE.Material).dispose();
+    }
+    this.pillars.clear();
+    this.pillarGeo.dispose();
+    this.pillarTex.dispose();
+    this.pillarFade.dispose();
     this.sealGeo.dispose();
     this.knobGeo.dispose();
     this.sealMat.dispose();
@@ -617,4 +677,48 @@ export class MysticFx {
     for (const m of this.ghostMats) m.dispose();
     for (let i = this.stuck.length - 1; i >= 0; i--) this.dropStuck(i);
   }
+}
+
+/** Bát Môn's column: soft vertical streaks of light (tiles up and down, so it can scroll). */
+function pillarTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 64, 128);
+  for (let k = 0; k < 22; k++) {
+    const x = Math.random() * 64;
+    const w = 2 + Math.random() * 5;
+    const len = 30 + Math.random() * 70;
+    const y0 = Math.random() * 128;
+    const a = 0.4 + Math.random() * 0.6;
+    for (const y of [y0, y0 - 128]) {
+      const grad = g.createLinearGradient(0, y, 0, y + len);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, `rgba(255,255,255,${a})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(x, y, w, len);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 1);
+  return t;
+}
+
+/** Opaque at the foot, clear at the top (the column's alpha; does not scroll). */
+function fadeTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, '#000');
+  grad.addColorStop(0.55, '#777');
+  grad.addColorStop(1, '#fff');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 64);
+  return new THREE.CanvasTexture(c);
 }

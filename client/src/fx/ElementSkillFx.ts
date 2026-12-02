@@ -14,8 +14,9 @@ const TAU = Math.PI * 2;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const FIRE = () => (Math.random() < 0.5 ? 0xff7a2f : 0xffc23f);
 const FIRE_TEX = () => (Math.random() < 0.5 ? 'flame_01' : 'fire_01') as 'flame_01' | 'fire_01';
-/** Nhà tù nước: wall height. */
-const PRISON_H = 3.2;
+/** Thủy Ngục: the water ball's radius (× the prison's) and how high its middle sits (× that radius). */
+const PRISON_BALL = 0.75;
+const PRISON_LIFT = 0.55;
 
 /**
  * Visuals for the reworked Thủ Thành elements (spec 2026-12-02 §6): flamethrower, lava columns,
@@ -35,13 +36,11 @@ export class ElementSkillFx {
   private readonly rockGeo = new THREE.DodecahedronGeometry(1, 0);
   private readonly spikeGeo = new THREE.ConeGeometry(0.5, 1, 5).translate(0, 0.5, 0);
   private readonly sphereGeo = new THREE.SphereGeometry(1, 24, 16);
-  private readonly wallGeo = new THREE.CylinderGeometry(1, 1, PRISON_H, 32, 1, true).translate(0, PRISON_H / 2, 0);
-  private readonly domeGeo = new THREE.SphereGeometry(1, 24, 8, 0, TAU, 0, Math.PI / 2);
   private readonly stoneMat = new THREE.MeshLambertMaterial({ color: 0x8a7a68, flatShading: true });
   private readonly darkRockMat = new THREE.MeshLambertMaterial({ color: 0x2e2622, flatShading: true });
   private readonly moltenMat = new THREE.MeshLambertMaterial({ color: 0x5a2a1a, emissive: 0xff4a10, emissiveIntensity: 0.9, flatShading: true });
   private readonly bubbleMat = new THREE.MeshPhongMaterial({ color: 0x7fd0ff, emissive: 0x0a3050, specular: 0xffffff, shininess: 120, transparent: true, opacity: 0.3, depthWrite: false });
-  private readonly waterWallMat = new THREE.MeshBasicMaterial({ color: 0x4ab0ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+  private readonly waterWallMat = new THREE.MeshBasicMaterial({ color: 0x4ab0ff, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
   private readonly waterFloorMat = new THREE.MeshBasicMaterial({ color: 0x2f8fff, transparent: true, opacity: 0.3, depthWrite: false });
   private readonly waterRingMat = new THREE.MeshBasicMaterial({ color: 0xcff0ff, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
   private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a0a14, transparent: true, opacity: 0.22, depthWrite: false });
@@ -54,7 +53,7 @@ export class ElementSkillFx {
   constructor(fx: Particles) {
     this.fx = fx;
     this.res.push(
-      this.discGeo, this.ringGeo, this.planeGeo, this.rockGeo, this.spikeGeo, this.sphereGeo, this.wallGeo, this.domeGeo,
+      this.discGeo, this.ringGeo, this.planeGeo, this.rockGeo, this.spikeGeo, this.sphereGeo,
       this.stoneMat, this.darkRockMat, this.moltenMat, this.bubbleMat, this.waterWallMat, this.waterFloorMat, this.waterRingMat, this.shadowMat,
       this.glowMat, this.shineMat, this.ghostBodyMat, this.ghostHeadMat, this.ghostEyeMat,
     );
@@ -168,13 +167,11 @@ export class ElementSkillFx {
         break;
       }
       case 'E_PRISON': {
-        // [0] floor, [1] wall, [2] dome, [3..5] rings sliding up.
+        // Thủy Ngục: a ball of water holding the monsters. [0] pool under it, [1] outer shell,
+        // [2] glossy inner shell, [3..5] bands of water running round it.
         const floor = new THREE.Mesh(this.discGeo, this.waterFloorMat);
         floor.position.y = 0.05;
-        const dome = new THREE.Mesh(this.domeGeo, this.waterWallMat);
-        dome.position.y = PRISON_H;
-        dome.scale.set(1, 0.45, 1);
-        g.add(floor, new THREE.Mesh(this.wallGeo, this.waterWallMat), dome);
+        g.add(floor, new THREE.Mesh(this.sphereGeo, this.waterWallMat), new THREE.Mesh(this.sphereGeo, this.bubbleMat));
         for (let k = 0; k < 3; k++) g.add(new THREE.Mesh(this.ringGeo, this.waterRingMat));
         break;
       }
@@ -458,31 +455,51 @@ export class ElementSkillFx {
         ud.y = e.y;
         ud.z = e.z;
         ud.r = r;
+        // The ball swells up out of the ground, wobbling like water.
         const grow = Math.min(1, age / 0.35);
-        o.scale.set(r * grow, grow, r * grow);
-        o.rotation.y = age * 1.5;
+        const R = r * PRISON_BALL * grow;
+        const cy = r * PRISON_BALL * PRISON_LIFT;
+        const w = Math.sin(age * 5) * 0.03;
+        o.children[0]!.scale.setScalar(R * 0.95);
+        for (let k = 1; k <= 2; k++) {
+          const ball = o.children[k]!;
+          ball.position.y = cy * grow;
+          const s = R * (k === 1 ? 1 : 0.95);
+          ball.scale.set(s * (1 + w), s * (1 - w), s * (1 + w));
+          ball.rotation.y = age * (k === 1 ? 0.8 : -1.2);
+        }
         for (let k = 0; k < 3; k++) {
-          const ring = o.children[3 + k]!;
-          const ph = (age * 0.5 + k / 3) % 1;
-          ring.position.y = ph * PRISON_H;
-          ring.scale.setScalar(1.02 - ph * 0.04);
+          const band = o.children[3 + k]!;
+          band.position.y = cy * grow;
+          band.scale.setScalar(R * (1.02 + k * 0.015));
+          band.rotation.set(0.45 + k * 0.7, age * (1.2 + k * 0.5), k * 1.1);
         }
-        // Water swirling round the wall, bubbles rising inside.
-        const n = Math.min(4, Math.floor(dt * 40 + Math.random()));
+        // Water streaming round the surface, bubbles rising inside.
+        const n = Math.min(5, Math.floor(dt * 50 + Math.random()));
         for (let k = 0; k < n; k++) {
-          const a = age * 4 + Math.random() * TAU;
-          const y = e.y + Math.random() * PRISON_H;
-          fx.sprite({ tex: Math.random() < 0.5 ? 'twirl_01' : 'smoke_01', color: 0x8fd8ff, pos: { x: e.x + Math.cos(a) * r, y, z: e.z + Math.sin(a) * r }, vel: { x: -Math.sin(a) * 4, y: 1, z: Math.cos(a) * 4 }, life: 0.5, size: 1, size1: 0.5, spin: 4, additive: false, opacity: 0.5 });
+          const lon = age * 3 + Math.random() * TAU;
+          const lat = rnd(-0.5, 1.2);
+          const cl = Math.cos(lat);
+          const px = e.x + Math.cos(lon) * cl * R;
+          const py = e.y + cy + Math.sin(lat) * R;
+          if (py < e.y + 0.1) continue;
+          fx.sprite({ tex: Math.random() < 0.5 ? 'twirl_01' : 'smoke_01', color: 0x8fd8ff, pos: { x: px, y: py, z: e.z + Math.sin(lon) * cl * R }, vel: { x: -Math.sin(lon) * 4 * cl, y: 0.3, z: Math.cos(lon) * 4 * cl }, life: 0.5, size: 1.1, size1: 0.5, spin: 4, additive: false, opacity: 0.45 });
         }
-        if (Math.random() < dt * 14) {
+        if (Math.random() < dt * 18) {
           const a = Math.random() * TAU;
-          const d = Math.sqrt(Math.random()) * r * 0.9;
-          fx.sprite({ tex: 'circle_01', color: 0xbfe8ff, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.3, z: e.z + Math.sin(a) * d }, vel: { x: 0, y: rnd(1.5, 2.5), z: 0 }, life: 1, size: 0.15, size1: 0.4 });
+          const d = Math.sqrt(Math.random()) * R * 0.75;
+          fx.sprite({ tex: 'circle_01', color: 0xdff4ff, pos: { x: e.x + Math.cos(a) * d, y: e.y + 0.3, z: e.z + Math.sin(a) * d }, vel: { x: 0, y: rnd(1.5, 3), z: 0 }, life: 1.2, size: 0.15, size1: 0.45 });
         }
         if (f >= 0.97) {
           ud.popped = true;
           o.visible = false;
           this.splash(e.x, e.y + 1, e.z, r, true);
+          // The ball bursts: water flung out from its middle.
+          for (let k = 0; k < 18; k++) {
+            const a = (k / 18) * TAU;
+            const sp = rnd(4, 8);
+            fx.sprite({ tex: 'circle_01', color: 0xbfe8ff, pos: { x: e.x, y: e.y + cy, z: e.z }, vel: { x: Math.cos(a) * sp, y: rnd(1, 5), z: Math.sin(a) * sp }, gravity: 14, life: 0.8, size: 0.45, size1: 0.15 });
+          }
         }
         return true;
       }

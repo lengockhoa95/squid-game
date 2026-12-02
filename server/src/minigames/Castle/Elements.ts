@@ -51,6 +51,10 @@ export interface CastleOps {
   healGate(x: number, z: number, frac: number, by: GamePlayer): void;
 }
 
+/** Bão Táp: monsters are carried round the eye on this ring (m), at this speed (m/s). */
+export const TEMPEST_RING = 2.2;
+export const TEMPEST_SWIRL = 7;
+
 type ZoneKind = 'FIELD' | 'POOL' | 'VORTEX' | 'FIREPATCH' | 'CLOUD' | 'PORTAL' | 'FLAME' | 'RUBBLE' | 'PRISON' | 'STORM' | 'TEMPEST' | 'VOLCANO' | 'RIFT';
 
 interface Zone {
@@ -494,7 +498,7 @@ export class CastleElements {
       if (zn.held!.has(b)) continue;
       zn.held!.add(b);
       const a = this.ctx.rng() * Math.PI * 2;
-      const d = this.ctx.rng() * zn.r * 0.6;
+      const d = this.ctx.rng() * zn.r * 0.45; // inside the water ball (client: 0.75 r)
       b.m.x = zn.x + Math.cos(a) * d;
       b.m.z = zn.z + Math.sin(a) * d;
       this.hold(b, zn.until, t);
@@ -990,15 +994,31 @@ export class CastleElements {
         case 'VORTEX':
         case 'TEMPEST': {
           const pull = zn.kind === 'TEMPEST' ? 6 : 3.5;
+          // Bão Táp: drawn to a ring round the eye and carried round it (not piled in the middle).
+          const ring = zn.kind === 'TEMPEST' ? TEMPEST_RING : 0;
           for (const b of this.within(zn.x, zn.z, zn.r)) {
             if (heavy(b)) continue;
             zn.held?.add(b);
-            const dx = zn.x - b.m.x;
-            const dz = zn.z - b.m.z;
-            const d = Math.hypot(dx, dz) || 1;
-            const step = Math.min(d, pull * dt);
-            b.m.x += (dx / d) * step + (zn.vx ?? 0) * dt;
-            b.m.z += (dz / d) * step + (zn.vz ?? 0) * dt;
+            let dx = zn.x - b.m.x;
+            let dz = zn.z - b.m.z;
+            let d = Math.hypot(dx, dz);
+            if (d < 1e-3) {
+              dx = 1;
+              dz = 0;
+              d = 1e-3;
+            }
+            const ux = dx / d;
+            const uz = dz / d;
+            const gap = d - ring;
+            const step = Math.sign(gap) * Math.min(Math.abs(gap), pull * dt);
+            b.m.x += ux * step + (zn.vx ?? 0) * dt;
+            b.m.z += uz * step + (zn.vz ?? 0) * dt;
+            if (ring > 0) {
+              // Round the eye (counter-clockwise seen from above), faster near it.
+              const swirl = TEMPEST_SWIRL * Math.min(1, ring / Math.max(ring, d)) * dt;
+              b.m.x += -uz * swirl;
+              b.m.z += ux * swirl;
+            }
           }
           if (tick) {
             zn.tick = t + 0.5;
