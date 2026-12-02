@@ -1,3 +1,4 @@
+import { PACE, paced } from './pace.ts';
 import { CASTLE_ELEMENTS } from './castleElements.ts';
 export * from './castleMap.ts';
 export * from './castleClasses.ts';
@@ -144,9 +145,15 @@ export function maxHpFor(armor: number): number {
 
 /** The shop sells every weapon (at Thường; upgrade with Nâng), cheapest first. */
 export const SHOP_WEAPONS: readonly WeaponId[] = ['SWORD', 'BOW', 'GUN', 'AXE', 'SHOTGUN', 'FROSTER', 'MINIGUN', 'CROSSBOW', 'STAFF', 'LASER', 'GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD', 'KATANA', 'LONGSWORD'];
-/** The shop's offers (every weapon at Thường), as parseShop would return them. */
+/** Thần khí: the special weapons, sold already at Huyền thoại (priced for that tier). */
+export const DIVINE_WEAPONS: readonly WeaponId[] = ['GAUNTLET', 'SHURIKEN', 'SEAL', 'BATMON', 'FLYSWORD', 'KATANA', 'LONGSWORD'];
+export const DIVINE_TIER = 2;
+export function isDivine(id: WeaponId): boolean {
+  return DIVINE_WEAPONS.includes(id);
+}
+/** The shop's offers (Thường; Thần khí at Huyền thoại), as parseShop would return them. */
 export function shopOffers(): Array<{ weapon: WeaponId; tier: number; gem: '' }> {
-  return SHOP_WEAPONS.map((weapon) => ({ weapon, tier: 0, gem: '' as const }));
+  return SHOP_WEAPONS.map((weapon) => ({ weapon, tier: isDivine(weapon) ? DIVINE_TIER : 0, gem: '' as const }));
 }
 export const TIER_PRICE = [1, 1.8, 3, 5, 8, 12] as const;
 export function weaponPrice(id: WeaponId, tier: number): number {
@@ -313,10 +320,10 @@ export const MOUNT_SKILL_FX = {
 } as const;
 
 /** D0–D3: drop that bag slot for the pending weapon (bag full); DX: keep the bag, leave the new weapon. */
-export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'L0' | 'L1' | 'L2' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX'
+export type ShopItem = `W${number}` | 'POTION' | 'REPAIR' | 'UPGRADE' | 'SELL' | 'SELL_REST' | 'CALL' | 'L0' | 'L1' | 'L2' | 'M_WOLF' | 'M_HORSE' | 'M_BULL' | 'M_EAGLE' | 'M_DRAGON' | 'M_SWORD' | 'U_WOLF' | 'U_HORSE' | 'U_BULL' | 'U_EAGLE' | 'U_DRAGON' | 'U_SWORD' | 'R_WOLF' | 'R_HORSE' | 'R_BULL' | 'R_EAGLE' | 'R_DRAGON' | 'R_SWORD' | 'X_WOLF' | 'X_HORSE' | 'X_BULL' | 'X_EAGLE' | 'X_DRAGON' | 'X_SWORD' | 'G_FIRE' | 'G_ICE' | 'G_VOLT' | 'G_POISON' | 'ARMOR' | 'GUARD_R' | 'GUARD_T' | 'D0' | 'D1' | 'D2' | 'D3' | 'DX' | 'DS'
   | 'CARD' | 'ESTONE' | 'ESWAP' | 'FORTIFY' | 'TURRET' | 'SHIELD' | 'RAGE' | 'MEDIC';
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'L0', 'L1', 'L2', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX',
+  'POTION', 'REPAIR', 'UPGRADE', 'SELL', 'SELL_REST', 'CALL', 'L0', 'L1', 'L2', 'M_WOLF', 'M_HORSE', 'M_BULL', 'M_EAGLE', 'M_DRAGON', 'M_SWORD', 'U_WOLF', 'U_HORSE', 'U_BULL', 'U_EAGLE', 'U_DRAGON', 'U_SWORD', 'R_WOLF', 'R_HORSE', 'R_BULL', 'R_EAGLE', 'R_DRAGON', 'R_SWORD', 'X_WOLF', 'X_HORSE', 'X_BULL', 'X_EAGLE', 'X_DRAGON', 'X_SWORD', 'G_FIRE', 'G_ICE', 'G_VOLT', 'G_POISON', 'ARMOR', 'GUARD_R', 'GUARD_T', 'D0', 'D1', 'D2', 'D3', 'DX', 'DS',
   'CARD', 'ESTONE', 'ESWAP', 'FORTIFY', 'TURRET', 'SHIELD', 'RAGE', 'MEDIC',
 ];
 /** "SWORD:2:S1" → the pending weapon and where it comes from (S = shop slot, P = pickup id). */
@@ -543,24 +550,24 @@ export function mimicWeapon(kind: string, id: number): WeaponId {
   const list = kind === 'MIMIC_SHOT' ? MIMIC.ranged : MIMIC.melee;
   return list[Math.abs(Math.floor(id * 2654435761) >>> 0) % list.length]!;
 }
-export const WOLF_PACK = { howlEvery: 8, howlRange: 16, howlMul: 1.45, howlSeconds: 4, fleeRange: 20, fleeSeconds: 4, undeadHp: 0.5, undeadDelay: 1.6 } as const;
+export const WOLF_PACK = paced({ howlEvery: 8, howlRange: 16, howlMul: 1.45, howlSeconds: 4, fleeRange: 20, fleeSeconds: 4, undeadHp: 0.5, undeadDelay: 1.6 } as const);
 /** Titans (and Cự Nhân): a weak spot on the nape; hits there deal `mul` damage. */
 export const NAPE: Readonly<Partial<Record<MonsterKind, { height: number; mul: number; reach: number; ray: number }>>> = {
   COLOSSUS: { height: 9, mul: 5, reach: 3.2, ray: 1.1 },
   TITAN_L: { height: 7.5, mul: 3, reach: 2.8, ray: 0.9 },
   TITAN_S: { height: 3.5, mul: 3, reach: 1.6, ray: 0.6 },
 };
-export const TITAN = {
+export const TITAN = paced({
   grabEvery: 5, grabReach: 1.8, liftSeconds: 0.7, throwDist: 10, throwDamage: 16,
   stompEvery: 5, stompRadius: 4.5, stompDamage: 18, stompKnock: 12,
-} as const;
+} as const);
 /** Names shown for the new special monsters (wave banners, tooltips). */
 export const MONSTER_NAMES: Readonly<Partial<Record<MonsterKind, string>>> = {
   TITAN_S: 'Titan Nhỏ', TITAN_L: 'Titan Lớn', WOLF: 'Sói Hoang', WOLF_ALPHA: 'Sói Đầu Đàn', WASP: 'Ong Độc', SKULL: 'Đầu Lâu Bom', GHOST: 'Hồn Ma', SPIDER: 'Nhện Độc', SPIDERLING: 'Nhện Con', THROWER: 'Khổng Lồ Một Mắt', SHAMAN: 'Pháp Sư Hắc Ám', MOLE: 'Cua Đào Hầm', YETI: 'Yeti Húc Thành',
   MIMIC: 'Kẻ Sao Chép', MIMIC_SHOT: 'Xạ Thủ Sao Chép', MIMIC_L: 'Đại Sao Chép',
 };
 /** Special monster tuning. */
-export const SPECIALS = {
+export const SPECIALS = paced({
   waspPoison: 2, waspPoisonTicks: 3,
   skullBombEvery: 4, skullBombFall: 0.7, skullBombRadius: 3, skullBombDamage: 14, skullGateDamage: 6,
   ghostHiddenMul: 0.3, ghostRevealRange: 4.5, ghostReveal: 3,
@@ -569,7 +576,7 @@ export const SPECIALS = {
   healEvery: 5, healRange: 7, healFrac: 0.12, wardFrac: 0.15, shamanStand: 9,
   burrowSeconds: 2.5,
   yetiFrontArc: 1.1, yetiFrontMul: 0.35, yetiKnock: 10,
-} as const;
+} as const);
 
 /** Bosses (one every BOSS_EVERY waves; the last wave is always Thiên Đế). */
 export const BOSS_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD', 'THIEN_DE'];
@@ -589,7 +596,7 @@ export function bossPhase(hp: number, maxHp: number): number {
  * Kiếm Trận (swords rain on marked spots) and blinking to a player; phase 3 a cross slam and phantom
  * swords circling it.
  */
-export const THIEN_DE = {
+export const THIEN_DE = paced({
   height: 8.5, hover: 1.5,
   sweepEvery: 3.6, sweepWind: 0.8, sweepRadius: 7, sweepArc: 1.3, sweepDamage: 26, sweepKnock: 14,
   waveEvery: 5, waveLen: 18, waveWidth: 1.4, waveDamage: 18,
@@ -597,13 +604,13 @@ export const THIEN_DE = {
   blinkEvery: 11,
   crossEvery: 8, crossWind: 1, crossLen: 15, crossWidth: 2, crossDamage: 30,
   orbitRadius: 4, orbitDps: 10,
-} as const;
+} as const);
 /** Hỏa Long, Cự Nhân, Minotaur: their phase-2 / phase-3 extras. */
-export const BOSS_FX = {
+export const BOSS_FX = paced({
   dragonMeteorEvery: 1.1, dragonRingRadius: 9, dragonRingDamage: 25,
   colossusRings: [4, 7, 10] as readonly number[], colossusRingDamage: 12, colossusGateMul: 2.5,
   minotaurCharges: 3, minotaurSpin: 3, minotaurPull: 9, minotaurSpinDamage: 14,
-} as const;
+} as const);
 
 export function isBoss(kind: string): boolean {
   return (BOSS_KINDS as readonly string[]).includes(kind);
@@ -633,7 +640,7 @@ export function shuffleBosses(rng: () => number): MonsterKind[] {
  * telegraph, stomps around its feet and pounds the gate. Its weak spot is the glowing crystal on the
  * nape: hits there deal napeMul damage (climb a tower or hook onto its back with T).
  */
-export const COLOSSUS = {
+export const COLOSSUS = paced({
   height: 9,
   /** Nape point (just under the back of its big head): this high up (× height), this far behind the axis (× radius). */
   napeUp: 0.5,
@@ -668,10 +675,10 @@ export const COLOSSUS = {
   chunkRadius: 4.5,
   chunkDamage: 26,
   chunkGateDamage: 15,
-} as const;
+} as const);
 
 /** Cung thủ xương: keeps its distance and shoots — players on the walls first. */
-export const ARCHER_AI = { range: 14, minRange: 7, cooldown: 2.2, damage: 10, arrowSpeed: 26 } as const;
+export const ARCHER_AI = { range: 14, minRange: 7, cooldown: 2.2 * PACE, damage: 10, arrowSpeed: 26 } as const;
 /** Hiệp sĩ khiên: hits from the front barely hurt (go around!). */
 export const SHIELD_AI = { frontArc: 1.0, frontMul: 0.2 } as const;
 /** Yêu tinh ôm bom: rushes a gate and blows up (killing it early blows up its friends instead). */
@@ -713,7 +720,7 @@ export const HOOK = { range: 20, cooldown: 4, maxSeconds: 1.2 } as const;
 /** Minotaur: chase, wind up, then charge in a straight line. */
 export const MINOTAUR = { chaseSeconds: 3, windSeconds: 0.9, chargeSeconds: 1.1, chargeSpeed: 13, damage: 35, knock: 14, gateDamage: 10 } as const;
 /** Vua Slime: hops onto players and slams; splits into small slimes (at 2/3, 1/3 hp and on death). */
-export const SLIME_KING = { hopEvery: 4.5, hopSeconds: 0.8, hopHeight: 3, slamRadius: 4, damage: 25, knock: 10, splitCount: 3, deathSplit: 5 } as const;
+export const SLIME_KING = paced({ hopEvery: 4.5, hopSeconds: 0.8, hopHeight: 3, slamRadius: 4, damage: 25, knock: 10, splitCount: 3, deathSplit: 5 } as const);
 
 /** Host setting: how many waves (a boss every BOSS_EVERY waves, the last wave is always a boss). */
 export const CASTLE_WAVE_OPTIONS = [5, 10, 15, 20] as const;
@@ -1046,7 +1053,7 @@ export function weaponStats(weapon: WeaponId, tier: number, perks: Partial<Recor
   const reach = 1 + 0.25 * (perks.REACH ?? 0);
   return {
     damage: w.damage * power,
-    cooldown: w.cooldown * r.speed * (1 - 0.1 * (perks.HASTE ?? 0)),
+    cooldown: w.cooldown * r.speed * (1 - 0.1 * (perks.HASTE ?? 0)) * PACE,
     range: w.range * reach,
     arc: w.arc,
     ranged: w.ranged,
@@ -1057,7 +1064,7 @@ export function weaponStats(weapon: WeaponId, tier: number, perks: Partial<Recor
 }
 
 /** Dragon boss rhythm. */
-export const DRAGON = {
+export const DRAGON = paced({
   hpPerPlayer: 200,
   /** Circles in the air for this long, then lands. */
   flySeconds: 7,
@@ -1077,10 +1084,10 @@ export const DRAGON = {
   /** Points for damage dealt to the boss (per hp) and for the final blow. */
   pointsPerHp: 0.3,
   killBonus: 10,
-} as const;
+} as const);
 
 /** Monster contact with players: knockback speed and stun. */
-export const MONSTER_HIT = { knockback: 9, stun: 0.6, cooldown: 1.4 } as const;
+export const MONSTER_HIT = { knockback: 9, stun: 0.6, cooldown: 1.4 * PACE } as const;
 
 /** Player health in Thủ Thành: monsters hurt, at 0 you go down until a teammate revives you. */
 export const PLAYER_HP = {

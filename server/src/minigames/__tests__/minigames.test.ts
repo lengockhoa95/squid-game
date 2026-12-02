@@ -456,7 +456,7 @@ describe('Castle (Thủ Thành)', () => {
         game.handleAttack(p.id, t);
         if (before > 0) expect(m.hp).toBeLessThan(before);
       }
-      t = run(game, players, t, 0.5);
+      t = run(game, players, t, 0.8);
     }
     expect(p.state.score).toBeGreaterThan(0);
     expect(match.castle!.breakUntil).toBeGreaterThan(t);
@@ -1315,14 +1315,14 @@ describe('Castle (Thủ Thành)', () => {
     p.state.weaponTier = 2;
     p.state.bag = 'GAUNTLET:2';
     orbs = 0;
-    t = run(game, players, t, 1);
+    t = run(game, players, t, 1.5);
     game.handleAttack(p.id, t, 0, 0);
     expect(orbs).toBe(3);
     // Truyền thuyết and up: one giant orb that leaves a sphere hurting whatever stays inside.
     p.state.weaponTier = 3;
     p.state.bag = 'GAUNTLET:3';
     orbs = 0;
-    t = run(game, players, t, 1);
+    t = run(game, players, t, 1.5);
     m.m.x = 30;
     m.m.z = 30;
     (m as unknown as { stunUntil: number }).stunUntil = t + 99;
@@ -1864,6 +1864,44 @@ describe('Castle (Thủ Thành)', () => {
     expect(match.castle!.monsters.filter((m) => m.kind === 'SKELETON' && m.state !== 'DIE').length).toBeGreaterThan(0);
   });
 
+  it('Hồn Binh: hits with a boss weapon now and then call that boss ghost (then a wait); plain weapons never do', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { HON_BINH_FX, HON_BINH_KINDS } = await import('@sp/shared');
+    const calls = async (weapon: string, seconds: number): Promise<number[]> => {
+      const { ctx, players } = makeContext(1);
+      const game = new Castle();
+      game.initialize(ctx);
+      groundStart(players);
+      const at: number[] = [];
+      let now = 0;
+      (ctx as { flash?: (kind: string, o: string, x: number, z: number, x2?: number, z2?: number, y1?: number, y2?: number) => null }).flash = (kind, _o, _x, _z, _x2, _z2, _y1, y2) => {
+        if (kind === 'HON_BINH') {
+          at.push(now);
+          expect(HON_BINH_KINDS[y2 ?? -1]).toBe('MINOTAUR');
+        }
+        return null;
+      };
+      const p = players[0]!;
+      p.sim.reset(0, 9.5, 0); // in the yard, south of the keep
+      p.state.weapon = weapon;
+      p.state.bag = `${weapon}:3`;
+      p.state.weaponTier = 3;
+      let t = run(game, players, 0, 0.1);
+      const m = (game as unknown as Spawner).spawn('MINOTAUR', t, 50, 2, { x: 0, z: 11.6 }); // a boss: not knocked back
+      (m as unknown as { stunUntil: number }).stunUntil = t + 999;
+      for (let i = 0; i < seconds; i++) {
+        now = t;
+        game.handleAttack(p.id, t, 0, 0);
+        t = run(game, players, t, 1);
+      }
+      return at;
+    };
+    const mace = await calls('MACE', 90);
+    expect(mace.length).toBeGreaterThan(0);
+    for (let i = 1; i < mace.length; i++) expect(mace[i]! - mace[i - 1]!).toBeGreaterThanOrEqual(HON_BINH_FX.cooldown - 0.01);
+    expect((await calls('SWORD', 30)).length).toBe(0);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);
@@ -1938,14 +1976,14 @@ describe('Castle (Thủ Thành)', () => {
     // Truyền thuyết: three waves.
     use('KATANA', 3);
     kinds.length = 0;
-    t = run(game, players, t, 1);
+    t = run(game, players, t, 1.5);
     game.handleAttack(p.id, t, 0, 0);
     expect(kinds.filter((k) => k === 'ESLASH').length).toBe(3);
     // Kiếm Dài: the 3rd cut brings the giant sword (8 m out is reached).
     use('LONGSWORD', 0);
     kinds.length = 0;
     for (let i = 0; i < 3; i++) {
-      t = run(game, players, t, 1);
+      t = run(game, players, t, 1.5);
       game.handleAttack(p.id, t, 0, 0);
     }
     expect(kinds.filter((k) => k === 'GIANT_SWORD').length).toBe(1);

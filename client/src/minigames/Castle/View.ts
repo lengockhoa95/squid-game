@@ -405,9 +405,12 @@ class CastleView implements MinigameView {
         const hp = Math.max(0, mon.hp / (mon.maxHp || 1));
         e.hpBg.position.set(0, top, 0);
         e.hpBg.scale.set(width, 0.12, 1);
-        e.hpFg.position.set(-width / 2, top, 0);
+        // Fill anchored to the bar's left edge in screen space (sprites face the camera).
+        e.hpFg.position.set(0, top, 0);
+        e.hpFg.center.set(0.5 / Math.max(hp, 0.001), 0.5);
         e.hpFg.scale.set(width * hp, 0.1, 1);
-        e.hpBg.visible = e.hpFg.visible = mon.state !== 'DIE';
+        e.hpBg.visible = mon.state !== 'DIE';
+        e.hpFg.visible = e.hpBg.visible && hp > 0.001;
       });
       for (const id of [...this.monsters.keys()]) if (!seen.has(id)) this.removeMonster(id);
       // Gold coins.
@@ -570,7 +573,9 @@ class CastleView implements MinigameView {
       b.bg.position.set(b.x, y, b.z);
       b.bg.scale.set(0.9, 0.09, 1);
       b.fg.material = ratio < 0.35 ? this.barLowMat : this.barFgMat;
-      b.fg.position.set(b.x - 0.45, y, b.z);
+      // Fill anchored to the bar's left edge in screen space (sprites face the camera).
+      b.fg.position.set(b.x, y, b.z);
+      b.fg.center.set(0.5 / Math.max(ratio, 0.001), 0.5);
       b.fg.scale.set(0.9 * ratio, 0.07, 1);
       b.bg.visible = b.fg.visible = p.downed || ratio < 1;
       b.ring.visible = p.downed;

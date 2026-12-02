@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, BOSS_HP_PER_PLAYER, ELEMENT_SWAP_LEVEL_COST, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, PACE, BOSS_HP_PER_PLAYER, ELEMENT_SWAP_LEVEL_COST, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -1194,12 +1194,24 @@ export class Castle implements ServerMinigame {
     return 'pending';
   }
 
-  /** Túi đầy: drop bag slot `slot` for the pending weapon (-1 = keep the bag, leave the new one). */
+  /**
+   * Túi đầy: drop bag slot `slot` for the pending weapon (-1 = keep the bag, leave the new one;
+   * -2 = sell the new one where it lies, a pickup only).
+   */
   private resolvePending(p: GamePlayer, slot: number): void {
     const st = p.state;
     const pend = parsePending(st.pendingWeapon);
     st.pendingWeapon = '';
     if (!pend) return;
+    if (slot === -2 && pend.from === 'P') {
+      const list = this.state.pickups;
+      const i = list.findIndex((pk) => pk.id === pend.ref);
+      const s = p.sim.state;
+      if (i < 0 || Math.hypot(s.x - list[i]!.x, s.z - list[i]!.z) > PENDING_REACH) return;
+      list.splice(i, 1);
+      st.gold = Math.min(65535, st.gold + Math.floor(weaponPrice(pend.weapon, pend.tier) * GOLD.sellFrac));
+      return;
+    }
     if (slot < 0) {
       if (pend.from === 'P') this.declined.add(`${p.id}:${pend.ref}`);
       return;
@@ -1244,7 +1256,7 @@ export class Castle implements ServerMinigame {
     const p = this.player(id);
     if (!p || !isShopItem(item)) return;
     if (item[0] === 'D' && item.length === 2) {
-      this.resolvePending(p, item === 'DX' ? -1 : Number(item[1]));
+      this.resolvePending(p, item === 'DX' ? -1 : item === 'DS' ? -2 : Number(item[1]));
       return;
     }
     // Down: you can still shop (gear up for when you are back) — just not drink a potion or mount up.
@@ -2884,12 +2896,13 @@ export class Castle implements ServerMinigame {
   }
 
   /** Hit the gate (or the keep once inside). */
-  private siege(b: MonsterBrain, dps: number, dt: number, t: number): void {
+  private siege(b: MonsterBrain, dps0: number, dt: number, t: number): void {
     b.m.state = 'ATTACK';
+    const dps = dps0 / PACE; // Nhịp trận: monsters batter the gates as much slower as they attack
+    if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) this.ctx.flash?.('GATE_HIT', '', b.m.x, b.m.z);
     // Inside, the keep's thick walls take half damage.
     if (b.inside) this.state.keep = Math.max(0, this.state.keep - dps * 0.5 * dt);
     else this.breakGate(b.side, dps * dt);
-    if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) this.ctx.flash?.('GATE_HIT', '', b.m.x, b.m.z);
   }
 
   /** Walls stop everything that walks: only a broken gate lets monsters into the yard. */

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, upgradePrice,
-  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar, ACCESSORIES, isAccessoryId,
+  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar, ACCESSORIES, isAccessoryId, isHonBinh,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
-  type WeaponId, type MountId, type ShopExtra, ELEMENT_MAX_LEVEL,
+  type WeaponId, type MountId, type ShopExtra, ELEMENT_MAX_LEVEL, isDivine,
 } from '@sp/shared';
 import { ElementTip, useFloatingTip } from '../../elements/ElementTip.tsx';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -83,6 +83,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
       const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
       if (pending) {
         if (e.code === 'Digit0' || e.code === 'Numpad0') net.castleBuy('DX');
+        else if ((e.code === 'Digit9' || e.code === 'Numpad9') && pending.from === 'P') net.castleBuy('DS');
         else if (i >= 0 && bag[i]) net.castleBuy(`D${i}`);
         else return;
         e.stopPropagation();
@@ -116,8 +117,9 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
         <div className="castle-bag">
           {bag.map((b, i) =>
             b ? (
-              <button key={i} type="button" className={`bag-slot ${b.weapon === v.weapon ? 'is-held' : ''}`} style={{ '--rarity': RARITIES[b.tier]!.color } as CSSProperties} onClick={() => net.castleSwap(i)}>
+              <button key={i} type="button" className={`bag-slot ${b.weapon === v.weapon ? 'is-held' : ''} ${isHonBinh(b.weapon) ? 'is-hon' : ''}`} style={{ '--rarity': RARITIES[b.tier]!.color } as CSSProperties} title={isHonBinh(b.weapon) ? vi.castleHonBinh : undefined} onClick={() => net.castleSwap(i)}>
                 <span className="bag-key">{i + 1}</span>
+                {isHonBinh(b.weapon) && <em className="hon-tag">Hồn</em>}
                 {WEAPONS[b.weapon].name}
                 {b.gem && <i className="bag-gem" style={{ background: GEMS[b.gem].color }} title={GEMS[b.gem].name} />}
               </button>
@@ -147,7 +149,14 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               ) : null,
             )}
           </div>
-          <button type="button" className="bag-full-keep" onClick={() => net.castleBuy('DX')}>0 · {vi.castleBagKeep}</button>
+          <div className="bag-full-actions">
+            <button type="button" className="bag-full-keep" onClick={() => net.castleBuy('DX')}>0 · {vi.castleBagKeep}</button>
+            {pending.from === 'P' && (
+              <button type="button" className="bag-full-keep bag-full-sellnew" onClick={() => net.castleBuy('DS')}>
+                9 · {vi.castleBagSellNew} +◉ {Math.floor(weaponPrice(pending.weapon, pending.tier) * GOLD.sellFrac)}
+              </button>
+            )}
+          </div>
           <p>{vi.castleBagHint}</p>
         </div>
       )}
@@ -176,10 +185,13 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               {vi.castleSellRest}{rest.length > 0 ? ` (${rest.length}) +◉ ${restGold}` : ''}
             </button>
           </div>
-          <h4>{vi.castleShopWeapons}</h4>
-          <div className="shop-items">
+          {([false, true] as const).map((divine) => (
+          <div key={divine ? 'divine' : 'plain'}>
+          <h4>{divine ? vi.castleShopDivine : vi.castleShopWeapons}</h4>
+          {divine && <p className="shop-hint">{vi.castleShopDivineHint}</p>}
+          <div className={`shop-items ${divine ? 'shop-divine' : ''}`}>
             {shop.map((o, i) => {
-              if (!o) return <div key={i} className="shop-item is-sold">{vi.castleSold}</div>;
+              if (!o || isDivine(o.weapon) !== divine) return null;
               const owned = bag.some((b) => b?.weapon === o.weapon);
               return (
                 <button key={i} type="button" className={`shop-item ${owned ? 'is-owned' : ''}`} style={{ '--rarity': RARITIES[o.tier]!.color } as CSSProperties} disabled={owned || v.gold < weaponPrice(o.weapon, o.tier)} onClick={() => net.castleBuy(`W${i}`)}>
@@ -189,8 +201,9 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                 </button>
               );
             })}
-
           </div>
+          </div>
+          ))}
           </section>
           <section className="shop-col">
           <h4>{vi.castleGear}</h4>

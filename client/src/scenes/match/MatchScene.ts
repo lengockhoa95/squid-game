@@ -300,7 +300,7 @@ class MatchScene implements GameScene {
    * Pháp Tướng: a giant, glowing, see-through double of the player (in the gold armour, holding the
    * same weapon) stands behind them while they have a top-tier weapon and Giáp Vàng.
    */
-  private readonly avatars = new Map<string, { key: string; body: CharacterBody; mat: THREE.MeshBasicMaterial; x: number; z: number; t: number }>();
+  private readonly avatars = new Map<string, { key: string; body: CharacterBody; mat: THREE.MeshLambertMaterial; x: number; z: number; t: number }>();
 
   private updateAvatars(dt: number, state: MatchState): void {
     const castle = state.currentGame === 'CASTLE';
@@ -322,7 +322,9 @@ class MatchScene implements GameScene {
         const body = createCharacterBody(this.ctx.materials, p.slot, a.character);
         body.setWeapon(WEAPONS[p.weapon as keyof typeof WEAPONS].model, p.weaponTier);
         body.setGear?.(3, '');
-        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending });
+        // Solid-looking glowing gold in the class / element colour, like Thiên Đế (still see-through).
+        const tint = new THREE.Color(color);
+        const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0xffe9a0).lerp(tint, 0.35), emissive: tint, emissiveIntensity: 0.55, transparent: true, opacity: 0.5, depthWrite: false });
         body.group.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh) {
@@ -347,7 +349,8 @@ class MatchScene implements GameScene {
       av.body.group.rotation.y = yaw;
       av.body.animate(dt, Math.min(speed, 3), true);
       // Your own giant is fainter: you look through it at the fight (others' a bit stronger).
-      av.mat.opacity = (id === this.net.localId ? 0.12 : 0.22) + Math.sin(av.t * 2.2) * 0.03;
+      // Your own a little fainter so you can still see the fight through it.
+      av.mat.opacity = (id === this.net.localId ? 0.38 : 0.6) + Math.sin(av.t * 2.2) * 0.04;
     }
     for (const [id, av] of this.avatars) {
       if (this.actors.has(id)) continue;

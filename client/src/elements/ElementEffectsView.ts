@@ -13,6 +13,7 @@ import { MountFx } from '../fx/MountFx.ts';
 import { MonsterFx } from '../fx/MonsterFx.ts';
 import { MysticFx } from '../fx/MysticFx.ts';
 import { MoveFx } from '../fx/MoveFx.ts';
+import { HonBinhFx } from '../fx/HonBinhFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { ElementSkillFx } from '../fx/ElementSkillFx.ts';
 import { shake } from '../core/CameraManager.ts';
@@ -97,8 +98,12 @@ export class ElementEffectsView {
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
 
+  /** Hồn Binh: boss ghosts. */
+  private readonly honBinh: HonBinhFx;
+
   constructor(materials: MaterialLibrary) {
     this.materials = materials;
+    this.honBinh = new HonBinhFx(this.fx, materials);
     this.root.add(this.fx.root);
     const t = <G extends THREE.BufferGeometry>(g: G) => this.res.track(g);
     this.geo = {
@@ -612,6 +617,10 @@ export class ElementEffectsView {
     }
     if (this.mysticFx.handles(e.kind)) {
       this.mysticFx.burst(e, this.localId);
+      return;
+    }
+    if (this.honBinh.handles(e.kind)) {
+      this.honBinh.burst(e);
       return;
     }
     switch (e.kind) {

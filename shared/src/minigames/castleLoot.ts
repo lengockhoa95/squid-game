@@ -1,3 +1,4 @@
+import { paced } from './pace.ts';
 import type { GuardId, MonsterKind, WeaponId } from './castle.ts';
 
 /**
@@ -33,6 +34,32 @@ export const BOSS_LOOT: Readonly<Partial<Record<MonsterKind, readonly LootId[]>>
   DARK_LORD: ['W:DARKSTAFF', 'G:D'],
 };
 
+/**
+ * Hồn Binh: the boss weapons carry the boss's soul — a hit now and then calls a ghost of that boss,
+ * which does its signature move once and fades.
+ */
+export const HON_BINH: Readonly<Partial<Record<WeaponId, MonsterKind>>> = {
+  TITANFIST: 'COLOSSUS', MACE: 'MINOTAUR', DRAGONBOW: 'DRAGON', DRAGONBLADE: 'DRAGON', WEBBOW: 'SPIDER_QUEEN', CLAW: 'WOLF_KING', DARKSTAFF: 'DARK_LORD',
+};
+export function isHonBinh(weapon: string): boolean {
+  return weapon in HON_BINH;
+}
+export const HON_BINH_FX = {
+  /** Chance per landed hit at Truyền thuyết, + per tier above; then a wait before the next. */
+  chance: 0.1, chancePerTier: 0.04, cooldown: 12, seconds: 1.5,
+  stompRadius: 6, stompMul: 3,
+  chargeLen: 10, chargeWidth: 2, chargeMul: 3,
+  fireLen: 14, fireWidth: 3, fireMul: 2.5, fireBurn: 3,
+  webAt: 8, webRadius: 5, webRoot: 3, webMul: 1.5,
+  pounces: 3, pounceRange: 12, pounceMul: 2.5,
+  raise: 3, raiseRadius: 10, burstRadius: 4, burstMul: 2,
+} as const;
+/** Which ghost each boss kind is drawn as (index sent with the flash). */
+export const HON_BINH_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD'];
+export function honBinhChance(tier: number): number {
+  return HON_BINH_FX.chance + HON_BINH_FX.chancePerTier * Math.max(0, tier - 3);
+}
+
 /** One line on what each boss weapon does (draft cards, shop). */
 export const BOSS_WEAPON_DESC: Readonly<Partial<Record<WeaponId, string>>> = {
   TITANFIST: 'Mỗi cú đấm tạo vòng chấn động; cứ 4 cú ném một tảng đá',
@@ -47,19 +74,19 @@ export const BOSS_WEAPON_DESC: Readonly<Partial<Record<WeaponId, string>>> = {
 /** Name, what kind of item, what it does and its colour, for a loot entry. */
 export function lootInfo(id: string, weapons: Readonly<Record<string, { name: string }>>, guards: Readonly<Record<string, { name: string; desc: string }>>): { name: string; kind: string; desc: string; color: string } {
   const [k, v = ''] = id.split(':');
-  if (k === 'W') return { name: weapons[v]?.name ?? v, kind: 'Vũ khí', desc: BOSS_WEAPON_DESC[v as WeaponId] ?? '', color: '#ffb020' };
+  if (k === 'W') return { name: weapons[v]?.name ?? v, kind: 'Hồn Binh', desc: `${BOSS_WEAPON_DESC[v as WeaponId] ?? ''}. Thỉnh thoảng gọi hồn boss ra đánh giúp`, color: '#ff3b8a' };
   if (k === 'G') return { name: guards[v]?.name ?? v, kind: 'Khiên', desc: guards[v]?.desc ?? '', color: '#9fb3d6' };
   const a = ACCESSORIES[v as AccessoryId];
   return { name: a?.name ?? v, kind: 'Phụ kiện', desc: a?.desc ?? '', color: a?.color ?? '#ffffff' };
 }
 
 /** The three newer mid bosses. */
-export const LORDS = {
+export const LORDS = paced({
   queenWebEvery: 6, queenWebRange: 20, queenBroodEvery: 8, queenBrood: 3, queenBroodLate: 5,
   wolfPounceEvery: 5, wolfPounceRange: 14, wolfPounceRadius: 2.6, wolfPounceDamage: 20, wolfHowlEvery: 12, wolfPack: 4, wolfNight: 0x0c1436,
   lordBlinkEvery: 8, lordWardEvery: 6, lordWardRange: 14, lordWardFrac: 0.3, lordRaiseEvery: 10, lordRaise: 4,
   lordBoltEvery: 2.2, lordBoltRange: 24, lordBoltSpeed: 14, lordBoltRadius: 1.6, lordBoltDamage: 16, lordStand: 11, lordMimics: 3,
-} as const;
+} as const);
 
 /** Tuning of the boss items. */
 export const RELIC = {

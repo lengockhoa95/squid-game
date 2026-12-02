@@ -26,6 +26,7 @@ export * from './minigames/rope.ts';
 export * from './minigames/shark.ts';
 export * from './minigames/castle.ts';
 export * from './minigames/castleElements.ts';
+export * from './minigames/pace.ts';
 export * from './protocol/constants.ts';
 export * from './protocol/messages.ts';
 export * from './validation/roomCode.ts';

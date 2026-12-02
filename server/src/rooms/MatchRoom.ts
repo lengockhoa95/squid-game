@@ -188,7 +188,7 @@ export class MatchRoom extends Room {
     this.onMessage(MSG.CASTLE_BUY, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_BUY)) return;
       const item = (msg as { item?: unknown } | null)?.item;
-      if (typeof item === 'string' && item.length <= 8) this.controller.buy(client.sessionId, item);
+      if (typeof item === 'string' && item.length <= 12) this.controller.buy(client.sessionId, item);
     });
     this.onMessage(MSG.HOOK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.HOOK)) return;

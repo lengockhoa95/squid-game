@@ -1,5 +1,5 @@
 import {
-  BOSS_LOOT, RELIC, WEAPONS, formatDraft, formatKit, isAccessoryId, isBoss, isGuardId, isWeaponId, parseDraft, parseKit,
+  BOSS_LOOT, HON_BINH, HON_BINH_FX, HON_BINH_KINDS, RELIC, honBinhChance, WEAPONS, formatDraft, formatKit, isAccessoryId, isBoss, isGuardId, isWeaponId, parseDraft, parseKit,
   type LootDraft, type MonsterKind, type WeaponId,
 } from '@sp/shared';
 import type { CastleState, ElementEffect } from '@sp/shared/schema';
@@ -173,6 +173,7 @@ export class CastleRelics {
   onShot(p: GamePlayer, weapon: WeaponId, first: MonsterBrain | null, end: { x: number; y: number; z: number }, dmg: number, t: number): void {
     const special = WEAPONS[weapon].special;
     const at = first ? { x: first.m.x, z: first.m.z } : end;
+    if (first) this.honBinh(p, weapon, at, dmg, t);
     if (special === 'DRAGONBOW') {
       // Cung Hỏa Long: the arrow bursts into fire.
       this.h.ctx.flash?.('EXPLODE', p.id, at.x, at.z);
@@ -199,6 +200,7 @@ export class CastleRelics {
     const s = p.sim.state;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
+    if (hits.length > 0) this.honBinh(p, weapon, { x: s.x + fx * 3, z: s.z + fz * 3 }, dmg, t);
     if (special === 'TITANFIST') {
       // Găng Cự Nhân: a shock ring where the fist lands; every 4th punch throws a boulder.
       const cx = s.x + fx * 1.6;
@@ -247,6 +249,106 @@ export class CastleRelics {
     }
     if (parseKit(by.state.kit).acc === 'EGGS' && this.h.ctx.rng() < RELIC.eggChance) {
       if (this.allies.filter((a) => a.owner === by && a.kind === 'SPIDERLING').length < RELIC.eggMax) this.spawnAlly(by, 'SPIDERLING', b.m.x, b.m.z, RELIC.eggSeconds, t);
+    }
+  }
+
+  // --- Hồn Binh -------------------------------------------------------------------------------
+
+  /** A landed hit with a boss weapon: now and then the boss's ghost appears and does its move once. */
+  private honBinh(p: GamePlayer, weapon: WeaponId, aim: { x: number; z: number }, dmg: number, t: number): void {
+    const kind = HON_BINH[weapon];
+    if (!kind || t < (this.ready.get(`${p.id}:hon`) ?? 0) || this.h.ctx.rng() >= honBinhChance(p.state.weaponTier)) return;
+    this.ready.set(`${p.id}:hon`, t + HON_BINH_FX.cooldown);
+    const F = HON_BINH_FX;
+    const s = p.sim.state;
+    const yaw = Math.atan2(aim.x - s.x, aim.z - s.z);
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    // The ghost (drawn by the client beside you, facing the aim).
+    this.h.ctx.flash?.('HON_BINH', p.id, s.x, s.z, s.x + fx * 4, s.z + fz * 4, s.y, HON_BINH_KINDS.indexOf(kind));
+    const line = (len: number, width: number): MonsterBrain[] =>
+      this.h.alive().filter((b) => {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const along = dx * fx + dz * fz;
+        return along > -0.5 && along < len + this.h.radius(b) && Math.abs(dx * fz - dz * fx) < width + this.h.radius(b);
+      });
+    switch (kind) {
+      case 'COLOSSUS': {
+        // Cự Nhân stamps: a big shock ring, everything thrown up.
+        const cx = s.x + fx * 3;
+        const cz = s.z + fz * 3;
+        this.h.ctx.flash?.('BULL_STOMP', p.id, cx, cz, cx, cz, s.y, F.stompRadius);
+        for (const b of this.near(cx, cz, F.stompRadius)) {
+          this.h.damage(b, dmg * F.stompMul, p, t, { magic: true });
+          this.push(b, cx, cz, 3);
+          this.root(b, 0.8, t);
+        }
+        break;
+      }
+      case 'MINOTAUR': {
+        // Minotaur charges down the line, scattering what it hits.
+        this.h.ctx.flash?.('CHARGE', p.id, s.x, s.z, s.x + fx * F.chargeLen, s.z + fz * F.chargeLen, s.y, 3);
+        for (const b of line(F.chargeLen, F.chargeWidth)) {
+          this.h.damage(b, dmg * F.chargeMul, p, t, { magic: true });
+          if (!isBoss(b.m.kind)) {
+            const side = (b.m.x - s.x) * fz - (b.m.z - s.z) * fx >= 0 ? 1 : -1;
+            b.m.x += fz * side * 3;
+            b.m.z -= fx * side * 3;
+            this.root(b, 0.6, t);
+          }
+        }
+        break;
+      }
+      case 'DRAGON': {
+        // Hỏa Long sweeps past breathing a lane of fire.
+        this.h.ctx.flash?.('MOUNT_FIRE', p.id, s.x, s.z, s.x + fx, s.z + fz, s.y + 3, 3);
+        for (const b of line(F.fireLen, F.fireWidth)) {
+          this.h.damage(b, dmg * F.fireMul, p, t, { magic: true });
+          this.burn(b, p, dmg, F.fireBurn, t);
+        }
+        break;
+      }
+      case 'SPIDER_QUEEN': {
+        // Nhện Chúa throws a great web over the spot ahead.
+        const cx = s.x + fx * F.webAt;
+        const cz = s.z + fz * F.webAt;
+        this.h.ctx.flash?.('WEB_NET', p.id, cx, cz, cx, cz, 0, F.webRadius);
+        for (const b of this.near(cx, cz, F.webRadius)) {
+          this.h.damage(b, dmg * F.webMul, p, t, { magic: true });
+          this.root(b, F.webRoot, t);
+        }
+        break;
+      }
+      case 'WOLF_KING': {
+        // Lang Vương pounces on the three nearest, one after another.
+        const prey = this.h.alive()
+          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < F.pounceRange)
+          .sort((a, b) => Math.hypot(a.m.x - s.x, a.m.z - s.z) - Math.hypot(b.m.x - s.x, b.m.z - s.z))
+          .slice(0, F.pounces);
+        prey.forEach((b, k) => {
+          this.h.schedule(t + k * 0.25, (tt) => {
+            if (b.m.state === 'DIE') return;
+            this.h.ctx.flash?.('CHARGE', p.id, s.x, s.z, b.m.x, b.m.z, s.y, 3);
+            this.h.damage(b, dmg * F.pounceMul, p, tt, { magic: true });
+            this.root(b, 0.5, tt);
+          });
+        });
+        break;
+      }
+      case 'DARK_LORD': {
+        // Hắc Ám Pháp Vương: a burst of darkness ahead, and skeletons rise on your side.
+        this.h.ctx.flash?.('POP', p.id, aim.x, aim.z, aim.x, aim.z, 0, F.burstRadius);
+        for (const b of this.near(aim.x, aim.z, F.burstRadius)) this.h.damage(b, dmg * F.burstMul, p, t, { magic: true });
+        for (let k = 0; k < F.raise; k++) {
+          const a = (k / F.raise) * Math.PI * 2;
+          const x = s.x + fx * 2 + Math.cos(a) * 1.5;
+          const z = s.z + fz * 2 + Math.sin(a) * 1.5;
+          this.h.ctx.flash?.('UNDYING', p.id, x, z);
+          this.spawnAlly(p, 'SKELETON', x, z, RELIC.darkRaiseSeconds, t);
+        }
+        break;
+      }
     }
   }
 
