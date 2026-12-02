@@ -403,19 +403,18 @@ function CallEarly({ net, callers, need }: { net: MatchNetAdapter; callers: stri
 
 /** Đồ boss: the draft — items left, cống hiến of each player, whose turn it is (click to pick on yours). */
 function LootPanel({ net }: { net: MatchNetAdapter }) {
-  const [view, setView] = useState<{ key: string; draft: LootDraft | null; shares: Array<{ id: string; name: string; pct: number }>; left: number }>({ key: '', draft: null, shares: [], left: 0 });
+  const [view, setView] = useState<{ key: string; draft: LootDraft | null; shares: Array<{ id: string; name: string; pct: number }> }>({ key: '', draft: null, shares: [] });
   useAnimationFrame(() => {
     const state = net.getState();
     const castle = state?.castle;
     const draft = castle ? parseDraft(castle.loot) : null;
-    const left = draft && state ? Math.max(0, Math.ceil(draft.until - state.gameTime)) : 0;
-    const key = `${castle?.loot ?? ''}|${castle?.lootShare ?? ''}|${left}`;
+    const key = `${castle?.loot ?? ''}|${castle?.lootShare ?? ''}`;
     if (key === view.key) return;
     const shares = (castle?.lootShare ?? '').split(',').filter(Boolean).map((s) => {
       const [id = '', pct] = s.split(':');
       return { id, name: state?.players.get(id)?.nickname ?? id, pct: Number(pct) || 0 };
     });
-    setView({ key, draft, shares, left });
+    setView({ key, draft, shares });
   });
   const d = view.draft;
   if (!d) return null;
@@ -425,7 +424,7 @@ function LootPanel({ net }: { net: MatchNetAdapter }) {
   return (
     <div className="loot-panel" role="dialog" aria-label={vi.castleLoot}>
       <h3>🎁 {vi.castleLoot}</h3>
-      <p className={`loot-turn ${mine ? 'is-mine' : ''}`}>{mine ? vi.castleLootYourTurn : `${vi.castleLootTurn} ${turnName}`} · {view.left}s</p>
+      <p className={`loot-turn ${mine ? 'is-mine' : ''}`}>{mine ? vi.castleLootYourTurn : `${vi.castleLootTurn} ${turnName}`}</p>
       <div className="loot-items">
         {d.items.map((id, i) => {
           const info = lootInfo(id, WEAPONS, GUARDS);

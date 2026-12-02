@@ -107,7 +107,11 @@ export const RELIC = {
   /** Độ Kiếp Đan: back up at once with this share of health, once a wave. */
   pillHp: 0.5,
   /** Draft: seconds per pick; gold for those left without an item (× their share of the cống hiến). */
-  pickSeconds: 6,
+  /**
+   * No timer on a person's pick: the break waits for it. Only someone gone this long (AFK) gets the
+   * best item left, so the match can't hang.
+   */
+  pickSeconds: 240,
   leftoverGold: 60,
   /** Cống hiến: a revive during a boss fight counts as this share of the bosses' health. */
   reviveShare: 0.05,

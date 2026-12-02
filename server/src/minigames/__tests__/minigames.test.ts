@@ -1804,8 +1804,11 @@ describe('Castle (Thủ Thành)', () => {
     // b takes the phụ kiện (Vòng Sừng).
     game.handleBuy(b.id, 'L1');
     expect(parseKit(b.state.kit).acc).toBe('HORN');
-    // a waits too long: the best item left (the mace) is theirs.
-    t = run(game, players, t, RELIC.pickSeconds + 0.2);
+    // No timer: a can take their time (the draft stays open), then picks the mace.
+    t = run(game, players, t, 30);
+    expect(parseDraft(match.castle!.loot)!.turn).toBe(1);
+    expect(a.state.bag).not.toContain('MACE:3');
+    game.handleBuy(a.id, 'L0');
     expect(a.state.bag).toContain('MACE:3');
     expect(a.state.weapon).toBe('SWORD'); // still holding their own weapon
     // Nothing left for c: paid in gold instead.

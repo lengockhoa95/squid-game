@@ -111,7 +111,7 @@ export class CastleRelics {
     const draft: LootDraft = { items, order: order.map((p) => p.id), turn: 0, until: t + RELIC.pickSeconds };
     this.h.state.loot = formatDraft(draft);
     this.botPickAt = t + 0.8;
-    this.draftEnds = t + RELIC.pickSeconds * Math.min(items.length, order.length) + 1;
+    this.draftEnds = t + 1; // the break itself waits while the draft is open
     this.h.banner('🎁 CHIA ĐỒ BOSS — người góp công nhiều nhất chọn trước!', t, 3);
     return this.draftEnds;
   }
@@ -462,7 +462,7 @@ export class CastleRelics {
   }
 
   tick(dt: number, t: number): void {
-    // The draft: bots pick at once, people get a few seconds (then the best item left is theirs).
+    // The draft: bots pick at once; people pick when they like (the break waits; only AFK runs out).
     const d = parseDraft(this.h.state.loot);
     if (d) {
       const who = this.h.ctx.players.find((o) => o.id === d.order[d.turn]);
