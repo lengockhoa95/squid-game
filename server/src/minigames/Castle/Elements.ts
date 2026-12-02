@@ -1,4 +1,4 @@
-import { CASTLE_ELEMENTS, ELEMENTS, ELEMENT_CC, FX_ULT, MAP, elementCode, elementScale, isBoss, maxHpFor, parseKit, sidePoint, type ElementId, type MonsterKind } from '@sp/shared';
+import { CASTLE_ELEMENTS, ELEMENTS, KET_GIOI, ELEMENT_CC, FX_ULT, MAP, elementCode, elementScale, isBoss, maxHpFor, parseKit, sidePoint, type ElementId, type MonsterKind } from '@sp/shared';
 import type { ElementEffect, Monster } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 
@@ -730,6 +730,14 @@ export class CastleElements {
         e.z2 = s.z;
       }
       this.zones.push({ kind: 'RIFT', e, owner: p, x: ox, z: oz, r: 1, until: t + 3, level: L, tick: 0, dx: s.x, dz: s.z });
+    }
+    if (L >= 3) {
+      // Kết Giới: a see-through cube drops over the monsters where you land and holds them.
+      const held = this.within(s.x, s.z, KET_GIOI.radius);
+      if (held.length > 0) {
+        this.spawn('KET_GIOI', p, s.x, s.z, KET_GIOI.seconds, KET_GIOI.radius);
+        for (const b of held) b.stunUntil = Math.max(b.stunUntil, t + KET_GIOI.seconds * (isBoss(b.m.kind) ? KET_GIOI.bossMul : 1));
+      }
     }
     if (L >= 3) {
       // Two blinks: the second one right after the first (cooldown starts after it).

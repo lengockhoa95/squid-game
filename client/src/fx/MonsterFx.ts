@@ -79,6 +79,13 @@ export class MonsterFx {
       core.scale.setScalar(0.35);
       core.name = 'core';
       g.add(shell, core);
+      // A handful of smaller orbs swirling inside (they fly out and burst when it fades).
+      for (let k = 0; k < 5; k++) {
+        const orb = new THREE.Mesh(this.bubbleGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.45), transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
+        orb.scale.setScalar(0.22);
+        orb.name = `orb${k}`;
+        g.add(orb);
+      }
       g.userData.color = color;
       return g;
     }
@@ -114,6 +121,12 @@ export class MonsterFx {
       o.position.y = e.y + r * 0.4;
       const core = o.getObjectByName('core');
       if (core) core.rotation.y += 0.05;
+      for (let k = 0; k < 5; k++) {
+        const orb = o.children[2 + k];
+        if (!orb) break;
+        const a = age * (1.6 + k * 0.15) + (k / 5) * Math.PI * 2;
+        orb.position.set(Math.cos(a) * 0.5, Math.sin(age * 2.3 + k) * 0.3, Math.sin(a) * 0.5);
+      }
       // Swirling motes inside.
       if (Math.random() < 0.6) {
         const a = Math.random() * Math.PI * 2;

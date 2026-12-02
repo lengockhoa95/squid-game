@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, KING, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -190,6 +190,10 @@ export class Castle implements ServerMinigame {
   /** Phi Kiếm: next sword of the fan / swords thrown; Phiên Thiên Ấn seals falling. */
   private readonly swordIndex = new Map<string, number>();
   private readonly swordCount = new Map<string, number>();
+  /** Phi Tiêu Phân Ảnh: throws so far (Phong Ma / Ảnh Phân Thân every few), marks stuck in monsters, shadow ninjas. */
+  private readonly shuriCount = new Map<string, number>();
+  private readonly shuriMarks = new WeakMap<MonsterBrain, { n: number; until: number }>();
+  private readonly ninjaClones = new Map<string, { p: GamePlayer; until: number; effects: import('@sp/shared/schema').ElementEffect[] }>();
   /** Just revived: nothing hurts until then. */
   private readonly invulnUntil = new Map<string, number>();
   /** Khiên: next block flash per player. */
@@ -197,7 +201,7 @@ export class Castle implements ServerMinigame {
   /** Bát Môn: gates open per player, punches toward the next, last punch time. */
   private readonly gates = new Map<string, { level: number; hits: number; last: number }>();
   /** Găng Nguyên Tố giant-orb spheres lingering on the field. */
-  private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number }> = [];
+  private readonly spheres: Array<{ p: GamePlayer; x: number; y: number; z: number; r: number; until: number; next: number; el: string; dmg: number; base: number }> = [];
   /** Truyền thuyết state: swing / shot counters, minigun heat or laser focus, icy patches, seal rings. */
   private readonly legendCount = new Map<string, number>();
   /** Bát Môn: players mid-leap (double jump at LEAP_TIER and up). */
@@ -1674,7 +1678,7 @@ export class Castle implements ServerMinigame {
       e.y1 = ELEMENT_IDS.indexOf(el as (typeof ELEMENT_IDS)[number]) + 1;
       e.y2 = radius;
     }
-    this.spheres.push({ p, x: cx, y: cy, z: cz, r: radius, until: t + seconds, next: t + GIANT_ORB.every, el, dmg: w.damage * GIANT_ORB.tickMul });
+    this.spheres.push({ p, x: cx, y: cy, z: cz, r: radius, until: t + seconds, next: t + GIANT_ORB.every, el, dmg: w.damage * GIANT_ORB.tickMul, base: w.damage });
   }
 
   /** Giant-orb spheres: every tick, monsters inside are hurt and get the element's status. */
@@ -1683,6 +1687,16 @@ export class Castle implements ServerMinigame {
       const sp = this.spheres[i]!;
       if (t >= sp.until) {
         this.spheres.splice(i, 1);
+        // The orbs inside fly out and burst all around.
+        const roll = () => ({ dmg: sp.base, crit: false });
+        const a0 = this.ctx.rng() * Math.PI * 2;
+        for (let k = 0; k < ORB_SHARDS.count; k++) {
+          const a = a0 + (k / ORB_SHARDS.count) * Math.PI * 2;
+          const x = sp.x + Math.cos(a) * sp.r * ORB_SHARDS.out;
+          const z = sp.z + Math.sin(a) * sp.r * ORB_SHARDS.out;
+          this.ctx.flash?.('EORB', sp.p.id, sp.x, sp.z, x, z, sp.y, 0.6);
+          this.specials.schedule(t + ORB_SHARDS.flight, (tt) => this.orbBlast(sp.p, x, 0.6, z, ORB_SHARDS.radius, ORB_SHARDS.mul, roll, sp.el, false, tt, false));
+        }
         continue;
       }
       if (t < sp.next) continue;
@@ -1854,11 +1868,48 @@ export class Castle implements ServerMinigame {
       this.seals.push({ p, x: tx, y: ty, z: tz, radius, dmg: r.dmg, crit: r.crit, at: t + SEAL_FX.fall });
       return;
     }
-    // Phi Tiêu Phân Ảnh: fly, split into a fan (twice from Truyền thuyết).
+    this.shurikenThrow(p, w, roll, yaw, pitch, t);
+  }
+
+  /**
+   * Phi Tiêu Phân Ảnh: curved stars that split into fans, stick in what they hit and blow as Bạo Phù;
+   * Phong Ma Thủ Lý Kiếm / Vạn Ảnh Phi Tiêu every few throws; Ảnh Phân Thân throw with you.
+   */
+  private shurikenThrow(p: GamePlayer, w: { range: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
+    const s = p.sim.state;
+    const tier = p.state.weaponTier;
+    const n = (this.shuriCount.get(p.id) ?? 0) + 1;
+    this.shuriCount.set(p.id, n);
+    this.starFan(p, s.x, s.y + 1, s.z, yaw, pitch, w.range, roll, t, 1, true);
+    // Ảnh Phân Thân: two shadow ninjas join for a while and throw with you.
+    if (tier >= SHURIKEN_FX.cloneTier && n % SHURIKEN_FX.cloneEvery === 0 && !this.ninjaClones.has(p.id)) {
+      const effects: import('@sp/shared/schema').ElementEffect[] = [];
+      for (let k = 0; k < 2; k++) {
+        const e = this.ctx.spawnEffect?.('SHADOW', p.id, s.x, s.z, SHURIKEN_FX.cloneSeconds);
+        if (!e) continue;
+        e.y1 = 1; // the ninja look (black, smoke)
+        effects.push(e);
+      }
+      this.ninjaClones.set(p.id, { p, until: t + SHURIKEN_FX.cloneSeconds, effects });
+      this.updateNinjaClones(t);
+    }
+    const clones = this.ninjaClones.get(p.id);
+    if (clones) for (const e of clones.effects) this.starFan(p, e.x, s.y + 1, e.z, yaw, pitch, w.range, roll, t, SHURIKEN_FX.cloneMul, false);
+    if (tier >= ULT_TIER && n % SHURIKEN_FX.fumaEvery === 0) {
+      if (tier >= MAX_TIER) this.starRain(p, roll, t);
+      else this.fuma(p, yaw, roll, t);
+    }
+  }
+
+  /** One star (and its fans) from (x, y, z): the hits land when the star gets there. */
+  private starFan(p: GamePlayer, x: number, y: number, z: number, yaw: number, pitch: number, range: number, roll: () => { dmg: number; crit: boolean }, t: number, mul: number, main: boolean): void {
+    const tier = p.state.weaponTier;
+    const cp = Math.cos(pitch);
+    const dy = Math.sin(pitch);
     const fans = tier >= ULT_TIER ? 2 : 1;
     const split = 2 + tier;
-    let starts: Array<{ x: number; y: number; z: number; yaw: number }> = [{ x: s.x, y: eyeY, z: s.z, yaw }];
-    let left = w.range;
+    let starts: Array<{ x: number; y: number; z: number; yaw: number; at: number }> = [{ x, y, z, yaw, at: t }];
+    let left = range;
     for (let level = 0; level <= fans && starts.length > 0; level++) {
       const seg = level < fans ? SHURIKEN_FX.splitAt : left;
       const next: typeof starts = [];
@@ -1869,18 +1920,129 @@ export class Castle implements ServerMinigame {
         const ex = st.x + sx * h.along;
         const ey = st.y + dy * h.along;
         const ez = st.z + sz * h.along;
-        this.ctx.flash?.(level === 0 ? 'SHURI' : 'SHURI2', p.id, st.x, st.z, ex, ez, st.y, ey);
+        this.ctx.flash?.(level === 0 ? 'SHURI' : level === 1 ? 'SHURI2' : 'SHURI3', p.id, st.x, st.z, ex, ez, st.y, ey);
+        const arrive = st.at + h.along / SHURIKEN_FX.speed;
         if (h.b) {
+          const b = h.b;
           const r = roll();
-          this.damage(h.b, r.dmg * (level === 0 ? 1 : SHURIKEN_FX.mul), p, t, { crit: r.crit, fromX: st.x, fromZ: st.z, weapon: level === 0 });
+          const dmg = r.dmg * (level === 0 ? 1 : SHURIKEN_FX.mul) * mul;
+          const weapon = main && level === 0;
+          this.specials.schedule(arrive, (tt) => this.starHit(p, b, dmg, r.dmg * mul, r.crit, st.x, st.z, weapon, tt));
           continue;
         }
         if (h.along < seg - 0.05 || level >= fans) continue; // hit a wall / out of range
         const k = level === 0 ? split : 2;
-        for (let i = 0; i < k; i++) next.push({ x: ex, y: ey, z: ez, yaw: st.yaw + (i - (k - 1) / 2) * (SHURIKEN_FX.spread / Math.max(1, k - 1)) * 2 });
+        for (let i = 0; i < k; i++) next.push({ x: ex, y: ey, z: ez, yaw: st.yaw + (i - (k - 1) / 2) * (SHURIKEN_FX.spread / Math.max(1, k - 1)) * 2, at: arrive });
       }
       starts = next;
       left -= seg;
+    }
+  }
+
+  /** A star lands: it sticks (a mark); enough marks blow as a Bạo Phù. */
+  private starHit(p: GamePlayer, b: MonsterBrain, dmg: number, base: number, crit: boolean, fromX: number, fromZ: number, weapon: boolean, t: number): void {
+    if (b.m.state === 'DIE') return;
+    this.damage(b, dmg, p, t, { crit, fromX, fromZ, weapon });
+    if (p.state.weaponTier < SHURIKEN_FX.burstTier || b.m.state === 'DIE') return;
+    const mk = this.shuriMarks.get(b);
+    const n = mk && mk.until > t ? mk.n + 1 : 1;
+    if (n < SHURIKEN_FX.marks) {
+      this.shuriMarks.set(b, { n, until: t + SHURIKEN_FX.markLife });
+      return;
+    }
+    this.shuriMarks.delete(b);
+    const { x, y, z } = b.m;
+    this.ctx.flash?.('SHURI_BURST', p.id, x, z, x, z, y, SHURIKEN_FX.burstR);
+    for (const o of this.alive()) {
+      if (Math.hypot(o.m.x - x, o.m.z - z) > SHURIKEN_FX.burstR + this.radius(o) || Math.abs(o.m.y - y) > 3) continue;
+      this.damage(o, base * SHURIKEN_FX.burstMul, p, t, { magic: true, fromX: x, fromZ: z });
+    }
+  }
+
+  /** Phong Ma Thủ Lý Kiếm: a giant star flies out and back to you, cutting everything both ways. */
+  private fuma(p: GamePlayer, yaw: number, roll: () => { dmg: number; crit: boolean }, t: number): void {
+    const s = p.sim.state;
+    const sx = s.x;
+    const sz = s.z;
+    const y = s.y + 1;
+    const R = SHURIKEN_FX.fumaRange;
+    const ex = sx + Math.sin(yaw) * R;
+    const ez = sz + Math.cos(yaw) * R;
+    this.ctx.flash?.('FUMA', p.id, sx, sz, ex, ez, y, y);
+    const out = R / SHURIKEN_FX.fumaSpeed;
+    const hitOut = new Set<MonsterBrain>();
+    const hitBack = new Set<MonsterBrain>();
+    const r = roll();
+    const STEP = 0.08;
+    const tick = (tt: number): void => {
+      const age = tt - t;
+      let px: number;
+      let pz: number;
+      let done = false;
+      if (age <= out) {
+        const f = age / out;
+        px = sx + (ex - sx) * f;
+        pz = sz + (ez - sz) * f;
+      } else {
+        // Back to wherever you are now.
+        const me = p.sim.state;
+        const dx = me.x - ex;
+        const dz = me.z - ez;
+        const d = Math.max(0.1, Math.hypot(dx, dz));
+        const f = Math.min(1, ((age - out) * SHURIKEN_FX.fumaSpeed) / d);
+        px = ex + dx * f;
+        pz = ez + dz * f;
+        done = f >= 1 || age > out * 3;
+      }
+      const set = age <= out ? hitOut : hitBack;
+      for (const b of this.alive()) {
+        if (set.has(b) || Math.abs(b.m.y - y) > 3.5) continue;
+        if (Math.hypot(b.m.x - px, b.m.z - pz) > SHURIKEN_FX.fumaWidth + this.radius(b)) continue;
+        set.add(b);
+        this.damage(b, r.dmg * SHURIKEN_FX.fumaMul, p, tt, { crit: r.crit, fromX: px, fromZ: pz });
+      }
+      if (!done) this.specials.schedule(tt + STEP, tick);
+    };
+    this.specials.schedule(t + STEP, tick);
+  }
+
+  /** Vạn Ảnh Phi Tiêu (Pháp Tướng): leap up, a ring of stars rains down around you. */
+  private starRain(p: GamePlayer, roll: () => { dmg: number; crit: boolean }, t: number): void {
+    const s = p.sim.state;
+    s.vy = SHURIKEN_FX.rainLift;
+    s.grounded = false;
+    this.specials.schedule(t + SHURIKEN_FX.rainDelay, (tt) => {
+      const me = p.sim.state;
+      const cx = me.x;
+      const cz = me.z;
+      this.ctx.flash?.('SHURI_RAIN', p.id, cx, cz, cx, cz, me.y + 1, SHURIKEN_FX.rainR);
+      const r = roll();
+      // The stars take a moment to fall.
+      this.specials.schedule(tt + 0.3, (t2) => {
+        for (const b of this.alive()) {
+          if (Math.hypot(b.m.x - cx, b.m.z - cz) > SHURIKEN_FX.rainR + this.radius(b)) continue;
+          this.damage(b, r.dmg * SHURIKEN_FX.rainMul, p, t2, { crit: r.crit, fromX: cx, fromZ: cz });
+        }
+      });
+    });
+  }
+
+  /** Ảnh Phân Thân: the shadow ninjas keep to your sides. */
+  private updateNinjaClones(t: number): void {
+    for (const [id, c] of this.ninjaClones) {
+      if (t >= c.until || c.p.state.weapon !== 'SHURIKEN') {
+        for (const e of c.effects) e.until = Math.min(e.until, t);
+        this.ninjaClones.delete(id);
+        continue;
+      }
+      const s = c.p.sim.state;
+      c.effects.forEach((e, k) => {
+        const side = (k === 0 ? -1 : 1) * SHURIKEN_FX.cloneSide;
+        e.x = s.x + Math.cos(s.yaw) * side - Math.sin(s.yaw) * 0.4;
+        e.z = s.z - Math.sin(s.yaw) * side - Math.cos(s.yaw) * 0.4;
+        e.y = s.y;
+        e.yaw = s.yaw;
+      });
     }
   }
 
@@ -1919,6 +2081,25 @@ export class Castle implements ServerMinigame {
     }
     // A punch (its own effect: knuckle flash, shock ring, speed lines).
     this.ctx.flash?.('PUNCH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range, s.y + 1, gate);
+    // …and a line of light from the fist, tilted left / right in turn (a flurry of crossing beams).
+    {
+      const n = (this.legendCount.get(`${p.id}:beam`) ?? 0) + 1;
+      this.legendCount.set(`${p.id}:beam`, n);
+      const a = yaw + (n % 2 === 0 ? GATES_BEAM.tilt : -GATES_BEAM.tilt);
+      const lx = Math.sin(a);
+      const lz = Math.cos(a);
+      const len = this.wallT(s.x, s.y + 1, s.z, lx, 0, lz, GATES_BEAM.len + GATES_BEAM.perGate * gate);
+      this.ctx.flash?.('LIGHT_BEAM', p.id, s.x + lx * 0.6, s.z + lz * 0.6, s.x + lx * len, s.z + lz * len, s.y + 1.1, gate);
+      for (const b of this.alive()) {
+        const dx = b.m.x - s.x;
+        const dz = b.m.z - s.z;
+        const along = dx * lx + dz * lz;
+        if (along < 0.5 || along > len + this.radius(b) || Math.abs(dx * lz - dz * lx) > GATES_BEAM.width + this.radius(b)) continue;
+        if (Math.abs(this.centerY(b) - (s.y + 1)) > 2 + this.radius(b)) continue;
+        const r = roll();
+        this.damage(b, r.dmg * mul * GATES_BEAM.mul, p, t, { crit: r.crit, magic: true });
+      }
+    }
     let landed = false;
     for (const b of this.alive()) {
       const dx = b.m.x - s.x;
@@ -2012,6 +2193,30 @@ export class Castle implements ServerMinigame {
         const a = yaw + (k - (waves - 1) / 2) * KATANA_FX.fan;
         const reach = line(a, len, KATANA_FX.width, KATANA_FX.mul, 0, KATANA_FX.knock);
         this.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + Math.sin(a) * reach, s.z + Math.cos(a) * reach, -1, 2 + tier * 0.2);
+      }
+      // Thập Tự Trảm (Truyền thuyết): every few cuts, two great blades of light cross ahead.
+      if (tier >= ULT_TIER) {
+        const n = (this.legendCount.get(`${p.id}:cross`) ?? 0) + 1;
+        this.legendCount.set(`${p.id}:cross`, n);
+        if (n % CROSS_SLASH.every === 0) {
+          const cx = s.x + fx * CROSS_SLASH.at;
+          const cz = s.z + fz * CROSS_SLASH.at;
+          this.ctx.flash?.('CROSS_SLASH', p.id, cx, cz, cx + fx, cz + fz, chest, CROSS_SLASH.half);
+          const struck = new Set<MonsterBrain>();
+          for (const a of [yaw + Math.PI / 4, yaw - Math.PI / 4]) {
+            const lx = Math.sin(a);
+            const lz = Math.cos(a);
+            for (const b of this.alive()) {
+              const dx = b.m.x - cx;
+              const dz = b.m.z - cz;
+              if (Math.abs(dx * lx + dz * lz) > CROSS_SLASH.half + this.radius(b) || Math.abs(dx * lz - dz * lx) > CROSS_SLASH.width + this.radius(b)) continue;
+              if (struck.has(b)) continue;
+              struck.add(b);
+              const r = roll();
+              this.damage(b, r.dmg * CROSS_SLASH.mul, p, t, { crit: r.crit, magic: true });
+            }
+          }
+        }
       }
       return;
     }
@@ -2190,7 +2395,7 @@ export class Castle implements ServerMinigame {
       // Phong Ấn (Truyền thuyết): a binding ring stays where it fell.
       if (sl.p.state.weaponTier >= ULT_TIER) {
         this.sealRings.push({ p: sl.p, x: sl.x, z: sl.z, r: sl.radius, dmg: sl.dmg * LEGEND.sealRingDps, until: t + LEGEND.sealRingSeconds });
-        const e = this.ctx.spawnEffect?.('HOLY', sl.p.id, sl.x, sl.z, LEGEND.sealRingSeconds);
+        const e = this.ctx.spawnEffect?.('KET_GIOI', sl.p.id, sl.x, sl.z, LEGEND.sealRingSeconds); // a cube of light drops over them
         if (e) e.y2 = sl.radius;
       }
       let first = true;
@@ -2374,6 +2579,7 @@ export class Castle implements ServerMinigame {
     this.updateTurrets(t);
     this.updateEchoes(t);
     this.updateSeals(t);
+    this.updateNinjaClones(t);
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
     this.updateGates(t);

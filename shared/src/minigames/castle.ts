@@ -80,7 +80,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponInfo>> = {
   // Phiên Thiên Ấn: a stone seal grows huge and drops from the sky where you aim.
   SEAL: { id: 'SEAL', name: 'Phiên Thiên Ấn', model: 'proc:seal', damage: 15, range: 22, arc: 0, ranged: true, cooldown: 1.4, special: 'SEAL' },
   // Phi Tiêu Phân Ảnh: a star that splits into a fan mid-flight (twice from Truyền thuyết).
-  SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.9, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
+  SHURIKEN: { id: 'SHURIKEN', name: 'Phi Tiêu Phân Ảnh', model: 'proc:shuriken', damage: 1.6, range: 22, arc: 0, ranged: true, cooldown: 0.42, special: 'SHURIKEN' },
   // Bát Môn Độn Giáp: fists; keep punching to open the eight gates (faster, harder, then giant fist projections).
   BATMON: { id: 'BATMON', name: 'Bát Môn Độn Giáp', model: 'proc:fist', damage: 2.7, range: 2.8, arc: 1, ranged: false, cooldown: 0.27, special: 'GATES' },
   // Katana: quick cuts, each sends a blade of sword energy flying far (three from Truyền thuyết).
@@ -391,6 +391,8 @@ export const GAUNTLET_FX = { orbMul: 0.55, spread: 0.11, radius: 1.5, radiusPerT
  * sphere of energy there for `seconds` (longer each tier) that hurts and afflicts whatever is inside.
  */
 export const GIANT_ORB = { fromTier: 3, burstMul: 2.2, radius: 3, radiusPerTier: 0.5, seconds: 2, secondsPerTier: 0.5, every: 0.35, tickMul: 0.5 } as const;
+/** When the giant orb fades, the small orbs swirling inside fly out and burst around it. */
+export const ORB_SHARDS = { count: 5, out: 1.5, radius: 2, mul: 0.7, flight: 0.35 } as const;
 export function giantOrbSeconds(tier: number): number {
   return GIANT_ORB.seconds + GIANT_ORB.secondsPerTier * Math.max(0, tier - GIANT_ORB.fromTier);
 }
@@ -412,6 +414,8 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
  * out one huge punch and closes them all. Gates close one by one after `decayAfter` s without a punch.
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
+/** Bát Môn: every punch also throws a line of light (tilted left / right in turn, so a flurry crosses). */
+export const GATES_BEAM = { len: 6, perGate: 0.8, width: 0.9, mul: 0.6, tilt: 0.18 } as const;
 export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 7, fistPerGate: 0.8, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
 /**
  * Truyền thuyết specials of the original weapons: Kiếm Khí (sword), Mưa Tên (bow), Đạn Nảy (gun),
@@ -439,6 +443,8 @@ export const TIER_SPEED = 0.05;
 export const NINJA_TIER = 2;
 /** Katana: sword-energy waves (1, or 3 in a fan from Truyền thuyết) that fly `range` + per tier, piercing. */
 export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
+/** Katana (Truyền thuyết): every `every`-th cut, Thập Tự Trảm — two great blades of light cross in an X `at` m ahead. */
+export const CROSS_SLASH = { every: 5, at: 7, half: 6, width: 1.5, mul: 2.5 } as const;
 /** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`). */
 export function fistReach(gate: number): number {
   return gate >= GATES_FX.fistAt ? GATES_FX.fistLen + GATES_FX.fistPerGate * gate : 0;
@@ -452,7 +458,7 @@ export function autoReach(weapon: WeaponId, tier: number, range: number, gate = 
   if (weapon === 'KATANA') far = KATANA_FX.range + KATANA_FX.rangePerTier * tier;
   else if (weapon === 'SWORD' && tier >= ULT_TIER) far = LEGEND.swordWave;
   else if (weapon === 'LONGSWORD' && tier >= ULT_TIER) far = GREATSWORD_FX.arcRadius + GREATSWORD_FX.arcPerTier * tier;
-  else if (weapon === 'BATMON') far = fistReach(gate);
+  else if (weapon === 'BATMON') far = Math.max(fistReach(gate), GATES_BEAM.len + GATES_BEAM.perGate * gate);
   return Math.max(range, far);
 }
 /**
@@ -460,7 +466,25 @@ export function autoReach(weapon: WeaponId, tier: number, range: number, gate = 
  * giant phantom sword repeats it — a wide arc (sideways) or a long line with a stun (overhead).
  */
 export const GREATSWORD_FX = { every: 3, arcRadius: 6, arcPerTier: 0.5, arcHalf: 1.2, arcMul: 1.6, lineLen: 9, linePerTier: 1, lineWidth: 1.6, lineMul: 2.2, stun: 0.5 } as const;
-export const SHURIKEN_FX = { splitAt: 5, spread: 0.55, mul: 0.8 } as const;
+/**
+ * Phi Tiêu Phân Ảnh — ninja kit:
+ * - stars fly at `speed` m/s on a curve (the hit lands when the star gets there), split into a fan;
+ * - every hit sticks the star in the monster (a mark, `markLife` s); `marks` of them blow as a
+ *   Bạo Phù (`burstMul` × hit, radius `burstR`) — from Hiếm (`burstTier`);
+ * - Phong Ma Thủ Lý Kiếm (Truyền thuyết): every `fumaEvery`th throw a giant star flies out
+ *   `fumaRange` m and back, cutting everything within `fumaWidth` both ways (`fumaMul` × hit);
+ * - Ảnh Phân Thân (Thần Thoại): every `cloneEvery`th throw two shadow ninjas join you for
+ *   `cloneSeconds` s and throw with you (`cloneMul` × hit);
+ * - Vạn Ảnh Phi Tiêu (Pháp Tướng, instead of Phong Ma): leap up, a ring of `rainCount` stars rains
+ *   down within `rainR` m (`rainMul` × hit each monster).
+ */
+export const SHURIKEN_FX = {
+  splitAt: 5, spread: 0.55, mul: 0.8, speed: 15,
+  marks: 3, markLife: 6, burstTier: 1, burstMul: 2.4, burstR: 2.4,
+  fumaEvery: 5, fumaRange: 16, fumaWidth: 1.5, fumaSpeed: 11, fumaMul: 1.5,
+  cloneTier: 4, cloneEvery: 8, cloneSeconds: 6, cloneMul: 0.5, cloneSide: 1.5,
+  rainCount: 12, rainR: 6, rainMul: 1.8, rainDelay: 0.45, rainLift: 9,
+} as const;
 
 /** Súng: the double jump fires a recoil shot down (the shotgun kicks hardest). */
 const RECOIL_JUMP: Partial<Record<WeaponId, number>> = { SHOTGUN: 1.45, GUN: 1.2, CROSSBOW: 1.2, MINIGUN: 1.2, LASER: 1.2, FROSTER: 1.2, STAFF: 1.25 };

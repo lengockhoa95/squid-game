@@ -5,8 +5,10 @@ import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
+import { SHURIKEN_FX } from '@sp/shared';
+import { shurikenGeometry, shurikenMaterial } from '../player/shurikenGeo.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'AVATAR_STRIKE']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'SHURI3', 'SHURI_BURST', 'FUMA', 'SHURI_RAIN', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'AVATAR_STRIKE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 /** Bát Môn: gates open per player (from the GATE flashes) — the aura, and Tự Đánh's reach. */
 export const openGates = new Map<string, number>();
@@ -32,6 +34,11 @@ export class MysticFx {
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
   /** Pháp Tướng: attack size for a player (1 = normal), see ElementEffectsView.giant. */
   giant: (owner: string) => number = () => 1;
+  /** Thủ Thành monsters (stars stick in them and ride along). */
+  monsters: () => ArrayLike<{ id: number; x: number; y: number; z: number; state: string }> = () => [];
+  /** Stars stuck in monsters (follow them) or in the ground (fade out). */
+  private readonly stuck: Array<{ obj: THREE.Object3D; mon: number; off: THREE.Vector3; until: number; t: number }> = [];
+  private readonly ghostMats = [0.32, 0.18, 0.09].map((o) => new THREE.MeshBasicMaterial({ color: 0x8a9ac0, transparent: true, opacity: o, depthWrite: false }));
 
   constructor(fx: Particles, weapons: WeaponFx) {
     this.fx = fx;
@@ -307,36 +314,281 @@ export class MysticFx {
         break;
       }
       case 'SHURI':
-      case 'SHURI2': {
-        // A spinning star along its segment.
-        const from = new THREE.Vector3(e.x, (e.y1 || 1) + (this.giant(e.owner) - 1) * 1.1, e.z);
-        const to = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
-        const star = new THREE.Mesh(this.starGeo, this.starMat);
-        const life = Math.max(0.05, from.distanceTo(to) / 32);
-        const delay = e.kind === 'SHURI2' ? 5 / 32 : 0; // the split stars leave when the first one gets there
-        star.visible = delay === 0;
-        fx.custom(star, life + delay, (_f, _dt, age) => {
-          if (age < delay) return;
-          star.visible = true;
-          const f = Math.min(1, (age - delay) / life);
-          star.position.lerpVectors(from, to, f);
-          star.rotation.y += 0.6;
-          if (f >= 1) fx.sparks(to, 0xdfe6f0, 3, 3);
-        });
-        if (e.kind === 'SHURI2' && Math.random() < 0.5) {
-          const ghost = from.clone();
-          this.fx.custom(new THREE.Object3D(), delay + 0.05, (_f, _dt, age) => {
-            if (age >= delay) fx.sprite({ tex: 'light_01', color: 0xbfc8ff, pos: ghost, life: 0.2, size: 0.8, size1: 0.2 });
-          });
-        }
+      case 'SHURI2':
+      case 'SHURI3':
+        this.flyStar(e, e.owner === localId);
         break;
+      case 'SHURI_BURST':
+        this.baoPhu(e.x, e.y1, e.z, e.y2 || SHURIKEN_FX.burstR, e.owner === localId);
+        break;
+      case 'FUMA':
+        this.fumaStar(e, e.owner === localId);
+        break;
+      case 'SHURI_RAIN':
+        this.starRain(e.x, e.y1, e.z, e.y2 || SHURIKEN_FX.rainR, e.owner === localId);
+        break;
+    }
+  }
+
+  // --- Phi Tiêu Phân Ảnh -------------------------------------------------------------------------
+
+  /** A thick spinning star mesh lying (almost) flat, `size` m across. */
+  private starMesh(size: number): THREE.Object3D {
+    const spin = new THREE.Group();
+    const m = new THREE.Mesh(shurikenGeometry(), shurikenMaterial());
+    m.rotation.x = -Math.PI / 2 + 0.2;
+    m.scale.setScalar(size);
+    spin.add(m);
+    return spin;
+  }
+
+  /**
+   * One star of a throw: leaves after its parents got there (SHURI2 / SHURI3), flies a curve at
+   * SHURIKEN_FX.speed (the hit lands on arrival, server side), ghost images trailing; sticks in what
+   * it hits.
+   */
+  private flyStar(e: ElementEffect, local: boolean): void {
+    const fx = this.fx;
+    const level = e.kind === 'SHURI' ? 0 : e.kind === 'SHURI2' ? 1 : 2;
+    const from = new THREE.Vector3(e.x, (e.y1 || 1) + (level === 0 ? (this.giant(e.owner) - 1) * 1.1 : 0), e.z);
+    const to = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
+    const len = Math.max(0.3, from.distanceTo(to));
+    // Bend: sideways, alternating with the effect id, more on long throws.
+    const side = e.id % 2 ? 1 : -1;
+    const dir = to.clone().sub(from);
+    const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(side * Math.min(2.2, len * 0.2));
+    const ctrl = from.clone().add(to).multiplyScalar(0.5).add(perp).add(new THREE.Vector3(0, Math.min(1, len * 0.05), 0));
+    const life = (len * 1.04) / SHURIKEN_FX.speed;
+    const delay = (level * SHURIKEN_FX.splitAt) / SHURIKEN_FX.speed;
+    const size = level === 0 ? 0.5 : 0.38;
+    const star = this.starMesh(size);
+    const ghosts = (level === 0 ? [0, 1, 2] : [0]).map((k) => {
+      const g = new THREE.Mesh(shurikenGeometry(), this.ghostMats[k]!);
+      g.rotation.x = -Math.PI / 2 + 0.2;
+      g.scale.setScalar(size * (1 - k * 0.08));
+      g.visible = false;
+      return g;
+    });
+    const group = new THREE.Group();
+    group.add(star, ...ghosts);
+    star.visible = delay === 0;
+    const at = (f: number, out: THREE.Vector3) => {
+      const u = 1 - f;
+      return out.set(
+        u * u * from.x + 2 * u * f * ctrl.x + f * f * to.x,
+        u * u * from.y + 2 * u * f * ctrl.y + f * f * to.y,
+        u * u * from.z + 2 * u * f * ctrl.z + f * f * to.z,
+      );
+    };
+    if (level === 0) {
+      // A puff of smoke from the throwing hand.
+      fx.sprite({ tex: 'smoke_01', color: 0xc8ccd8, pos: from, vel: { x: dir.x / len, y: 0.6, z: dir.z / len }, life: 0.45, size: 0.4, size1: 1.1, additive: false, opacity: 0.45, spin: 2 });
+    }
+    let landed = false;
+    fx.custom(group, life + delay + 0.02, (_f, dt, age) => {
+      if (age < delay) return;
+      const f = Math.min(1, (age - delay) / life);
+      star.visible = true;
+      at(f, star.position);
+      star.rotation.y += dt * 16;
+      ghosts.forEach((g, k) => {
+        const gf = f - (k + 1) * 0.045;
+        g.visible = gf > 0;
+        if (gf > 0) at(gf, g.position);
+        g.rotation.y = star.rotation.y - (k + 1) * 0.5;
+      });
+      if (f >= 1 && !landed) {
+        landed = true;
+        this.land(to, size, local && level === 0);
+        return false;
+      }
+    });
+  }
+
+  /** A star arrives: stuck in the nearest monster, or in the ground; sparks off a wall. */
+  private land(p: THREE.Vector3, size: number, local: boolean): void {
+    const fx = this.fx;
+    fx.sparks(p, 0xdfe6f0, 4, 3);
+    let best: { id: number; x: number; y: number; z: number } | null = null;
+    let bd = 1.8;
+    const list = this.monsters();
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i]!;
+      if (m.state === 'DIE') continue;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < bd) {
+        bd = d;
+        best = m;
       }
     }
+    const obj = new THREE.Mesh(shurikenGeometry(), shurikenMaterial());
+    obj.scale.setScalar(size * 0.75);
+    if (best) {
+      // Stuck in its side, facing the thrower-ish, tilted at random.
+      const off = new THREE.Vector3(p.x - best.x, Math.max(0.4, Math.min(2.2, p.y - best.y)), p.z - best.z);
+      if (off.x * off.x + off.z * off.z > 0.36) off.setX(off.x * 0.6).setZ(off.z * 0.6);
+      obj.rotation.set(Math.random() * 0.8 - 0.4, Math.atan2(off.x, off.z), Math.random() * Math.PI);
+      this.addStuck(obj, best.id, off, SHURIKEN_FX.markLife);
+      if (local) fx.sprite({ tex: 'star_01', color: 0xffffff, pos: p, life: 0.15, size: 0.8, size1: 0.2 });
+    } else if (p.y < 0.8) {
+      // Half buried in the ground.
+      obj.position.set(p.x, Math.max(0.05, p.y * 0.3) + 0.08, p.z);
+      obj.rotation.set(Math.random() * 0.6 - 1.1, Math.random() * Math.PI * 2, 0);
+      this.addStuck(obj, -1, new THREE.Vector3(), 2.5);
+      fx.sprite({ tex: 'smoke_01', color: 0xa89a80, pos: p, life: 0.4, size: 0.3, size1: 0.8, additive: false, opacity: 0.4 });
+    }
+  }
+
+  private addStuck(obj: THREE.Object3D, mon: number, off: THREE.Vector3, life: number): void {
+    if (this.stuck.length >= 60) this.dropStuck(0);
+    this.fx.root.add(obj);
+    this.stuck.push({ obj, mon, off, until: life, t: 0 });
+    this.placeStuck(this.stuck.at(-1)!, 1);
+  }
+
+  private dropStuck(i: number): void {
+    this.stuck[i]!.obj.removeFromParent();
+    this.stuck.splice(i, 1);
+  }
+
+  private placeStuck(s: { obj: THREE.Object3D; mon: number; off: THREE.Vector3 }, k: number): boolean {
+    if (s.mon < 0) return true;
+    const list = this.monsters();
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i]!;
+      if (m.id !== s.mon) continue;
+      if (m.state === 'DIE') return false;
+      const o = s.obj.position;
+      o.x += (m.x + s.off.x - o.x) * k;
+      o.y += (m.y + s.off.y - o.y) * k;
+      o.z += (m.z + s.off.z - o.z) * k;
+      return true;
+    }
+    return false;
+  }
+
+  /** Bạo Phù: the stuck stars' talismans go off — paper scraps, a flash, smoke. */
+  private baoPhu(x: number, y: number, z: number, r: number, local: boolean): void {
+    const fx = this.fx;
+    const c = { x, y: y + 0.9, z };
+    fx.sprite({ tex: 'light_01', color: 0xffb040, pos: c, life: 0.3, size: r * 2.4, size1: r * 0.8 });
+    fx.sprite({ tex: 'star_01', color: 0xfff0c0, pos: c, life: 0.2, size: 0.5, size1: r * 1.4, spin: 5 });
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      const sp = 2 + Math.random() * 3;
+      fx.sprite({ tex: Math.random() < 0.5 ? 'flame_01' : 'fire_01', color: Math.random() < 0.5 ? 0xff6a2f : 0xffc23f, pos: c, vel: { x: Math.cos(a) * sp, y: 1 + Math.random() * 2, z: Math.sin(a) * sp }, life: 0.4, size: 0.6, size1: 1.4, spin: 3 });
+    }
+    // Scraps of the talisman paper.
+    for (let k = 0; k < 8; k++) {
+      const a = Math.random() * Math.PI * 2;
+      fx.sprite({ tex: 'spark_01', color: k % 2 ? 0xfff2b0 : 0xd8382a, pos: c, vel: { x: Math.cos(a) * 3, y: 2 + Math.random() * 3, z: Math.sin(a) * 3 }, gravity: 5, life: 0.9, size: 0.3, size1: 0.2, spin: 6 });
+    }
+    fx.smoke(c, r * 0.8, 4);
+    fx.decal('scorch_01', 0x2a1a10, { x, y: 0.05, z }, Math.random() * 6, 0, r * 0.8, r, 1.4, false, 0.6);
+    fx.decal('circle_01', 0xffa040, { x, y: 0.1, z }, 0, 0, 0.4, r * 2.2, 0.35);
+    // Its stars are spent.
+    for (let i = this.stuck.length - 1; i >= 0; i--) {
+      const s = this.stuck[i]!;
+      if (s.mon >= 0 && Math.hypot(s.obj.position.x - x, s.obj.position.z - z) < 1.8) this.dropStuck(i);
+    }
+    if (local) shake(0.08);
+  }
+
+  /** Phong Ma Thủ Lý Kiếm: a giant four-blade star out to (x2, z2) and back to its thrower. */
+  private fumaStar(e: ElementEffect, local: boolean): void {
+    const fx = this.fx;
+    const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
+    const far = new THREE.Vector3(e.x2, e.y2 || 1, e.z2);
+    const star = this.starMesh(2.1);
+    star.position.copy(from);
+    const out = from.distanceTo(far) / SHURIKEN_FX.fumaSpeed;
+    const back = new THREE.Vector3();
+    const ghosts = [0, 1].map((k) => {
+      const g = new THREE.Mesh(shurikenGeometry(), this.ghostMats[k]!);
+      g.rotation.x = -Math.PI / 2 + 0.2;
+      g.scale.setScalar(2.1);
+      return g;
+    });
+    const group = new THREE.Group();
+    group.add(star, ...ghosts);
+    const trail: THREE.Vector3[] = [];
+    fx.sprite({ tex: 'twirl_01', color: 0xdfe6f0, pos: from, life: 0.4, size: 1, size1: 3.5, spin: 8, opacity: 0.6, additive: false });
+    if (local) shake(0.1);
+    fx.custom(group, out * 3 + 0.1, (_f, dt, age) => {
+      if (age <= out) star.position.lerpVectors(from, far, age / out);
+      else {
+        const me = this.actorPos(e.owner);
+        back.copy(me ?? from);
+        back.y += 1;
+        const d = back.distanceTo(star.position);
+        const step = SHURIKEN_FX.fumaSpeed * dt;
+        if (d <= step) return false;
+        star.position.addScaledVector(back.sub(star.position).normalize(), step);
+      }
+      star.rotation.y += dt * 18;
+      trail.unshift(star.position.clone());
+      if (trail.length > 8) trail.pop();
+      ghosts.forEach((g, k) => {
+        const p = trail[(k + 1) * 3];
+        g.visible = !!p;
+        if (p) g.position.copy(p);
+        g.rotation.y = star.rotation.y - (k + 1) * 0.4;
+      });
+      // Wind and dust it whips up.
+      if (Math.random() < dt * 30) {
+        const a = Math.random() * Math.PI * 2;
+        fx.sprite({ tex: 'twirl_01', color: 0xe8ecf4, pos: star.position, vel: { x: Math.cos(a) * 2, y: 0.5, z: Math.sin(a) * 2 }, life: 0.3, size: 1.4, size1: 0.4, spin: 10, opacity: 0.45, additive: false });
+      }
+      if (Math.random() < dt * 12) fx.sprite({ tex: 'smoke_01', color: 0xa89a80, pos: { x: star.position.x, y: 0.2, z: star.position.z }, vel: { x: 0, y: 0.6, z: 0 }, life: 0.6, size: 0.8, size1: 1.8, additive: false, opacity: 0.35 });
+    });
+  }
+
+  /** Vạn Ảnh Phi Tiêu: from up in the air a ring of stars rains down around (x, z). */
+  private starRain(x: number, y: number, z: number, r: number, local: boolean): void {
+    const fx = this.fx;
+    const top = new THREE.Vector3(x, y + 0.3, z);
+    fx.sprite({ tex: 'smoke_01', color: 0x2a2a34, pos: top, life: 0.5, size: 1, size1: 3, additive: false, opacity: 0.6, spin: 2 });
+    fx.decal('circle_01', 0xdfe6f0, { x, y: 0.1, z }, 0, 0, r * 0.3, r * 2.1, 0.5);
+    const N = SHURIKEN_FX.rainCount;
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2 + Math.random() * 0.2;
+      const d = r * (0.35 + Math.random() * 0.6);
+      const to = new THREE.Vector3(x + Math.cos(a) * d, 0.1, z + Math.sin(a) * d);
+      const star = this.starMesh(0.55);
+      star.position.copy(top);
+      const life = 0.25 + Math.random() * 0.1;
+      fx.custom(star, life, (f, dt) => {
+        star.position.lerpVectors(top, to, f);
+        star.rotation.y += dt * 20;
+        if (f >= 0.99) {
+          fx.sparks(to, 0xdfe6f0, 4, 3);
+          fx.sprite({ tex: 'smoke_01', color: 0xa89a80, pos: to, life: 0.5, size: 0.4, size1: 1.2, additive: false, opacity: 0.45 });
+          const stuck = new THREE.Mesh(shurikenGeometry(), shurikenMaterial());
+          stuck.scale.setScalar(0.42);
+          stuck.position.copy(to).setY(0.12);
+          stuck.rotation.set(-1.1 + Math.random() * 0.4, Math.random() * Math.PI * 2, 0);
+          this.addStuck(stuck, -1, new THREE.Vector3(), 1.8);
+          return false;
+        }
+      });
+    }
+    if (local) shake(0.18);
   }
 
   /** Per frame: steam and light rising around players with open gates. */
   tick(dt: number): void {
     this.auraT += dt;
+    for (let i = this.stuck.length - 1; i >= 0; i--) {
+      const st = this.stuck[i]!;
+      st.t += dt;
+      const alive = this.placeStuck(st, Math.min(1, dt * 14));
+      if (!alive || st.t >= st.until) {
+        this.dropStuck(i);
+        continue;
+      }
+      // Ground stars sink away at the end.
+      if (st.mon < 0 && st.until - st.t < 0.4) st.obj.scale.multiplyScalar(0.9);
+    }
     for (const [id, level] of this.gates) {
       const p = this.actorPos(id);
       if (!p || Math.random() > dt * (4 + level * 3)) continue;
@@ -362,5 +614,7 @@ export class MysticFx {
     this.starGeo.dispose();
     this.ringGeo.dispose();
     this.starMat.dispose();
+    for (const m of this.ghostMats) m.dispose();
+    for (let i = this.stuck.length - 1; i >= 0; i--) this.dropStuck(i);
   }
 }

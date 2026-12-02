@@ -50,6 +50,9 @@ const MIMIC_SHOT_LOOK: Partial<Record<string, { color: number; length: number; w
   STAFF: { color: 0xff7a2f, length: 1, width: 0.35, glow: 1.6, count: 1 },
 };
 
+/** Effects whose drawn object owns its materials (disposed when the effect ends). */
+const OWN_MATERIALS = new Set(['ESPHERE', 'KET_GIOI', 'HOLY', 'ICE_FIELD', 'MARK']);
+
 export class ElementEffectsView {
   readonly root = new THREE.Group();
   readonly field: ElementField = createElementField();
@@ -154,6 +157,7 @@ export class ElementEffectsView {
     this.monsterFx.actorPos = actorPosition;
     this.mysticFx.actorPos = actorPosition;
     this.mysticFx.giant = this.giant;
+    this.mysticFx.monsters = () => state.castle?.monsters ?? [];
     this.skillFx.actorPos = actorPosition;
     this.skillFx.localId = this.localId;
     const live = this.live;
@@ -178,15 +182,19 @@ export class ElementEffectsView {
       if (live.has(id)) continue;
       d.object.removeFromParent();
       if (d.kind === 'HOOK') ((d.object as THREE.Group).children[0] as THREE.Line).geometry.dispose();
+      if (d.kind === 'SHADOW' && d.object.userData.ninja) {
+        const p = d.object.position;
+        this.fx.smoke({ x: p.x, y: p.y + 0.6, z: p.z }, 1.4, 5);
+      }
       d.clone?.tag?.dispose();
       d.clone?.model.dispose();
       this.mountFx.release(d.object);
       this.skillFx.release(d.object, d.kind);
-      if (d.kind === 'ESPHERE') {
-        // Its own materials (one colour per element).
+      if (OWN_MATERIALS.has(d.kind)) {
+        // These make their own materials per effect (colours, fades): free them with it.
         d.object.traverse((o) => {
           const mesh = o as THREE.Mesh;
-          if (mesh.isMesh) (mesh.material as THREE.Material).dispose();
+          if (mesh.isMesh || (o as THREE.LineSegments).isLineSegments) (mesh.material as THREE.Material).dispose();
         });
       }
       this.drawn.delete(id);
@@ -230,6 +238,7 @@ export class ElementEffectsView {
     this.monsterFx.dispose();
     this.mysticFx.dispose();
     this.shadowMat.dispose();
+    this.ninjaMat.dispose();
     this.weapons.dispose();
     this.fx.dispose();
     this.ropeMat.dispose();
@@ -255,6 +264,8 @@ export class ElementEffectsView {
   }
 
   private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x6a4bd6, transparent: true, opacity: 0.55, depthWrite: false });
+  /** Ảnh Phân Thân: shadow ninjas. */
+  private readonly ninjaMat = new THREE.MeshBasicMaterial({ color: 0x0c0c14, transparent: true, opacity: 0.82, depthWrite: false });
 
   private create(e: ElementEffect, state: MatchState): Drawn {
     const cls = this.skillFx.create(e) ?? this.classFx.create(e) ?? this.mountFx.create(e) ?? this.monsterFx.create(e);
@@ -307,13 +318,20 @@ export class ElementEffectsView {
         const owner = state.players.get(e.owner);
         const model = createCharacterBody(this.materials, e.slot, owner?.character ?? '');
         if (e.kind === 'SHADOW') {
-          // Vạn Ảnh: a see-through violet copy (no name tag).
+          // Vạn Ảnh: a see-through violet copy (no name tag); Ảnh Phân Thân (y1 = 1): a black ninja shadow.
+          const ninja = e.y1 === 1;
           model.group.traverse((o) => {
             const mesh = o as THREE.Mesh;
             if (!mesh.isMesh) return;
-            mesh.material = this.shadowMat;
+            mesh.material = ninja ? this.ninjaMat : this.shadowMat;
             mesh.castShadow = false;
           });
+          model.group.userData.ninja = ninja;
+          model.group.userData.owner = e.owner;
+          if (ninja) {
+            model.setNinja?.(true);
+            this.fx.smoke({ x: e.x, y: e.y + 0.6, z: e.z }, 1.4, 5);
+          }
           if (owner && owner.weapon in WEAPONS) model.setWeapon(WEAPONS[owner.weapon as keyof typeof WEAPONS].model, owner.weaponTier);
           this.fx.sprite({ tex: 'magic_01', color: 0x8a7bff, pos: { x: e.x, y: e.y + 0.9, z: e.z }, life: 0.5, size: 2.4, size1: 0.4, spin: 4 });
           return { object: model.group, kind: e.kind, clone: { model, tag: null } };
@@ -622,6 +640,12 @@ export class ElementEffectsView {
   /** One-shot particle bursts when an effect first appears. */
   private spawnFx(e: ElementEffect, state: MatchState): void {
     const fx = this.fx;
+    // Ảnh Phân Thân: the shadow ninjas throw with their master.
+    if (e.kind === 'SHURI') {
+      for (const d of this.drawn.values()) {
+        if (d.kind === 'SHADOW' && d.object.userData.ninja && d.object.userData.owner === e.owner) d.clone?.model.attack(true);
+      }
+    }
     // Level-5 variants first (the flash carries FX_ULT in y1).
     const local = e.owner === this.localId;
     if (e.kind === 'E_BURST' && elementFromCode(e.y1) === 'SWAP' && (e.y2 || 0) >= 8) this.ultFx.seal(e.x, e.y, e.z, e.y2);
@@ -957,7 +981,9 @@ export class ElementEffectsView {
     else if (kind === 'TD_SWEEP_WARN' || kind === 'TD_CROSS' || kind === 'AXE_SPIN') audio.play('whoosh', 0.25);
     else if (kind === 'GATE') audio.play('cast', 0.1);
     else if (kind === 'FLYSWORD' || kind === 'SHURI') audio.play('whoosh', 0.12);
-    else if (kind === 'SHURI2') audio.play('whoosh', 0.04);
+    else if (kind === 'SHURI2' || kind === 'SHURI3') audio.play('whoosh', 0.04);
+    else if (kind === 'FUMA' || kind === 'SHURI_RAIN') audio.play('whoosh', 0.3);
+    else if (kind === 'SHURI_BURST') audio.play('hitCrit', 0.18);
     else if (kind === 'EORB') audio.play('cast', 0.08);
     else if (kind === 'EBLAST') audio.play('hit', 0.06);
     else if (kind === 'E_DRAGON' || kind === 'E_VOLCANO') audio.play('rumble', 0.45);

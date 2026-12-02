@@ -90,7 +90,7 @@ export const CASTLE_ELEMENTS: Readonly<Record<ElementId, CastleElementInfo>> = {
   BLINK: {
     id: 'BLINK', name: 'Hư Không', role: 'MOBILITY', aim: 'Ngắm điểm', cooldown: 6, color: '#9b7bff',
     blurb: 'Dịch chuyển tới quái gần con trỏ và chém chí mạng.',
-    tiers: ['Dịch tới quái gần con trỏ, chém chí mạng', 'Sóng chấn nơi đáp xuống', '2 lượt dịch chuyển liên tiếp', 'Vết nứt không gian dọc đường đi', 'THUẤN SÁT: chém xuyên 5 quái rồi trở về chỗ cũ'],
+    tiers: ['Dịch tới quái gần con trỏ, chém chí mạng', 'Sóng chấn nơi đáp xuống', '2 lượt dịch chuyển; khối kết giới nhốt quái nơi đáp xuống 3 giây', 'Vết nứt không gian dọc đường đi', 'THUẤN SÁT: chém xuyên 5 quái rồi trở về chỗ cũ'],
     ult: 'Thuấn Sát', boss: 'Chém boss như thường',
   },
 };

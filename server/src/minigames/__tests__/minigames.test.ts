@@ -1384,7 +1384,75 @@ describe('Castle (Thủ Thành)', () => {
     kinds.length = 0;
     game.handleAttack(p.id, t, 0, 0);
     expect(kinds.filter(([k]) => k === 'SHURI2').length).toBeGreaterThan(1);
+    // The stars take time to fly (the hit lands when they get there).
+    expect(a.m.hp).toBe(h2);
+    t = run(game, players, t, 1.2);
     expect(a.m.hp).toBeLessThan(h2);
+  });
+
+  it('Phi Tiêu Phân Ảnh ninja kit: Bạo Phù on the 3rd mark, Phong Ma out and back, Ảnh Phân Thân, Vạn Ảnh', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { SHURIKEN_FX } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    const kinds: string[] = [];
+    const spawned: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    const spawnEffect = ctx.spawnEffect?.bind(ctx);
+    (ctx as { spawnEffect?: unknown }).spawnEffect = (kind: string, ...rest: unknown[]) => {
+      spawned.push(kind);
+      return (spawnEffect as unknown as ((...a: unknown[]) => unknown) | undefined)?.(kind, ...rest) ?? { x: 0, z: 0, y: 0, y1: 0, yaw: 0, until: 99 };
+    };
+    let t = run(game, players, 0, 0.1);
+    const use = (tier: number) => {
+      p.state.weapon = 'SHURIKEN';
+      p.state.weaponTier = tier;
+      p.state.bag = `SHURIKEN:${tier}`;
+    };
+    // A tough target right in front (the first star hits it; splits never happen).
+    use(1);
+    const a = g.spawn('SKELETON', t, 900, 2, { x: 30, z: 25 });
+    (a as unknown as { stunUntil: number }).stunUntil = 1e9;
+    for (let k = 0; k < SHURIKEN_FX.marks; k++) {
+      t = run(game, players, t, 0.9);
+      a.m.x = 30;
+      a.m.z = 25;
+      game.handleAttack(p.id, t, 0, 0);
+    }
+    t = run(game, players, t, 0.9);
+    expect(kinds.filter((k) => k === 'SHURI_BURST').length).toBe(1);
+    // Truyền thuyết: the 5th throw sends Phong Ma, which comes back.
+    use(3);
+    kinds.length = 0;
+    const throws = SHURIKEN_FX.fumaEvery - (SHURIKEN_FX.marks % SHURIKEN_FX.fumaEvery);
+    for (let k = 0; k < throws; k++) {
+      t = run(game, players, t, 0.9);
+      game.handleAttack(p.id, t, 0, 0);
+    }
+    expect(kinds).toContain('FUMA');
+    const hBack = a.m.hp;
+    t = run(game, players, t, (SHURIKEN_FX.fumaRange / SHURIKEN_FX.fumaSpeed) * 2.5);
+    expect(a.m.hp).toBeLessThan(hBack);
+    // Pháp Tướng: Vạn Ảnh instead of Phong Ma; Thần Thoại+: shadow ninjas.
+    use(5);
+    kinds.length = 0;
+    for (let k = 0; k < SHURIKEN_FX.cloneEvery * 2; k++) {
+      t = run(game, players, t, 0.9);
+      a.m.x = 30;
+      a.m.z = 25;
+      game.handleAttack(p.id, t, 0, 0);
+    }
+    t = run(game, players, t, 1);
+    expect(kinds).toContain('SHURI_RAIN');
+    expect(kinds).not.toContain('FUMA');
+    expect(spawned).toContain('SHADOW');
   });
 
   it('Bát Môn Độn Giáp: punches open the gates (faster, giant fists from the 4th); the 8th is one huge punch; they close when you stop', async () => {
@@ -1449,8 +1517,10 @@ describe('Castle (Thủ Thành)', () => {
     t += 4; // past the spawn shield
     g.hurt(p, 1, p.sim.state.x + 1, p.sim.state.z, t, 0, 2);
     expect(p.state.stunUntil).toBeGreaterThan(t);
-    expect(autoReach('BATMON', 0, 2.8, 0)).toBe(2.8);
-    expect(autoReach('BATMON', 0, 2.8, GATES_FX.fistAt)).toBe(fistReach(GATES_FX.fistAt));
+    // Every punch throws a line of light: Tự Đánh reaches as far as the light (or the giant fist).
+    const { GATES_BEAM } = await import('@sp/shared');
+    expect(autoReach('BATMON', 0, 2.8, 0)).toBe(GATES_BEAM.len);
+    expect(autoReach('BATMON', 0, 2.8, GATES_FX.fistAt)).toBe(Math.max(fistReach(GATES_FX.fistAt), GATES_BEAM.len + GATES_BEAM.perGate * GATES_FX.fistAt));
     expect(autoReach('SWORD', 3, 3.4)).toBeGreaterThan(autoReach('SWORD', 2, 3.4));
   });
 
@@ -1901,6 +1971,85 @@ describe('Castle (Thủ Thành)', () => {
     expect(mace.length).toBeGreaterThan(0);
     for (let i = 1; i < mace.length; i++) expect(mace[i]! - mace[i - 1]!).toBeGreaterThanOrEqual(HON_BINH_FX.cooldown - 0.01);
     expect((await calls('SWORD', 30)).length).toBe(0);
+  });
+
+  it('new looks: Kết Giới (Không Gian 3), Thập Tự Trảm (Katana), light beams (Bát Môn), orbs bursting out of the giant orb (Găng Nguyên Tố)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CROSS_SLASH, KET_GIOI, ORB_SHARDS, giantOrbSeconds } = await import('@sp/shared');
+    const setup = () => {
+      const { ctx, players } = makeContext(1);
+      const game = new Castle();
+      game.initialize(ctx);
+      const kinds: string[] = [];
+      const ends: Array<[number, number]> = [];
+      (ctx as { flash?: (kind: string, o: string, x: number, z: number, x2?: number, z2?: number) => null }).flash = (kind, _o, _x, _z, x2, z2) => {
+        kinds.push(kind);
+        if (kind === 'LIGHT_BEAM') ends.push([x2 ?? 0, z2 ?? 0]);
+        return null;
+      };
+      (ctx as { spawnEffect?: (kind: string) => object }).spawnEffect = (kind) => {
+        kinds.push(kind);
+        return { until: 99, x: 0, z: 0, y: 0, yaw: 0, y1: 0, y2: 0 };
+      };
+      const p = players[0]!;
+      p.sim.reset(0, 9.5, 0);
+      const t = run(game, players, 0, 0.1);
+      const boss = (game as unknown as Spawner).spawn('MINOTAUR', t, 50, 2, { x: 0, z: 11.8 });
+      (boss as unknown as { stunUntil: number }).stunUntil = t + 999;
+      return { game, players, p, kinds, ends, t, boss };
+    };
+    // Không Gian 3: a cube holds them where you land.
+    {
+      const { game, p, kinds, t } = setup();
+      const m = (game as unknown as Spawner).spawn('SKELETON', t, 50, 2, { x: 2.5, z: 12.5 }) as unknown as { stunUntil: number };
+      p.state.element = 'BLINK';
+      p.state.elementLevel = 3;
+      expect(game.elementCast('BLINK', p.id, 2.5, 12.5, t)).toBeTruthy();
+      expect(kinds).toContain('KET_GIOI');
+      expect(m.stunUntil).toBeGreaterThan(t + KET_GIOI.seconds - 0.5);
+    }
+    // Katana (Truyền thuyết): the cross every few cuts.
+    {
+      const s0 = setup();
+      const { game, players, p, kinds } = s0;
+      let t = s0.t;
+      p.state.weapon = 'KATANA';
+      p.state.bag = 'KATANA:3';
+      p.state.weaponTier = 3;
+      for (let i = 0; i < CROSS_SLASH.every; i++) {
+        game.handleAttack(p.id, t, 0, 0);
+        t = run(game, players, t, 0.6);
+      }
+      expect(kinds).toContain('CROSS_SLASH');
+    }
+    // Bát Môn: every punch a beam, tilted left then right.
+    {
+      const s0 = setup();
+      const { game, players, p, kinds, ends } = s0;
+      let t = s0.t;
+      p.state.weapon = 'BATMON';
+      p.state.bag = 'BATMON:0';
+      for (let i = 0; i < 2; i++) {
+        game.handleAttack(p.id, t, 0, 0);
+        t = run(game, players, t, 0.5);
+      }
+      expect(kinds.filter((k) => k === 'LIGHT_BEAM').length).toBe(2);
+      expect(Math.sign(ends[0]![0])).not.toBe(Math.sign(ends[1]![0]));
+    }
+    // Găng Nguyên Tố (top tier): when the giant orb fades, its orbs fly out.
+    {
+      const s0 = setup();
+      const { game, players, p, kinds } = s0;
+      let t = s0.t;
+      p.state.weapon = 'GAUNTLET';
+      p.state.bag = 'GAUNTLET:3';
+      p.state.weaponTier = 3;
+      p.state.element = 'FIRE';
+      game.handleAttack(p.id, t, 0, 0);
+      const before = kinds.filter((k) => k === 'EORB').length;
+      t = run(game, players, t, giantOrbSeconds(3) + 0.6);
+      expect(kinds.filter((k) => k === 'EORB').length - before).toBeGreaterThanOrEqual(ORB_SHARDS.count);
+    }
   });
 
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {

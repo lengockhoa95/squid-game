@@ -12,7 +12,7 @@ const HON_COLOR: Partial<Record<MonsterKind, number>> = {
 
 /**
  * Thần khí / Hồn Binh: what floats behind (or above) the character for the weapon in hand —
- * Phiên Thiên Ấn's seal over the head, Phi Tiêu Phân Ảnh's stars circling the waist, Bát Môn's eight
+ * Phiên Thiên Ấn's seal over the head, Phi Tiêu Phân Ảnh's red ninja scarf, Bát Môn's eight
  * gates (lit as they open), Nguyệt Ảnh Đao's crescent, Trảm Thiên Cự Kiếm's phantom sword (brighter
  * with each cut), a Hồn Binh's boss sigil (blazing when the boss ghost is ready).
  */
@@ -26,10 +26,9 @@ export class BackGear {
   private seal: THREE.Group | null = null;
   private sealRing: THREE.Mesh | null = null;
   private sealAway = 0;
-  private stars: THREE.Group | null = null;
-  private starItems: THREE.Object3D[] = [];
-  private starAway: number[] = [];
-  private starNext = 0;
+  /** Phi Tiêu Phân Ảnh: the two tails of the scarf (vertices moved every frame) and the throw kick. */
+  private scarf: Array<{ geo: THREE.BufferGeometry; side: number; len: number }> = [];
+  private scarfKick = 0;
   private gates: THREE.Sprite[] = [];
   private gateRing: THREE.Group | null = null;
   private gateOpen = 0;
@@ -70,7 +69,7 @@ export class BackGear {
     this.everyCut = tier >= 3;
     switch (kind) {
       case 'SEAL': this.buildSeal(root, tier); break;
-      case 'SHURIKEN': this.buildStars(root, tier); break;
+      case 'SHURIKEN': this.buildScarf(root, tier); break;
       case 'BATMON': this.buildGates(root); break;
       case 'KATANA': this.buildCrescent(root, tier); break;
       case 'LONGSWORD': this.buildPhantom(root, makeWeapon); break;
@@ -87,9 +86,7 @@ export class BackGear {
     this.owned.length = 0;
     this.seal = null;
     this.sealRing = null;
-    this.stars = null;
-    this.starItems = [];
-    this.starAway = [];
+    this.scarf = [];
     this.gates = [];
     this.gateRing = null;
     this.crescent = null;
@@ -134,36 +131,53 @@ export class BackGear {
     this.sealRing = ring;
   }
 
-  /** Phi Tiêu Phân Ảnh: big four-point stars circling the waist (flat, spinning). */
-  private buildStars(root: THREE.Group, tier: number): void {
-    const n = Math.min(6, 4 + Math.floor(tier / 2));
-    const shape = new THREE.Shape();
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      const r = k % 2 === 0 ? 0.26 : 0.08;
-      if (k === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  /**
+   * Phi Tiêu Phân Ảnh: a red ninja scarf knotted at the back of the neck, two long tails streaming
+   * out behind (longer with the tier), flapping.
+   */
+  private buildScarf(root: THREE.Group, tier: number): void {
+    const knot = new THREE.Group();
+    knot.position.set(0, 0.42, -0.2);
+    const mat = this.own(new THREE.MeshLambertMaterial({ color: 0xc81e2a, emissive: 0x3a0408, side: THREE.DoubleSide }));
+    const ball = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.07, 8, 6)), mat);
+    ball.scale.set(1.3, 1, 0.8);
+    knot.add(ball);
+    for (const side of [-1, 1]) {
+      const len = 0.9 + Math.min(5, tier) * 0.08 + (side > 0 ? 0.12 : 0);
+      const geo = this.own(new THREE.PlaneGeometry(0.13, len, 1, 12));
+      const tail = new THREE.Mesh(geo, mat);
+      tail.frustumCulled = false;
+      knot.add(tail);
+      this.scarf.push({ geo, side, len });
     }
-    const geo = this.own(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2));
-    const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
-    const mat = this.own(new THREE.MeshLambertMaterial({ color: 0xb8c0d0, emissive: color, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
-    const ring = new THREE.Group();
-    ring.position.set(0, -0.05, 0);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const holder = new THREE.Group();
-      holder.position.set(Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72);
-      const star = new THREE.Mesh(geo, mat);
-      star.name = 'star';
-      const glow = new THREE.Sprite(this.glow(color.getHex(), 0.35));
-      glow.scale.setScalar(0.55);
-      holder.add(star, glow);
-      ring.add(holder);
-      this.starItems.push(holder);
-      this.starAway.push(0);
+    root.add(knot);
+  }
+
+  /** The scarf flaps: waves running down each tail, kicked up by a throw. */
+  private flapScarf(dt: number): void {
+    this.scarfKick = Math.max(0, this.scarfKick - dt * 2.5);
+    const t = this.t;
+    for (const { geo, side, len } of this.scarf) {
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      const segs = 12;
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const along = u * len;
+        // Streams back (-z) and droops; lifted a little when the kick is on.
+        const droop = 0.75 - this.scarfKick * 0.5;
+        const wave = Math.sin(t * 9 + side - u * 7) * 0.07 * u;
+        const sway = Math.sin(t * 6.3 + side * 2 - u * 5) * 0.06 * u;
+        const x = side * (0.05 + u * 0.1) + sway;
+        const y = -Math.sin(droop) * along + wave;
+        const z = -Math.cos(droop) * along;
+        for (const c of [0, 1]) {
+          const k = i * 2 + c;
+          const w = (c === 0 ? -1 : 1) * 0.065 * (1 - u * 0.35);
+          pos.setXYZ(k, x + w, y, z);
+        }
+      }
+      pos.needsUpdate = true;
     }
-    root.add(ring);
-    this.stars = ring;
   }
 
   /** Bát Môn Độn Giáp: an octagon of eight gate runes behind the back. */
@@ -364,10 +378,7 @@ export class BackGear {
         if (kind === 'SEAL') this.sealAway = 1;
         break;
       case 'SHURIKEN':
-        if ((kind === 'SHURI') && this.starItems.length > 0) {
-          const k = this.starNext++ % this.starItems.length;
-          this.starAway[k] = 0.7;
-        }
+        if (kind === 'SHURI' || kind === 'FUMA' || kind === 'SHURI_RAIN') this.scarfKick = 1;
         break;
       case 'KATANA':
         if (kind === 'ESLASH') this.flare = 1;
@@ -408,17 +419,7 @@ export class BackGear {
         break;
       }
       case 'SHURIKEN': {
-        if (!this.stars) break;
-        this.stars.rotation.y += dt * 0.55; // a slow orbit
-        for (let i = 0; i < this.starItems.length; i++) {
-          const h = this.starItems[i]!;
-          h.getObjectByName('star')!.rotation.y += dt * 3.2; // each star spins slowly on itself
-          h.position.y = Math.sin(t * 1.6 + i) * 0.05;
-          if (this.starAway[i]! > 0) {
-            this.starAway[i]! -= dt;
-            h.visible = this.starAway[i]! <= 0;
-          }
-        }
+        this.flapScarf(dt);
         break;
       }
       case 'BATMON': {

@@ -85,6 +85,9 @@ export function lootInfo(id: string, weapons: Readonly<Record<string, { name: st
   return { name: a?.name ?? v, kind: 'Phụ kiện', desc: a?.desc ?? '', color: a?.color ?? '#ffffff' };
 }
 
+/** Kết Giới: a see-through cube that holds monsters (Không Gian level 3, Phong Ấn at Truyền thuyết). */
+export const KET_GIOI = { radius: 3, seconds: 3, bossMul: 0.3 } as const;
+
 /** The three newer mid bosses. */
 export const LORDS = paced({
   queenWebEvery: 6, queenWebRange: 20, queenBroodEvery: 8, queenBrood: 3, queenBroodLate: 5,

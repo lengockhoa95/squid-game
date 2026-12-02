@@ -6,6 +6,7 @@ import { RARITIES, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared'
 import { fxTexture } from '../fx/Particles.ts';
 import { SwingTrail } from '../fx/SwingTrail.ts';
 import { tierAccent, tierRank } from '../fx/tierLook.ts';
+import { shurikenGeometry, shurikenMaterial } from './shurikenGeo.ts';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { PlayerModel } from './PlayerModel.ts';
 import { ElementLook, type LookAnchors } from './ElementLook.ts';
@@ -317,16 +318,13 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
       return g;
     }
     case 'proc:shuriken': {
+      // A thick blackened ninja star held flat in the fist.
       const g = new THREE.Group();
-      const steel = procMat('shuri', () => new THREE.MeshLambertMaterial({ color: 0x9aa0b0, emissive: 0x101010, side: THREE.DoubleSide }));
-      for (let k = 0; k < 4; k++) {
-        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 4), steel);
-        const a = (k / 4) * Math.PI * 2;
-        blade.position.set(Math.cos(a) * 0.07, 0.1 + Math.sin(a) * 0.07, 0);
-        blade.rotation.z = a - Math.PI / 2;
-        g.add(blade);
-      }
-      g.add(procBox(0.05, 0.05, 0.02, steel, 0, 0.1, 0));
+      const star = new THREE.Mesh(shurikenGeometry(), shurikenMaterial());
+      star.scale.setScalar(0.24);
+      star.position.y = 0.1;
+      star.castShadow = true;
+      g.add(star);
       return g;
     }
   }

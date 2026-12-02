@@ -6,6 +6,7 @@ import { WeaponFx, dotTexture } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { kitPiece } from '../minigames/Castle/castleKit.ts';
+import { GATE_COLOR } from './MysticFx.ts';
 
 /** Element colours in ELEMENT_IDS order (EARTH, WATER, THUNDER, WIND, FIRE, SWAP, CLONE, BLINK, DARK). */
 const ELEMENT_COLORS = [0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27dff, 0x7bffb0, 0x9b7bff, 0x8a5aff];
@@ -13,9 +14,9 @@ const ELEMENT_COLORS = [0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f, 0xd27d
 export const TORNADO_TINT = [0x7bffb0, 0xff7a2f, 0xbff4ff, 0xfff27a, 0x3a9fff, 0xdff8ff, 0xc9a27e, 0x8a5aff];
 
 /** Effects a class creates as a persistent object (moved / animated every frame). */
-const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'ICE_FIELD', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
+const PERSISTENT = new Set(['VOLT_ORB', 'HOLY', 'ICE_FIELD', 'KET_GIOI', 'MARK', 'ICE_ORB', 'FIRE_ORB', 'ANVIL', 'BALLISTA']);
 /** One-shot class flashes (particles only). */
-const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN', 'ARROW_RAIN', 'OVERHEAT', 'LOOT', 'WEB_NET', 'SHIELD_UP']);
+const ONE_SHOT = new Set(['NAPE', 'COLOSSUS_FALL', 'ESLASH', 'WIND_RING', 'SPEAR_DROP', 'ZAP', 'BLOOD_BURST', 'SHATTER', 'POP', 'SHOCK', 'METEOR', 'DOOMSHOT', 'AWAKEN', 'ARROW_RAIN', 'OVERHEAT', 'LOOT', 'WEB_NET', 'SHIELD_UP', 'CROSS_SLASH', 'LIGHT_BEAM']);
 
 /**
  * Visuals for the Thức Tỉnh class passives and R skills: flying element slashes, lightning arcs,
@@ -34,11 +35,13 @@ export class ClassFx {
   private readonly runeMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, alphaMap: fxTexture('magic_01'), transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
   private readonly shardGeo = new THREE.OctahedronGeometry(0.15, 0);
   private readonly crystalGeo = new THREE.ConeGeometry(1, 1.6, 5);
+  private readonly cubeGeo = new THREE.BoxGeometry(2, 2, 2);
+  private readonly cubeEdges = new THREE.EdgesGeometry(this.cubeGeo);
 
   constructor(fx: Particles, weapons: WeaponFx) {
     this.fx = fx;
     this.w = weapons;
-    this.res.push(this.rockGeo, this.rockMat, this.ringGeo, this.discGeo, this.chipGeo, this.shardGeo, this.crystalGeo, this.runeGeo, this.runeMat);
+    this.res.push(this.rockGeo, this.rockMat, this.ringGeo, this.discGeo, this.chipGeo, this.shardGeo, this.crystalGeo, this.cubeGeo, this.cubeEdges, this.runeGeo, this.runeMat);
   }
 
   dispose(): void {
@@ -57,6 +60,16 @@ export class ClassFx {
     const r = e.y2 || 1;
     const basic = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
     switch (e.kind) {
+      case 'KET_GIOI': {
+        // Kết Giới: a see-through cube of light with bright edges (size from y2).
+        const faces = new THREE.Mesh(this.cubeGeo, basic(0xcfe4ff, 0.18));
+        const edges = new THREE.LineSegments(this.cubeEdges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+        faces.name = 'faces';
+        edges.name = 'edges';
+        g.add(faces, edges);
+        g.scale.setScalar(r);
+        break;
+      }
       case 'BALLISTA': {
         // Tháp Pháo: the Kenney castle-kit ballista.
         const model = kitPiece('siege-ballista', 1.3);
@@ -169,6 +182,23 @@ export class ClassFx {
         }
         break;
       }
+      case 'KET_GIOI': {
+        // Drops from above onto them, turns slowly, a soft pulse; fades at the end.
+        const r = e.y2 || 3;
+        const drop = Math.max(0, 1 - age * 5);
+        o.position.y = r + drop * 6;
+        o.rotation.y += dt * 0.4;
+        const faces = o.getObjectByName('faces') as THREE.Mesh | undefined;
+        const edges = o.getObjectByName('edges') as THREE.LineSegments | undefined;
+        if (faces) (faces.material as THREE.MeshBasicMaterial).opacity = (0.16 + Math.sin(age * 5) * 0.05) * fade;
+        if (edges) (edges.material as THREE.LineBasicMaterial).opacity = 0.9 * fade;
+        if (age < 0.25 && drop <= 0 && !o.userData.landed) {
+          o.userData.landed = true;
+          this.fx.decal('circle_01', 0xcfe4ff, { x: e.x, y: 0.1, z: e.z }, 0, 0, r, r * 3, 0.5, true, 0.8);
+          this.fx.sparks({ x: e.x, y: 0.5, z: e.z }, 0xffffff, 10, 5);
+        }
+        break;
+      }
       case 'ICE_FIELD': {
         o.position.y = 0;
         const [ring, disc] = o.children as THREE.Mesh[];
@@ -250,6 +280,39 @@ export class ClassFx {
             fx.sprite({ tex: idx === 4 ? 'flame_01' : 'spark_01', color: color.getHex(), pos: { x: sx + (e.x2 - sx) * ff, y: e.y + 0.9, z: sz + (e.z2 - sz) * ff }, life: 0.3, size: 0.5 * size, size1: 0.1, vel: { x: 0, y: 0.8, z: 0 } });
           }
         });
+        break;
+      }
+      case 'CROSS_SLASH': {
+        // Thập Tự Trảm: two great white blades cross in an X over the spot (the second a beat later).
+        const yaw = Math.atan2(e.x2 - e.x, e.z2 - e.z);
+        const half = e.y2 || 6;
+        const y = (e.y1 || 1) + 0.2;
+        [yaw + Math.PI / 4, yaw - Math.PI / 4].forEach((a, k) => {
+          const dx = Math.sin(a) * half;
+          const dz = Math.cos(a) * half;
+          const draw = () => {
+            const from = new THREE.Vector3(e.x - dx, y, e.z - dz);
+            const to = new THREE.Vector3(e.x + dx, y, e.z + dz);
+            this.w.ribbon(from, to, 0xdfe8f0, 1.6, 0.45, 0.15, 'beam');
+            this.w.ribbon(from, to, 0xffffff, 0.5, 0.35, 0.15, 'beam');
+            fx.sparks({ x: e.x, y, z: e.z }, 0xffffff, 8, 6);
+          };
+          if (k === 0) draw();
+          else setTimeout(draw, 120);
+        });
+        fx.sprite({ tex: 'light_01', color: 0xffffff, pos: { x: e.x, y, z: e.z }, life: 0.35, size: 2, size1: 6, opacity: 0.8 });
+        if (local) shake(0.18);
+        break;
+      }
+      case 'LIGHT_BEAM': {
+        // Bát Môn: a line of light from the fist, in the colour of the gates open.
+        const gate = Math.round(e.y2);
+        const color = GATE_COLOR[Math.max(1, Math.min(8, gate))]!;
+        const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
+        const to = new THREE.Vector3(e.x2, e.y1 || 1, e.z2);
+        this.w.ribbon(from, to, color, 0.7 + gate * 0.06, 0.28, 0.1, 'beam');
+        this.w.ribbon(from, to, 0xffffff, 0.22, 0.22, 0.1, 'beam');
+        fx.sprite({ tex: 'light_01', color, pos: to, life: 0.2, size: 1.2, size1: 0.3 });
         break;
       }
       case 'LOOT': {
