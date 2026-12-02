@@ -5,8 +5,9 @@ import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
-import { FLYSWORD_FX, GATES_FX, SHURIKEN_FX } from '@sp/shared';
+import { FLYSWORD_FX, GATES_FX, SEAL_FX, SHURIKEN_FX } from '@sp/shared';
 import { shurikenGeometry, shurikenMaterial } from '../player/shurikenGeo.ts';
+import type { IdleFist } from './EnergyFist.ts';
 
 const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'SHURI3', 'SHURI_BURST', 'FUMA', 'SHURI_RAIN', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'SKY_SWORD', 'AVATAR_STRIKE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
@@ -35,6 +36,11 @@ export class MysticFx {
   private readonly pillarGeo = new THREE.CylinderGeometry(1.35, 0.85, 1, 28, 1, true).translate(0, 0.5, 0);
   private readonly pillarTex = pillarTexture();
   private readonly pillarFade = fadeTexture();
+  /** Whose screen this is (Tử môn tints it). */
+  localId = '';
+  private screenTu = false;
+  /** Bát Môn (Truyền thuyết+): the two fists floating at a player's sides; `next` is the one that punches next. */
+  private readonly hovers = new Map<string, { fists: IdleFist[]; pos: THREE.Vector3[]; lunge: [number, number]; next: number; idle: number }>();
   /** Where the owner is drawn (swords fly from the back and come back to it). */
   actorPos: (id: string) => THREE.Vector3 | null = () => null;
   /** Pháp Tướng: attack size for a player (1 = normal), see ElementEffectsView.giant. */
@@ -330,33 +336,58 @@ export class MysticFx {
       }
       case 'QUYEN': {
         // Quyền ảnh: a fist of khí flies down the line like a comet (gate 8: a huge one).
-        const gate = Math.round(e.y1);
-        const huge = gate >= 8;
+        // y1 = gate + the aim angle in the fraction (see Logic.eightGates).
+        const gate = Math.floor(e.y1 + 1e-4);
+        const aim = (e.y1 - gate) * 2.7 - 1.2;
+        const huge = gate >= 9; // 9 = the sky fist of Tử môn (8 is an ordinary punch at the last gate)
         const owner = this.actorPos(e.owner);
         // Inside Pháp Tướng the giant fists come from the giant (higher, bigger).
         const gq = this.giant(e.owner);
         const y = (owner?.y ?? 0) + (huge ? 1.6 : 1) * gq;
-        const from = new THREE.Vector3(e.x, y, e.z);
-        const to = new THREE.Vector3(e.x2, Math.max((owner?.y ?? 0) + 1, y - (gq - 1) * 0.8), e.z2);
+        let from = new THREE.Vector3(e.x, y, e.z);
+        let to = new THREE.Vector3(e.x2, Math.max((owner?.y ?? 0) + 1, y - (gq - 1) * 0.8), e.z2);
+        // Truyền thuyết (the wide line, y2): the punch leaves the left / right floating fist in turn, and flies far.
+        const legend = !huge && e.y2 > GATES_FX.fistWidth + 0.1;
+        let life = 0.3;
+        if (legend) {
+          const h = this.hovers.get(e.owner);
+          const dx = e.x2 - e.x;
+          const dz = e.z2 - e.z;
+          const d = Math.hypot(dx, dz) || 1;
+          if (h) {
+            const k = h.next;
+            h.next = k ^ 1;
+            h.lunge[k] = 1;
+            from = h.pos[k]!.clone();
+          }
+          from.x += (dx / d) * 0.8;
+          from.z += (dz / d) * 0.8;
+          to = new THREE.Vector3(e.x2, from.y, e.z2);
+        }
+        // The fist flies along the aim: up at the bats and the dragon, or down.
+        if (!huge) to.y += Math.tan(aim) * Math.hypot(to.x - from.x, to.z - from.z);
+        if (legend) life = Math.min(0.55, 0.2 + from.distanceTo(to) / 60);
         if (huge) {
           // Tử môn: a giant golden fist comes down out of the sky on the spot.
           const ground = new THREE.Vector3(e.x2, owner?.y ?? 0, e.z2);
           this.w.fist.drop(ground, 0xffc23f, (e.y2 || 4.5) * 1.2 * (gq > 1 ? 1.4 : 1), GATES_FX.finalFall, e.owner === localId);
           break;
         }
-        const size = (1.5 + gate * 0.12) * (gq > 1 ? 1.5 : 1);
-        this.w.fist.fly(from, to, GATE_COLOR[Math.min(8, gate)]!, size, 0.3, 2, 1);
+        // Truyền thuyết (wider line, y2) throws a bigger fist with every punch, gate or not.
+        const size = (1.5 + gate * 0.12) * (legend ? 1.7 : 1) * (gq > 1 ? 1.5 : 1);
+        this.w.fist.fly(from, to, GATE_COLOR[Math.min(8, Math.max(legend ? 2 : 0, gate))]!, size, life, 2, 1);
         if (e.owner === localId) shake(0.08);
         break;
       }
       case 'SWORD_RAIN': {
         // Kiếm Trận: a ring of swords drops from the sky around the spot.
         const r = e.y2 || 3.5;
-        fx.decal('magic_01', 0x9fd8ff, { x: e.x, y: 0.08, z: e.z }, 0, 0, r * 2, r * 2.4, 0.9, true, 0.8);
+        const fall = FLYSWORD_FX.rainFall;
+        fx.decal('magic_01', 0x9fd8ff, { x: e.x, y: 0.08, z: e.z }, 0, 0, r * 2, r * 2.4, fall + 0.4, true, 0.8);
         for (let k = 0; k < 12; k++) {
           const a = (k / 12) * Math.PI * 2;
           const to = new THREE.Vector3(e.x + Math.cos(a) * r * 0.8, 0.3, e.z + Math.sin(a) * r * 0.8);
-          const from = to.clone().add(new THREE.Vector3(0, 12, 0));
+          const from = to.clone().add(new THREE.Vector3(0, 18, 0));
           const sword = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
           if (!sword) continue;
           sword.scale.setScalar(3);
@@ -365,10 +396,10 @@ export class MysticFx {
           const holder = new THREE.Group();
           holder.add(sword);
           holder.position.copy(from);
-          fx.custom(holder, 0.45 + delay + 0.4, (_f, _dt, age) => {
-            const f = Math.min(1, Math.max(0, (age - delay) / 0.45));
+          fx.custom(holder, fall + delay + 0.4, (_f, _dt, age) => {
+            const f = Math.min(1, Math.max(0, (age - delay) / fall));
             holder.position.lerpVectors(from, to, f * f);
-            if (f >= 1 && age < 0.45 + delay + 0.03) fx.sparks(to, 0xbfe8ff, 3, 3);
+            if (f >= 1 && age < fall + delay + 0.03) fx.sparks(to, 0xbfe8ff, 3, 3);
           });
         }
         if (e.owner === localId) shake(0.3);
@@ -383,7 +414,7 @@ export class MysticFx {
         const knob = new THREE.Mesh(this.knobGeo, this.jadeMat);
         knob.position.y = 0.55;
         seal.add(body, knob);
-        const fall = 0.55;
+        const fall = SEAL_FX.fall;
         fx.decal('circle_01', 0x3fbf7f, { x: e.x2, y: ground + 0.08, z: e.z2 }, 0, 0, r * 0.5, r * 2.2, fall, false, 0.7);
         let landed = false;
         fx.custom(seal, fall + 0.5, (_f, _dt, age) => {
@@ -642,17 +673,18 @@ export class MysticFx {
     const fx = this.fx;
     const top = new THREE.Vector3(x, y + 0.3, z);
     fx.sprite({ tex: 'smoke_01', color: 0x2a2a34, pos: top, life: 0.5, size: 1, size1: 3, additive: false, opacity: 0.6, spin: 2 });
-    fx.decal('circle_01', 0xdfe6f0, { x, y: 0.1, z }, 0, 0, r * 0.3, r * 2.1, 0.5);
+    fx.decal('circle_01', 0xdfe6f0, { x, y: 0.1, z }, 0, 0, r * 0.3, r * 2.1, SHURIKEN_FX.rainFall);
     const N = SHURIKEN_FX.rainCount;
     for (let k = 0; k < N; k++) {
       const a = (k / N) * Math.PI * 2 + Math.random() * 0.2;
       const d = r * (0.35 + Math.random() * 0.6);
       const to = new THREE.Vector3(x + Math.cos(a) * d, 0.1, z + Math.sin(a) * d);
       const star = this.starMesh(0.55);
-      star.position.copy(top);
-      const life = 0.25 + Math.random() * 0.1;
+      const sky = to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 16, (Math.random() - 0.5) * 3));
+      star.position.copy(sky);
+      const life = SHURIKEN_FX.rainFall * (0.92 + Math.random() * 0.08);
       fx.custom(star, life, (f, dt) => {
-        star.position.lerpVectors(top, to, f);
+        star.position.lerpVectors(sky, to, f);
         star.rotation.y += dt * 20;
         if (f >= 0.99) {
           fx.sparks(to, 0xdfe6f0, 4, 3);
@@ -669,6 +701,79 @@ export class MysticFx {
     if (local) shake(0.18);
   }
 
+  /** Bát Môn from Truyền thuyết: two fists of khí float at the sides (call every frame; `on` false puts them away). */
+  gateFists(id: string, pos: THREE.Vector3, yaw: number, on: boolean): void {
+    let h = this.hovers.get(id);
+    if (!on) {
+      if (h) this.dropHover(id);
+      return;
+    }
+    if (!h) {
+      const fists = [this.w.fist.idle(0xffd23f), this.w.fist.idle(0xffd23f)];
+      for (const f of fists) this.fx.root.add(f.holder);
+      h = { fists, pos: [new THREE.Vector3(), new THREE.Vector3()], lunge: [0, 0], next: 0, idle: 0 };
+      this.hovers.set(id, h);
+    }
+    h.idle = 0;
+    const gate = this.gates.get(id) ?? 0;
+    const color = gate > 0 ? GATE_COLOR[Math.min(8, Math.max(2, gate))]! : 0xffd23f;
+    const gq = this.giant(id);
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? 1 : -1; // 0 = the right fist, 1 = the left
+      const lunge = h.lunge[k]!;
+      const bob = Math.sin(this.auraT * 2.4 + k * 2.1) * 0.07;
+      const fwd = (0.25 + lunge * 1.6) * gq;
+      h.pos[k]!.set(pos.x - Math.cos(yaw) * side * 1.05 * gq + fx * fwd, pos.y + (1.25 + bob) * gq, pos.z + Math.sin(yaw) * side * 1.05 * gq + fz * fwd);
+      const f = h.fists[k]!;
+      f.holder.position.copy(h.pos[k]!);
+      f.holder.rotation.set(0, yaw, 0);
+      // The fist model is a left hand (thumb on the inside): mirror it for the right one.
+      const sc = (0.55 + lunge * 0.25) * gq;
+      f.holder.scale.set(k === 0 ? -sc : sc, sc, sc);
+      f.setColor(color);
+    }
+  }
+
+  private dropHover(id: string): void {
+    const h = this.hovers.get(id);
+    if (!h) return;
+    for (const f of h.fists) {
+      this.fx.root.remove(f.holder);
+      f.dispose();
+    }
+    this.hovers.delete(id);
+  }
+
+  /** Tử môn: hair of flame, lines of speed rushing out from the body (and, on your own screen, a red haze — see styles.css). */
+  private tuAura(p: THREE.Vector3, dt: number, gs: number): void {
+    const n = Math.min(4, Math.floor(dt * 45 + Math.random()));
+    for (let k = 0; k < n; k++) {
+      this.fx.sprite({
+        tex: 'flame_01',
+        color: Math.random() < 0.5 ? 0xff2a4a : 0xff8a9a,
+        pos: { x: p.x + (Math.random() - 0.5) * 0.5 * gs, y: p.y + (1.55 + Math.random() * 0.4) * gs, z: p.z + (Math.random() - 0.5) * 0.5 * gs },
+        vel: { x: (Math.random() - 0.5) * 1.2, y: 4 + Math.random() * 3, z: (Math.random() - 0.5) * 1.2 },
+        life: 0.55,
+        size: 0.45 * gs,
+        size1: 1.1 * gs,
+        opacity: 0.85,
+        spin: 2,
+      });
+    }
+    if (Math.random() < dt * 14) {
+      const a = Math.random() * Math.PI * 2;
+      const ls = Math.min(gs, 1.6); // (the lines stay a sensible size even inside Pháp Tướng)
+      const r0 = (1.6 + Math.random()) * ls;
+      const r1 = r0 + (3 + Math.random() * 4) * ls;
+      const y = p.y + (0.3 + Math.random() * 2) * ls;
+      const inner = new THREE.Vector3(p.x + Math.cos(a) * r0, y, p.z + Math.sin(a) * r0);
+      const outer = new THREE.Vector3(p.x + Math.cos(a) * r1, y + (Math.random() - 0.5), p.z + Math.sin(a) * r1);
+      this.w.ribbon(outer, inner, 0xffffff, 0.09 * ls, 0.18, 0.02, 'tail');
+    }
+  }
+
   /** Per frame: steam and light rising around players with open gates. */
   tick(dt: number): void {
     this.auraT += dt;
@@ -683,13 +788,31 @@ export class MysticFx {
       // Ground stars sink away at the end.
       if (st.mon < 0 && st.until - st.t < 0.4) st.obj.scale.multiplyScalar(0.9);
     }
+    // The floating fists of a player nobody has updated lately (gone, downed, changed weapon) go away.
+    for (const [id, h] of this.hovers) {
+      h.idle += dt;
+      h.lunge[0] = Math.max(0, h.lunge[0] - dt * 5);
+      h.lunge[1] = Math.max(0, h.lunge[1] - dt * 5);
+      if (h.idle > 0.25) this.dropHover(id);
+    }
+    // Tử môn on your own screen: a red haze and speed lines round the edges.
+    const tu = (this.gates.get(this.localId) ?? 0) >= 8;
+    if (tu !== this.screenTu) {
+      this.screenTu = tu;
+      try {
+        document.body.classList.toggle('gate8', tu);
+      } catch {
+        /* no DOM */
+      }
+    }
     for (const [id, g] of this.pillars) {
-      if (this.gates.has(id)) continue;
+      if ((this.gates.get(id) ?? 0) >= 8) continue; // (the column is only for Tử môn)
       this.fx.root.remove(g);
       for (const c of g.children) ((c as THREE.Mesh).material as THREE.Material).dispose();
       this.pillars.delete(id);
     }
     for (const [id, level] of this.gates) {
+      if (level < 8) continue; // the aura (column, steam, sparks) shows only at Tử môn
       const p = this.actorPos(id);
       if (!p) continue;
       const color = GATE_COLOR[level]!;
@@ -739,6 +862,7 @@ export class MysticFx {
           opacity: 0.7,
         });
       }
+      if (level >= 8) this.tuAura(p, dt, gs);
       // Sparks of light shooting up the column (gate 4+).
       if (level >= 4 && Math.random() < dt * level * 2) {
         const a = Math.random() * Math.PI * 2;
@@ -748,6 +872,12 @@ export class MysticFx {
   }
 
   dispose(): void {
+    for (const id of [...this.hovers.keys()]) this.dropHover(id);
+    try {
+      document.body.classList.remove('gate8');
+    } catch {
+      /* no DOM */
+    }
     for (const g of this.pillars.values()) {
       this.fx.root.remove(g);
       for (const c of g.children) ((c as THREE.Mesh).material as THREE.Material).dispose();

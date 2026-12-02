@@ -1428,12 +1428,16 @@ describe('Castle (Thủ Thành)', () => {
     a.m.x = 30;
     a.m.z = 24.5;
     g.gates.set(p.id, { level: GATES_FX.max, hits: 0, last: t });
-    const h2 = a.m.hp;
+    // Every tuEvery-th punch at Tử môn drops the sky fist: this is the one.
+    (game as unknown as { legendCount: Map<string, number> }).legendCount.set(`${p.id}:tu`, GATES_FX.tuEvery - 1);
     game.handleAttack(p.id, t, 0, 0);
     expect(kinds).toContain('QUYEN');
+    const h2 = a.m.hp; // after the ordinary punch itself
+    t = run(game, players, t, GATES_FX.finalFall - 0.3);
     expect(a.m.hp).toBe(h2);
-    t = run(game, players, t, GATES_FX.finalFall + 0.2);
+    t = run(game, players, t, 0.5);
     expect(a.m.hp).toBeLessThan(h2);
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.max); // Tử môn does not close by itself
   });
 
   it('Phi Tiêu Phân Ảnh ninja kit: Bạo Phù on the 3rd mark, Phong Ma out and back, Ảnh Phân Thân, Vạn Ảnh', async () => {
@@ -1501,7 +1505,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(spawned).toContain('SHADOW');
   });
 
-  it('Bát Môn Độn Giáp: punches open the gates (faster, giant fists from the 4th); the 8th is one huge punch; they close when you stop', async () => {
+  it('Bát Môn Độn Giáp: punches open the gates (faster, giant fists from the 4th); Tử môn (the 8th) holds while you punch and drops the sky fist now and then; it lets go after a rest', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { GATES_FX } = await import('@sp/shared');
     const { ctx, players } = makeContext(1);
@@ -1528,11 +1532,72 @@ describe('Castle (Thủ Thành)', () => {
     }
     expect(maxGate).toBe(GATES_FX.max);
     expect(fists).toBeGreaterThan(0);
-    expect(g.gates.get(p.id)!.level).toBeLessThan(GATES_FX.max); // the 8th gate's punch closed them
-    // Stop punching: they close one by one.
-    const before = g.gates.get(p.id)!.level;
-    t = run(game, players, t, GATES_FX.decayAfter + 3);
-    expect(g.gates.get(p.id)!.level).toBeLessThanOrEqual(Math.max(0, before - 2));
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.max); // Tử môn stays while you keep punching
+    // Stop punching: nothing changes for a while…
+    t = run(game, players, t, GATES_FX.tuHold - 1);
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.max);
+    // …then everything goes back to normal.
+    t = run(game, players, t, 1.5);
+    expect(g.gates.get(p.id)!.level).toBe(0);
+  });
+
+  it('Bát Môn from Truyền thuyết keeps 5 gates open always (also after Tử môn); from gate 6 the jumps are huge', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { GATES_FX, ULT_TIER, superJump } = await import('@sp/shared');
+    expect(superJump('BATMON', 5)).toBe(1);
+    expect(superJump('BATMON', 6)).toBeGreaterThan(2);
+    expect(superJump('BATMON', 8)).toBeGreaterThan(superJump('BATMON', 6));
+    expect(superJump('SWORD', 8)).toBe(1);
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as { gates: Map<string, { level: number; hits: number; last: number }> };
+    const p = players[0]!;
+    p.state.weapon = 'BATMON';
+    p.state.weaponTier = ULT_TIER;
+    let t = run(game, players, 0, 0.5);
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.legendFloor); // open from the start
+    t = run(game, players, t, GATES_FX.decayAfter + 5); // no punching: it rests at the floor
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.legendFloor);
+    g.gates.set(p.id, { level: GATES_FX.max, hits: 0, last: t });
+    t = run(game, players, t, GATES_FX.tuHold + 1);
+    expect(g.gates.get(p.id)!.level).toBe(GATES_FX.legendFloor); // Tử môn lets go back to the floor, not to 0
+    // Below Truyền thuyết there is no floor.
+    p.state.weaponTier = 0;
+    g.gates.set(p.id, { level: 3, hits: 0, last: t });
+    t = run(game, players, t, 3 * (GATES_FX.decayAfter + 1) + 1);
+    expect(g.gates.get(p.id)!.level).toBe(0);
+  });
+
+  it('Bát Môn (Truyền thuyết): the giant fist follows the aim up at flyers and through very tall bodies', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { ULT_TIER } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner;
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    p.state.weapon = 'BATMON';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `BATMON:${ULT_TIER}`;
+    let t = run(game, players, 0, 0.5);
+    const bat = g.spawn('BAT', t, 500, 2, { x: 30, z: 30 });
+    bat.m.y = 7;
+    (bat as unknown as { stunUntil: number }).stunUntil = t + 999;
+    const hp = bat.m.hp;
+    game.handleAttack(p.id, t, 0, 0); // level: the line passes far below it
+    expect(bat.m.hp).toBe(hp);
+    t = run(game, players, t, 1);
+    game.handleAttack(p.id, t, 0, Math.atan2(7 - 1, 8)); // aimed up at it
+    expect(bat.m.hp).toBeLessThan(hp);
+    // A giant: judged on its whole body, so a level punch at its feet counts.
+    t = run(game, players, t, 1);
+    const giant = g.spawn('THIEN_DE', t, 5000, 2, { x: 30, z: 36 });
+    (giant as unknown as { stunUntil: number }).stunUntil = t + 999;
+    const gh = giant.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(giant.m.hp).toBeLessThan(gh);
   });
 
   it('Bát Môn: open gates make you faster and shrug off stuns and knockback; Tự Đánh reaches as far as the giant fist', async () => {
@@ -1551,6 +1616,11 @@ describe('Castle (Thủ Thành)', () => {
     expect(p.state.stunUntil ?? 0).toBeLessThanOrEqual(t);
     expect(p.sim.state.vy).not.toBe(5);
     // Gates closed: back to normal speed, stuns land again.
+    // Tử môn: faster than every mount, even the best one at its top level.
+    const { MOUNTS, MOUNT_MAX_LEVEL, mountSpeed } = await import('@sp/shared');
+    g.gates.set(p.id, { level: GATES_FX.max, hits: 0, last: t });
+    g.gateChanged(p, t);
+    for (const id of Object.keys(MOUNTS)) expect(p.state.moveMul).toBeGreaterThan(mountSpeed(id as keyof typeof MOUNTS, MOUNT_MAX_LEVEL));
     g.gates.set(p.id, { level: 0, hits: 0, last: t });
     g.gateChanged(p, t);
     expect(p.state.moveMul).toBe(1);

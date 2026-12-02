@@ -4,7 +4,7 @@ import { pushOutOfBodies } from '../sim/bodies.ts';
 import type { CharacterState, MoveIntent } from '../sim/kinematics.ts';
 import type { StepFn } from '../sim/step.ts';
 import { ELEMENT_FX } from './elements.ts';
-import { TD_PRESSURE, hasAcc, jumpStyle, kitPinned, mountFlies } from '../minigames/castle.ts';
+import { TD_PRESSURE, hasAcc, jumpStyle, kitPinned, mountFlies, superJump } from '../minigames/castle.ts';
 
 /** Area effects that change movement. Server owns the real list; clients mirror it from the synced state. */
 export interface ElementField {
@@ -33,6 +33,8 @@ export interface ElementStatus {
   /** Thủ Thành: weapon in hand — shapes the double jump (see jumpStyle). */
   weapon?: string;
   weaponTier?: number;
+  /** Thủ Thành, Bát Môn: gates open (jumps get huge from gate 6). */
+  gate?: number;
   /** Thủ Thành kit ("kills:armor:guard:acc"): Cánh Hỏa Long glides. */
   kit?: string;
 }
@@ -134,9 +136,9 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
       base(s, tmp, dt, t);
       if (tmp.jump) {
         if (wasGrounded && !s.grounded && s.vy > 0) {
-          s.vy *= mods.jumpMul; // higher normal jump
+          s.vy *= mods.jumpMul * (status.mount ? 1 : superJump(status.weapon, status.gate)); // higher normal jump (a super ninja leaps far higher)
         } else if (!wasGrounded && (s.airJumps ?? 0) < AIR_JUMPS + mods.extraAirJumps) {
-          s.vy = MOVEMENT.jumpVelocity * mods.jumpMul * AIR_JUMP_POWER * jumpStyle(status.weapon, status.weaponTier).vy; // double jump (with a flip on screen)
+          s.vy = MOVEMENT.jumpVelocity * mods.jumpMul * AIR_JUMP_POWER * jumpStyle(status.weapon, status.weaponTier).vy * (status.mount ? 1 : superJump(status.weapon, status.gate)); // double jump (with a flip on screen)
           s.airJumps = (s.airJumps ?? 0) + 1;
         }
       }

@@ -77,14 +77,7 @@ export class MoveFx {
       if (Math.random() < 0.3) this.fx.sprite({ tex: 'spark_01', color: SWORD_COLOR, pos: { x: pos.x, y: pos.y + 0.4 + Math.random() * 0.8, z: pos.z }, life: 0.3, size: 0.25, size1: 0.05 });
     }
     if (w === 'BATMON' && tier >= NINJA_TIER) {
-      // Gate colour while gates are open, gold otherwise.
-      const color = GATE_COLOR[Math.max(2, Math.min(gate, GATE_COLOR.length - 1))]!;
-      if (now >= tr.trailAt) {
-        tr.trailAt = now + 0.05;
-        this.a.set(tr.x, tr.y + 1, tr.z);
-        this.b.set(pos.x, pos.y + 1, pos.z);
-        this.w.ribbon(this.a, this.b, color, 0.35 + gate * 0.03, 0.35, 0.2, 'tail');
-      }
+      // (No streak behind the runner: the afterimages do that — see AfterImages.)
       if (now >= tr.dustAt) {
         // Each stride kicks the ground.
         tr.dustAt = now + Math.max(0.08, 0.16 - gate * 0.01);
@@ -126,6 +119,19 @@ export class MoveFx {
       fx.decal('circle_01', color, { x: pos.x, y: pos.y - 0.3, z: pos.z }, 0, 0, 0.5, big ? 4 : 2.4, 0.35, true, 0.8);
       fx.sprite({ tex: 'light_01', color, pos: feet, life: 0.25, size: big ? 3 : 1.8, size1: 0.4 });
       fx.smoke(feet, big ? 1.4 : 0.9, big ? 6 : 3);
+      // The second jump kicks off thin air: a white ring of pressure under the feet, a ring of vapour
+      // blown outwards and little whirls, bigger with every gate.
+      const r = 1 + gate * 0.12;
+      fx.decal('circle_01', 0xffffff, { x: pos.x, y: pos.y + 0.02, z: pos.z }, 0, 0, 0.3, 2.4 * r, 0.3, true, 0.9);
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 + Math.random() * 0.3;
+        fx.sprite({ tex: 'smoke_01', color: 0xf4f8ff, pos: { x: pos.x, y: pos.y + 0.1, z: pos.z }, vel: { x: Math.sin(a) * 4.5 * r, y: -0.4, z: Math.cos(a) * 4.5 * r }, life: 0.4, size: 0.4, size1: 1.4 * r, additive: false, opacity: 0.6 });
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        fx.sprite({ tex: 'twirl_01', color: 0xffffff, pos: { x: pos.x, y: pos.y + 0.05, z: pos.z }, vel: { x: Math.sin(a) * 2, y: -1.2, z: Math.cos(a) * 2 }, life: 0.3, size: 0.5, size1: 1.1 * r, spin: 8, opacity: 0.8 });
+      }
+      if (gate >= 6) fx.bolt({ x: pos.x, y: pos.y - 0.1, z: pos.z }, color, 1.6); // (a crack of lightning at the heels)
       return;
     }
     // Everything else: a gust pushing you farther.

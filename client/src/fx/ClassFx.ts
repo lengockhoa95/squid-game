@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_IDS } from '@sp/shared';
+import { ELEMENT_IDS, LEGEND, SKY_FALL } from '@sp/shared';
 import type { ElementEffect } from '@sp/shared/schema';
 import { fxTexture, type Particles } from './Particles.ts';
 import { WeaponFx, dotTexture } from './WeaponFx.ts';
@@ -347,13 +347,14 @@ export class ClassFx {
         // Mưa Tên: a volley falls from the sky over the target circle.
         const r = e.y2 || 4;
         const gy = e.y1 || 0;
-        fx.decal('circle_01', 0xffe0a0, { x: e.x, y: gy + 0.08, z: e.z }, 0, 0, r * 2.2, r * 2.2, 0.7, false, 0.5);
+        fx.decal('circle_01', 0xffe0a0, { x: e.x, y: gy + 0.08, z: e.z }, 0, 0, r * 2.2, r * 2.2, LEGEND.rainDelay, false, 0.5);
         for (let k = 0; k < 18; k++) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.sqrt(Math.random()) * r;
           const to = new THREE.Vector3(e.x + Math.cos(a) * d, gy + 0.1, e.z + Math.sin(a) * d);
           const from = to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 14, (Math.random() - 0.5) * 2));
-          setTimeout(() => this.w.tracer(from, to, 0xffe0b0, 30, 1.2, 0.08, () => fx.sparks(to, 0xfff0d0, 3, 2)), 150 + Math.random() * 450);
+          // Arrows come down slowly (≈1.3 s in the air) and all land as the circle closes.
+          setTimeout(() => this.w.tracer(from, to, 0xffe0b0, 11, 1.2, 0.08, () => fx.sparks(to, 0xfff0d0, 3, 2)), Math.max(0, LEGEND.rainDelay - 1.45) * 1000 + Math.random() * 250);
         }
         break;
       }
@@ -452,10 +453,10 @@ export class ClassFx {
         const to = new THREE.Vector3(e.x2, 0.6, e.z2);
         const from = new THREE.Vector3(e.x2 - 8, 26, e.z2 - 8);
         const rock = new THREE.Mesh(this.rockGeo, this.rockMat);
-        fx.decal('circle_01', 0xff4a1a, { x: e.x2, y: 0.08, z: e.z2 }, 0, 0, e.y2 || 7, (e.y2 || 7) * 0.4, 1.1, false, 0.6);
-        fx.lob(rock, from, to, 1.1, 0);
+        fx.decal('circle_01', 0xff4a1a, { x: e.x2, y: 0.08, z: e.z2 }, 0, 0, e.y2 || 7, (e.y2 || 7) * 0.4, SKY_FALL, false, 0.6);
+        fx.lob(rock, from, to, SKY_FALL, 0);
         const dummy = new THREE.Object3D();
-        fx.custom(dummy, 1.1, (ff) => {
+        fx.custom(dummy, SKY_FALL, (ff) => {
           const p = from.clone().lerp(to, ff);
           fx.sprite({ tex: Math.random() < 0.5 ? 'flame_01' : 'fire_01', color: Math.random() < 0.5 ? 0xff7a2f : 0xffc23f, pos: p, life: 0.4, size: 2.2, size1: 0.6, spin: 4 });
         });

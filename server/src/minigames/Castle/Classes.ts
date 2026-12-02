@@ -1,4 +1,4 @@
-import { maxHpFor, parseKit, CLASSES, ELEMENT_IDS, isBoss, isClassId, type ClassId, type MonsterKind } from '@sp/shared';
+import { maxHpFor, parseKit, SKY_FALL, CLASSES, ELEMENT_IDS, isBoss, isClassId, type ClassId, type MonsterKind } from '@sp/shared';
 import type { ElementEffect, Monster } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 
@@ -481,7 +481,7 @@ export class CastleClasses {
       }
       case 'INFERNO':
         this.ctx.flash?.('METEOR', p.id, ax, az, ax, az, 0, 7);
-        this.zones.push({ kind: 'METEOR', owner: p, x: ax, z: az, r: 7, until: t + 1.1, next: t + 1.1, effects: [], n: 0 });
+        this.zones.push({ kind: 'METEOR', owner: p, x: ax, z: az, r: 7, until: t + SKY_FALL, next: t + SKY_FALL, effects: [], n: 0 });
         break;
       case 'ARTILLERY': {
         const e = this.ctx.spawnEffect?.('MARK', p.id, ax, az, 4) ?? null;

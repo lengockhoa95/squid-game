@@ -152,10 +152,16 @@ export class ElementEffectsView {
   /** The local player's id (their own shots shake the screen). */
   localId = '';
 
+  /** Bát Môn (Truyền thuyết+): the two floating fists beside a player (every frame; `on` false puts them away). */
+  gateFists(id: string, pos: THREE.Vector3, yaw: number, on: boolean): void {
+    this.mysticFx.gateFists(id, pos, yaw, on);
+  }
+
   update(dt: number, state: MatchState, gameTime: number, actorPosition: (id: string) => THREE.Vector3 | null): void {
     this.actorPos = actorPosition;
     this.monsterFx.actorPos = actorPosition;
     this.mysticFx.actorPos = actorPosition;
+    this.mysticFx.localId = this.localId;
     this.mysticFx.giant = this.giant;
     this.mysticFx.monsters = () => state.castle?.monsters ?? [];
     this.skillFx.actorPos = actorPosition;

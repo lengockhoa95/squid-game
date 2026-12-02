@@ -6,6 +6,8 @@ import { RARITIES, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared'
 import { fxTexture } from '../fx/Particles.ts';
 import { SwingTrail } from '../fx/SwingTrail.ts';
 import { tierAccent, tierRank } from '../fx/tierLook.ts';
+import { fistGeometry } from './fistGeo.ts';
+import { taijiTexture } from '../fx/taiji.ts';
 import { shurikenGeometry, shurikenMaterial } from './shurikenGeo.ts';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { PlayerModel } from './PlayerModel.ts';
@@ -209,6 +211,22 @@ function fistModel(armored: boolean): THREE.Group {
   return g;
 }
 
+/** One plane shared by every Thái Cực wheel. */
+let TAIJI_PLANE: THREE.PlaneGeometry | null = null;
+
+/**
+ * Bát Môn Độn Giáp's fist: the same rounded golden fist of khí that floats beside the master from
+ * Truyền thuyết (fingers, knuckles, thumb, a cuff) — in the weapon's own space: grip at y ≈ 0.08,
+ * knuckles towards +y, ~0.17 m across.
+ */
+function khiFistModel(): THREE.Group {
+  const g = new THREE.Group();
+  const geo = fistGeometry(false).rotateX(-Math.PI / 2).scale(0.17, 0.17, 0.17).translate(0, 0.1, 0);
+  const gold = procMat('fist-khi', () => new THREE.MeshLambertMaterial({ color: 0xffc83a, emissive: 0x6a3c00 }));
+  g.add(new THREE.Mesh(geo, gold));
+  return g;
+}
+
 /** "tint:ff5a1f:weapon-bow" → that model recoloured (boss weapons reuse the Kenney / OBJ models). */
 function tintedWeapon(model: string): THREE.Object3D | null {
   const [, hex, ...rest] = model.split(':');
@@ -303,9 +321,9 @@ function proceduralWeapon(model: string): THREE.Object3D | null {
       return g;
     }
     case 'proc:gauntlet':
-      return fistModel(true);
+      return new THREE.Group(); // empty hands: the orbs (and a Thái Cực) turn behind the back
     case 'proc:fist':
-      return fistModel(false);
+      return khiFistModel();
     case 'proc:flysword':
       return new THREE.Group(); // empty hand: the swords fan out behind the back
     case 'proc:seal': {
@@ -343,7 +361,8 @@ const WEAPON_GRIP: Record<string, { rotX: number; scale: number; gripY: number; 
   'obj:Katana': { rotX: 0.35, scale: 1.6, gripY: 0 },
   'obj:LongSword': { rotX: 0.35, scale: 1.7, gripY: 0 },
   'proc:gauntlet': { rotX: 0, scale: 1.45, gripY: 0.08 },
-  'proc:fist': { rotX: 0, scale: 1.45, gripY: 0.08 },
+  // Knuckles forward (like the floating fists): the model's +y (fingers) turned onto the character's +z.
+  'proc:fist': { rotX: Math.PI / 2, scale: 1.45, gripY: 0.08 },
   'proc:flysword': { rotX: 0, scale: 1, gripY: 0 },
   'proc:seal': { rotX: 0, scale: 1.2, gripY: 0.05 },
   'proc:shuriken': { rotX: 0, scale: 1.8, gripY: 0.1 },
@@ -434,6 +453,8 @@ class KenneyBody implements CharacterBody {
   private fanAway: number[] = [];
   /** Vạn Tượng Thần Thủ: orbs of your element floating in a ring behind the back. */
   private orbRing: THREE.Group | null = null;
+  /** Vạn Tượng Thần Thủ: the Thái Cực turning behind the ring of orbs. */
+  private taiji: THREE.Mesh | null = null;
   private orbs: THREE.Sprite[] = [];
   private orbAway: number[] = [];
   private orbNext = 0;
@@ -528,6 +549,7 @@ class KenneyBody implements CharacterBody {
     // Vạn Tượng Thần Thủ: the ring of orbs turns slowly, each orb breathes; thrown ones come back.
     if (this.orbRing) {
       this.orbRing.rotation.z += dt * 0.7;
+      if (this.taiji) this.taiji.rotation.z -= dt * 0.3; // the other way round, slower
       for (let i = 0; i < this.orbs.length; i++) {
         const o = this.orbs[i]!;
         if (this.orbAway[i]! > 0) {
@@ -602,10 +624,12 @@ class KenneyBody implements CharacterBody {
     // Oriented against the held-forward arm so the weapon points where the character faces.
     const q = this.armHold.clone().invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotX, g.rotY ?? 0, 0)));
     this.weapon.scale.setScalar(g.scale);
+    // The fist model is a left hand (thumb on the inside, towards the body): mirror it for the right hand.
+    if (model === 'proc:fist') this.weapon.scale.x *= -1;
     this.weaponScale = g.scale;
     // Thần Thoại and up: a copy in the left hand too (fists always come in pairs).
     // Fists come in pairs (both hands), like every weapon from Thần Thoại.
-    if ((tier >= 4 || model === 'proc:fist' || model === 'proc:stonefist' || model === 'proc:claw') && model !== 'proc:flysword') this.addLeft(model, g, tier);
+    if ((tier >= 4 || model === 'proc:fist' || model === 'proc:stonefist' || model === 'proc:claw') && model !== 'proc:flysword' && model !== 'proc:gauntlet') this.addLeft(model, g, tier);
     if (model === 'proc:flysword') this.addFan(tier);
     if (model === 'proc:gauntlet') this.addOrbRing(tier);
     if (this.gear.guard) this.buildGear(); // the shield moves to the back if both hands are full
@@ -850,6 +874,17 @@ class KenneyBody implements CharacterBody {
     const holder = new THREE.Group();
     holder.name = 'orbholder';
     holder.position.set(0, 0.28, -0.42); // floating a little behind the back
+    // Thái Cực (like Thiên Đế's): a yin-yang with the eight trigrams, just behind the orbs.
+    const wheelMat = new THREE.MeshBasicMaterial({ map: taijiTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.weaponMats.push(wheelMat);
+    TAIJI_PLANE ??= new THREE.PlaneGeometry(1, 1);
+    const wheel = new THREE.Mesh(TAIJI_PLANE, wheelMat);
+    wheel.scale.setScalar(1.1);
+    wheel.position.z = 0.03;
+    wheel.renderOrder = 1;
+    wheel.userData.keepLook = true; // Pháp Tướng paints every mesh gold — but not this
+    holder.add(wheel);
+    this.taiji = wheel;
     holder.add(ring);
     const radius = 0.38 + tier * 0.03;
     for (let i = 0; i < n; i++) {
@@ -932,6 +967,7 @@ class KenneyBody implements CharacterBody {
     this.fanAway = [];
     this.torso.getObjectByName('orbholder')?.removeFromParent();
     this.orbRing = null;
+    this.taiji = null;
     this.orbs = [];
     this.orbAway = [];
   }

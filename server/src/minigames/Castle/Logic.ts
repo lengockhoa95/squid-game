@@ -729,7 +729,7 @@ export class Castle implements ServerMinigame {
       return;
     }
     if (special === 'GATES') {
-      this.eightGates(p, w, roll, yaw, t);
+      this.eightGates(p, w, roll, yaw, pitch, t);
       return;
     }
     if (special === 'FLYSWORD' || special === 'SEAL' || special === 'SHURIKEN') {
@@ -1879,11 +1879,13 @@ export class Castle implements ServerMinigame {
         const cx = s.x + dx * Math.max(4, reach);
         const cz = s.z + dz * Math.max(4, reach);
         this.ctx.flash?.('SWORD_RAIN', p.id, cx, cz, cx, cz, 0, FLYSWORD_FX.rainRadius);
-        for (const b of this.alive()) {
-          if (Math.hypot(b.m.x - cx, b.m.z - cz) > FLYSWORD_FX.rainRadius + this.radius(b)) continue;
-          const r = roll();
-          this.damage(b, r.dmg * FLYSWORD_FX.rainMul * 3, p, t, { crit: r.crit, magic: true });
-        }
+        this.specials.schedule(t + FLYSWORD_FX.rainFall, (tt) => {
+          for (const b of this.alive()) {
+            if (Math.hypot(b.m.x - cx, b.m.z - cz) > FLYSWORD_FX.rainRadius + this.radius(b)) continue;
+            const r = roll();
+            this.damage(b, r.dmg * FLYSWORD_FX.rainMul * 3, p, tt, { crit: r.crit, magic: true });
+          }
+        });
       }
       return;
     }
@@ -2050,8 +2052,8 @@ export class Castle implements ServerMinigame {
       const cz = me.z;
       this.ctx.flash?.('SHURI_RAIN', p.id, cx, cz, cx, cz, me.y + 1, SHURIKEN_FX.rainR);
       const r = roll();
-      // The stars take a moment to fall.
-      this.specials.schedule(tt + 0.3, (t2) => {
+      // The stars take their time to fall.
+      this.specials.schedule(tt + SHURIKEN_FX.rainFall, (t2) => {
         for (const b of this.alive()) {
           if (Math.hypot(b.m.x - cx, b.m.z - cz) > SHURIKEN_FX.rainR + this.radius(b)) continue;
           this.damage(b, r.dmg * SHURIKEN_FX.rainMul, p, t2, { crit: r.crit, fromX: cx, fromZ: cz });
@@ -2080,7 +2082,7 @@ export class Castle implements ServerMinigame {
   }
 
   /** Bát Môn Độn Giáp: punches open gates; gate 4+ throws giant fists; gate 8 is one huge punch. */
-  private eightGates(p: GamePlayer, w: { damage: number; range: number; arc: number; cooldown: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, t: number): void {
+  private eightGates(p: GamePlayer, w: { damage: number; range: number; arc: number; cooldown: number }, roll: () => { dmg: number; crit: boolean }, yaw: number, pitch: number, t: number): void {
     const s = p.sim.state;
     const g = this.gates.get(p.id) ?? { level: 0, hits: 0, last: 0 };
     const gate = g.level;
@@ -2090,20 +2092,24 @@ export class Castle implements ServerMinigame {
     // Faster punches with each gate open.
     this.attackReady.set(p.id, t + w.cooldown * (1 - GATES_FX.speed * gate));
     if (gate >= GATES_FX.max) {
-      // Tử môn: a giant fist drops out of the sky in front (lands finalFall s later), every gate closes.
-      const cx = s.x + fx * 2.5;
-      const cz = s.z + fz * 2.5;
-      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, cx, cz, 8, GATES_FX.finalRadius);
-      this.skyDrops.push({ p, x: cx, z: cz, fromX: s.x, fromZ: s.z, radius: GATES_FX.finalRadius, mul: GATES_FX.finalMul * mul, knock: 4, roll, at: t + GATES_FX.finalFall });
-      this.gates.set(p.id, { level: 0, hits: 0, last: t });
-      this.gateChanged(p, t);
-      this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, 0, 0);
-      return;
+      // Tử môn holds while you keep punching (updateGates lets go after tuHold s of rest);
+      // every tuEvery-th punch a giant fist also drops out of the sky in front (lands finalFall s later).
+      g.last = t;
+      const n = (this.legendCount.get(`${p.id}:tu`) ?? 0) + 1;
+      this.legendCount.set(`${p.id}:tu`, n);
+      if (n % GATES_FX.tuEvery === 0) {
+        const cx = s.x + fx * 2.5;
+        const cz = s.z + fz * 2.5;
+        this.ctx.flash?.('QUYEN', p.id, s.x, s.z, cx, cz, 9, GATES_FX.finalRadius);
+        this.skyDrops.push({ p, x: cx, z: cz, fromX: s.x, fromZ: s.z, radius: GATES_FX.finalRadius, mul: GATES_FX.finalMul * mul, knock: 6, roll, at: t + GATES_FX.finalFall });
+      }
     }
     // A punch (its own effect: knuckle flash, shock ring, speed lines).
     this.ctx.flash?.('PUNCH', p.id, s.x, s.z, s.x + fx * w.range, s.z + fz * w.range, s.y + 1, gate);
     // …and a line of light from the fist, tilted left / right in turn (a flurry of crossing beams).
-    {
+    // (From Truyền thuyết the two small beams are gone: every punch throws the giant fist instead.)
+    const legendFist = p.state.weaponTier >= ULT_TIER;
+    if (!legendFist) {
       const n = (this.legendCount.get(`${p.id}:beam`) ?? 0) + 1;
       this.legendCount.set(`${p.id}:beam`, n);
       const a = yaw + (n % 2 === 0 ? GATES_BEAM.tilt : -GATES_BEAM.tilt);
@@ -2134,19 +2140,36 @@ export class Castle implements ServerMinigame {
       this.damage(b, r.dmg * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: !landed });
       landed = true;
     }
-    // Giant fist projection (gate 4 and up): a line of force straight ahead.
-    if (gate >= GATES_FX.fistAt) {
-      const len = fistReach(gate);
-      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, s.x + fx * len, s.z + fz * len, gate, GATES_FX.fistWidth);
+    // Giant fist projection (gate `fistAt` and up; from Truyền thuyết every punch, and a bigger one): a line of force straight ahead.
+    if (legendFist || gate >= GATES_FX.fistAt) {
+      const len = fistReach(gate, p.state.weaponTier);
+      const width = legendFist ? GATES_FX.fistWidthLegend : GATES_FX.fistWidth;
+      let fistHit = false;
+      // The fist flies along the aim, up or down (so it reaches bats and the dragon too).
+      const ap = Math.max(-1.2, Math.min(1.4, Number.isFinite(pitch) ? pitch : 0));
+      const cp = Math.cos(ap);
+      const ox = s.x;
+      const oy = s.y + 1;
+      const oz = s.z;
+      const ddx = fx * cp;
+      const ddy = Math.sin(ap);
+      const ddz = fz * cp;
+      // y1 = gate + the pitch squeezed into the fraction (client: floor → gate, fraction → aim angle).
+      const packed = gate + (ap + 1.2) / 2.7;
+      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, s.x + ddx * len, s.z + ddz * len, packed, width);
       for (const b of this.alive()) {
-        const dx = b.m.x - s.x;
-        const dz = b.m.z - s.z;
-        const along = dx * fx + dz * fz;
-        if (along < 0 || along > len + this.radius(b) || Math.abs(dx * fz - dz * fx) > GATES_FX.fistWidth + this.radius(b)) continue;
+        const vx = b.m.x - ox;
+        const vy = this.lineY(b, ox, oy, oz, ddx, ddy, ddz) - oy;
+        const vz = b.m.z - oz;
+        const along = vx * ddx + vy * ddy + vz * ddz;
+        if (along < 0 || along > len + this.radius(b)) continue;
+        if (Math.hypot(vx - ddx * along, vy - ddy * along, vz - ddz * along) > width + this.radius(b)) continue;
         const r = roll();
         this.damage(b, r.dmg * mul * GATES_FX.fistMul, p, t, { crit: r.crit, magic: true });
+        fistHit = true;
       }
-      landed = true;
+      // (From Truyền thuyết the fist comes with every punch, so only one that hits something counts.)
+      if (!legendFist || fistHit) landed = true;
     }
     // Only punches that land open gates.
     if (!landed) return;
@@ -2275,7 +2298,19 @@ export class Castle implements ServerMinigame {
   private updateLeaps(active: readonly GamePlayer[], t: number): void {
     for (const p of active) {
       const s = p.sim.state;
-      const gate = this.gates.get(p.id)?.level ?? 0;
+      let gate = this.gates.get(p.id)?.level ?? 0;
+      // Truyền thuyết keeps its floor of gates open from the very start.
+      const floor = this.gateFloor(p);
+      if (floor > 0 && gate < floor) {
+        const g = this.gates.get(p.id) ?? { level: 0, hits: 0, last: t };
+        g.level = floor;
+        this.gates.set(p.id, g);
+        this.gateChanged(p, t);
+        this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, floor, 0);
+        gate = floor;
+      }
+      // (Not a schema field — the player state is full. The movement step reads this plain property; the client sets the same one.)
+      (p.state as { gate?: number }).gate = gate;
       // On foot: speed from the weapon tier and open gates (kept current as weapons change).
       if (!p.state.mount) {
         const want = this.footSpeed(p);
@@ -2467,7 +2502,10 @@ export class Castle implements ServerMinigame {
   /** On-foot speed: the shield slows, each weapon tier and each open gate speeds up. */
   private footSpeed(p: GamePlayer): number {
     const g = parseKit(p.state.kit).guard;
-    return (g ? 1 - GUARDS[g].slow : 1) * (1 + TIER_SPEED * (p.state.weaponTier || 0) + GATES_SPEED * (this.gates.get(p.id)?.level ?? 0)) * this.relics.speedMul(p, this.elapsed);
+    const level = this.gates.get(p.id)?.level ?? 0;
+    const base = (g ? 1 - GUARDS[g].slow : 1) * (1 + TIER_SPEED * (p.state.weaponTier || 0) + GATES_SPEED * level) * this.relics.speedMul(p, this.elapsed);
+    // Tử môn: the fastest thing in the castle (even a shield cannot slow it below any mount).
+    return level >= GATES_FX.max ? Math.max(base, GATES_FX.tuSpeed) : base;
   }
 
   /** A gate opened or closed: new speed, and statuses already on you are shaken off. */
@@ -2477,10 +2515,28 @@ export class Castle implements ServerMinigame {
     if (this.immune(p)) this.specials.cleanse(p);
   }
 
+  /** Bát Môn from Truyền thuyết: this many gates stay open at all times (0 for everyone else). */
+  private gateFloor(p: GamePlayer): number {
+    return p.state.weapon === 'BATMON' && p.state.weaponTier >= ULT_TIER && !p.state.downed ? GATES_FX.legendFloor : 0;
+  }
+
   /** Bát Môn: gates close one by one when the punching stops. */
   private updateGates(t: number): void {
     for (const [id, g] of this.gates) {
-      if (g.level <= 0 || t - g.last < GATES_FX.decayAfter) continue;
+      if (g.level >= GATES_FX.max) {
+        // Tử môn: only a real rest (tuHold s without a punch) sends everything back to normal.
+        if (t - g.last < GATES_FX.tuHold) continue;
+        const q = this.player(id);
+        g.level = q ? this.gateFloor(q) : 0; // (Truyền thuyết rests at its floor)
+        g.hits = 0;
+        if (q) {
+          this.gateChanged(q, t);
+          this.ctx.flash?.('GATE', q.id, q.sim.state.x, q.sim.state.z, q.sim.state.x, q.sim.state.z, g.level, 0);
+        }
+        continue;
+      }
+      const floor = this.player(id) ? this.gateFloor(this.player(id)!) : 0;
+      if (g.level <= floor || t - g.last < GATES_FX.decayAfter) continue;
       g.level--;
       g.hits = 0;
       g.last = t - GATES_FX.decayAfter + 1; // the next one a second later
@@ -3264,6 +3320,18 @@ export class Castle implements ServerMinigame {
 
   private radius(b: MonsterBrain): number {
     return MONSTERS[b.m.kind as MonsterKind].radius * this.scale(b);
+  }
+
+  /**
+   * Height of a monster's body that a fist line is judged against: its centre, or — for the very
+   * tall ones (giants, Thiên Đế) — the point of the body axis nearest to the line (legs, chest, head all count).
+   */
+  private lineY(b: MonsterBrain, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
+    const h = HEIGHT[b.m.kind as MonsterKind] * this.scale(b);
+    if (h < 6) return this.centerY(b);
+    const h2 = dx * dx + dz * dz;
+    const along = h2 > 1e-6 ? ((b.m.x - ox) * dx + (b.m.z - oz) * dz) / h2 : 0;
+    return Math.max(b.m.y + 0.5, Math.min(b.m.y + h - 0.3, oy + dy * along));
   }
 
   private centerY(b: MonsterBrain): number {

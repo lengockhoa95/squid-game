@@ -404,24 +404,27 @@ export function giantOrbRadius(tier: number): number {
  * Vạn Kiếm Quy Tông (Truyền thuyết+): now and then (`merge` + `mergePerTier` per tier above) the whole
  * fan flies up, becomes one giant sword and drops on the aim `mergeFall` s later.
  */
-export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2, merge: 0.08, mergePerTier: 0.03, mergeRadius: 3.5, mergeMul: 8, mergeFall: 1.1, mergeReach: 6 } as const;
+export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2, merge: 0.08, mergePerTier: 0.03, mergeRadius: 3.5, mergeMul: 8, mergeFall: 2.5, rainFall: 2, mergeReach: 6 } as const;
 /** Phi Kiếm: swords thrown per attack by tier (more swords leave the fan at once higher up). */
 export function swordsPerThrow(tier: number): number {
   return tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
 }
 /** Phiên Thiên Ấn: falls after `fall` s; blast radius base + per tier; stun. */
-export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2, shock: 1.7, shockMul: 0.45 } as const;
+export const SEAL_FX = { fall: 2, radius: 2.6, radiusPerTier: 0.6, stun: 1.2, shock: 1.7, shockMul: 0.45 } as const;
 /** Phi Tiêu Phân Ảnh: splits after `splitAt` m into 2 + tier stars (spread), again from Truyền thuyết. */
 /**
  * Bát Môn Độn Giáp: every `hitsPerGate` punches in a row (fewer from Truyền thuyết) opens a gate;
  * each gate: +damage, faster punches; from `fistAt` punches throw a giant fist; the eighth gate lets
  * out one huge punch — a giant fist dropping slowly out of the sky, landing `finalFall` s later — and
  * closes them all. Gates close one by one after `decayAfter` s without a punch.
+ * Tử môn (the eighth) stays while you keep punching (every `tuEvery`-th punch drops the sky fist), lets go
+ * of everything after `tuHold` s of rest, and runs at `tuSpeed` — faster than any mount.
+ * From Truyền thuyết the gates never close below `legendFloor` (5): they are open from the start and rest there.
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
 /** Bát Môn: every punch also throws a line of light (tilted left / right in turn, so a flurry crosses). */
 export const GATES_BEAM = { len: 6, perGate: 0.8, width: 0.9, mul: 0.6, tilt: 0.18 } as const;
-export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 7, fistPerGate: 0.8, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9, finalFall: 0.9 } as const;
+export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 10, fistPerGate: 1.2, fistWidth: 1.5, fistWidthLegend: 2.4, fistLenLegend: 22, legendFloor: 5, tuEvery: 4, tuHold: 4, tuSpeed: 2.6, fistMul: 1.6, finalRadius: 5, finalMul: 12, finalFall: 2.2 } as const;
 /**
  * Truyền thuyết specials of the original weapons: Kiếm Khí (sword), Mưa Tên (bow), Đạn Nảy (gun),
  * Đạn Nổ Xuyên Giáp (sniper), Đạn Lửa Chùm (shotgun), Bom Chùm (hand cannon), Lốc Rìu (axe),
@@ -429,7 +432,7 @@ export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 
  */
 export const LEGEND = {
   swordWave: 8, swordWaveMul: 0.7,
-  rainEvery: 4, rainRadius: 4, rainDelay: 0.6, rainMul: 1,
+  rainEvery: 4, rainRadius: 4, rainDelay: 2, rainMul: 1,
   bounces: 2, bounceRange: 7, bounceMul: 0.6,
   boltBlast: 3, boltBlastMul: 0.8,
   pelletBurn: 0.5, pelletKnock: 1.2,
@@ -441,6 +444,8 @@ export const LEGEND = {
   sealRingSeconds: 2, sealRingDps: 0.35,
 } as const;
 /** Bát Môn: each open gate makes you this much faster; while any gate is open, no status sticks. */
+/** Everything a player calls down from the sky takes at least this long (s) to land. */
+export const SKY_FALL = 2;
 export const GATES_SPEED = 0.05;
 /** Every weapon tier runs this much faster (any weapon). */
 export const TIER_SPEED = 0.05;
@@ -450,8 +455,10 @@ export const NINJA_TIER = 2;
 export const KATANA_FX = { range: 8, rangePerTier: 1.2, width: 1.7, mul: 0.75, fan: 0.22, knock: 1.2 } as const;
 /** Katana (Truyền thuyết): every `every`-th cut, Thập Tự Trảm — two great blades of light cross in an X `at` m ahead. */
 export const CROSS_SLASH = { every: 5, at: 7, half: 6, width: 1.5, mul: 2.5 } as const;
-/** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`). */
-export function fistReach(gate: number): number {
+/** Bát Môn: how far the giant fist flies with `gate` gates open (0 below `fistAt`; from Truyền thuyết always, as far as Phi Kiếm). */
+export function fistReach(gate: number, tier = 0): number {
+  // From Truyền thuyết the giant fist comes with every punch (even with no gate open).
+  if (tier >= ULT_TIER) return GATES_FX.fistLenLegend; // flies as far as Phi Kiếm
   return gate >= GATES_FX.fistAt ? GATES_FX.fistLen + GATES_FX.fistPerGate * gate : 0;
 }
 /**
@@ -463,7 +470,7 @@ export function autoReach(weapon: WeaponId, tier: number, range: number, gate = 
   if (weapon === 'KATANA') far = KATANA_FX.range + KATANA_FX.rangePerTier * tier;
   else if (weapon === 'SWORD' && tier >= ULT_TIER) far = LEGEND.swordWave;
   else if (weapon === 'LONGSWORD' && tier >= ULT_TIER) far = GREATSWORD_FX.arcRadius + GREATSWORD_FX.arcPerTier * tier;
-  else if (weapon === 'BATMON') far = Math.max(fistReach(gate), GATES_BEAM.len + GATES_BEAM.perGate * gate);
+  else if (weapon === 'BATMON') far = Math.max(fistReach(gate, tier), tier >= ULT_TIER ? 0 : GATES_BEAM.len + GATES_BEAM.perGate * gate);
   return Math.max(range, far);
 }
 /**
@@ -488,13 +495,21 @@ export const SHURIKEN_FX = {
   marks: 3, markLife: 6, burstTier: 1, burstMul: 2.4, burstR: 2.4,
   fumaEvery: 5, fumaRange: 16, fumaWidth: 1.5, fumaSpeed: 11, fumaMul: 1.5,
   cloneTier: 4, cloneEvery: 8, cloneSeconds: 6, cloneMul: 0.5, cloneSide: 1.5,
-  rainCount: 12, rainR: 6, rainMul: 1.8, rainDelay: 0.45, rainLift: 9,
+  rainCount: 12, rainR: 6, rainMul: 1.8, rainDelay: 0.45, rainFall: 2, rainLift: 9,
 } as const;
 
 /** Súng: the double jump fires a recoil shot down (the shotgun kicks hardest). */
 const RECOIL_JUMP: Partial<Record<WeaponId, number>> = { SHOTGUN: 1.45, GUN: 1.2, CROSSBOW: 1.2, MINIGUN: 1.2, LASER: 1.2, FROSTER: 1.2, STAFF: 1.25 };
 const SWORD_JUMP = new Set<string>(['SWORD', 'KATANA', 'LONGSWORD']);
 const BATMON_JUMP = [0, 1, 2, 3, 4, 5].map((t) => ({ vy: 1.1, air: 1.3 + t * 0.15 }));
+/** Bát Môn from this gate (Cảnh): jumps are huge — a super ninja. Index = gate − `SUPER_JUMP_GATE`. */
+export const SUPER_JUMP_GATE = 6;
+const SUPER_JUMP = [2.2, 2.6, 3];
+/** Jump-height multiplier (ground and air jump) for this weapon with this many gates open (1 = normal). */
+export function superJump(weapon: string | undefined, gate = 0): number {
+  if (weapon !== 'BATMON' || gate < SUPER_JUMP_GATE) return 1;
+  return SUPER_JUMP[Math.min(SUPER_JUMP.length - 1, gate - SUPER_JUMP_GATE)]!;
+}
 /** Bát Môn from this tier (Truyền thuyết): the double jump is a leap that lands with a shockwave. */
 export const LEAP_TIER = 3;
 /**

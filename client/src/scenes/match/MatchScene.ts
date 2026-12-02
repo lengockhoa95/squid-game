@@ -7,7 +7,7 @@ import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, AVATAR, CASTLE_ELEMENTS, maxHpFor, HON_BINH_FX, ULT_TIER, NINJA_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, AVATAR, CASTLE_ELEMENTS, maxHpFor, HON_BINH_FX, ULT_TIER, NINJA_TIER, autoReach, fistReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -22,7 +22,8 @@ import { RemoteInterpolator, createSample } from '../../player/RemoteInterpolato
 import type { MatchNetAdapter, NetPlayer } from '../../network/types.ts';
 import { VIEW_LOADERS, type MinigameView, type ViewFrame } from '../../minigames/framework/MinigameView.ts';
 import { ElementEffectsView } from '../../elements/ElementEffectsView.ts';
-import { openGates } from '../../fx/MysticFx.ts';
+import { GATE_COLOR, openGates } from '../../fx/MysticFx.ts';
+import { AfterImages } from '../../fx/AfterImages.ts';
 import { debugStore } from '../../store/debug.ts';
 import { elementUi } from '../../elements/elementUi.ts';
 
@@ -332,7 +333,7 @@ class MatchScene implements GameScene {
         const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0xffe9a0).lerp(tint, 0.35), emissive: tint, emissiveIntensity: 0.55, transparent: true, opacity: 0.5, depthWrite: false });
         body.group.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (m.isMesh) {
+          if (m.isMesh && !m.userData.keepLook) {
             m.material = mat;
             m.castShadow = false;
           }
@@ -382,6 +383,8 @@ class MatchScene implements GameScene {
   /** Hold to attack: repeat at most every AUTO_MS (the server keeps the weapon's own pace). */
   private nextAuto = 0;
   private hoverT = 0;
+  /** Bát Môn from the sixth gate: afterimages behind a fast runner. */
+  private afterimages: AfterImages | null = null;
   private debugT = 0;
   private readonly hovered = new Map<string, { y: number; off: number }>();
 
@@ -404,6 +407,9 @@ class MatchScene implements GameScene {
     const weapon = isWeaponId(me.weapon) ? me.weapon : 'FIST';
     const reach = autoReach(weapon, me.weaponTier, weaponStats(weapon, me.weaponTier, parsePerks(me.perks)).range, openGates.get(this.net.localId) ?? 0);
     const chest = pos.y + 1;
+    // Bát Môn's giant fist flies along the aim (up and down too): judge targets in 3D, and aim at flyers and giants.
+    const gateNow = openGates.get(this.net.localId) ?? 0;
+    const fistWeapon = weapon === 'BATMON' && fistReach(gateNow, me.weaponTier) > 0;
     let best: { yaw: number; pitch: number } | null = null;
     let bestD = Infinity;
     state.castle.monsters.forEach((m) => {
@@ -411,11 +417,15 @@ class MatchScene implements GameScene {
       const dx = m.x - pos.x;
       const dz = m.z - pos.z;
       const flat = Math.hypot(dx, dz);
-      const r = m.kind === 'COLOSSUS' ? 2.2 : m.kind === 'TITAN_L' ? 1.7 : m.kind === 'TITAN_S' ? 0.9 : m.kind === 'DRAGON' ? 3 : m.kind === 'SPIDER_QUEEN' ? 2 : m.kind === 'WOLF_KING' ? 1.6 : m.kind === 'DARK_LORD' ? 1.2 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.5;
-      if (flat - r > reach || flat >= bestD) return;
-      const cy = m.kind === 'COLOSSUS' || m.kind === 'TITAN_L' ? m.y + (MONSTER_HEIGHT[m.kind] ?? 9) * 0.5 : m.y + (MONSTER_HEIGHT[m.kind] ?? 1.4) / 2;
-      if (!WEAPONS[weapon].ranged && Math.abs(cy - chest) > 3.5 && m.kind !== 'COLOSSUS') return; // melee can't reach a flyer
-      bestD = flat;
+      const r = m.kind === 'COLOSSUS' ? 2.2 : m.kind === 'TITAN_L' ? 1.7 : m.kind === 'TITAN_S' ? 0.9 : m.kind === 'DRAGON' ? 3 : m.kind === 'SPIDER_QUEEN' ? 2 : m.kind === 'WOLF_KING' ? 1.6 : m.kind === 'DARK_LORD' ? 1.2 : m.kind === 'THIEN_DE' ? 1.8 : m.kind === 'THIEN_KIEP' ? 1.1 : m.kind === 'MINOTAUR' || m.kind === 'SLIME_KING' ? 1.5 : 0.5;
+      const height = MONSTER_HEIGHT[m.kind] ?? 1.4;
+      let cy = m.kind === 'COLOSSUS' || m.kind === 'TITAN_L' ? m.y + (MONSTER_HEIGHT[m.kind] ?? 9) * 0.5 : m.y + height / 2;
+      // A very tall body (giants, Thiên Đế): the fist line only has to pass through it — aim level with the chest, not at its far-away middle.
+      if (fistWeapon && height > 6) cy = Math.max(m.y + 0.5, Math.min(m.y + height - 0.3, chest));
+      const dist = fistWeapon ? Math.hypot(flat, cy - chest) : flat;
+      if (dist - r > reach || dist >= bestD) return;
+      if (!WEAPONS[weapon].ranged && !fistWeapon && Math.abs(cy - chest) > 3.5 && m.kind !== 'COLOSSUS') return; // melee can't reach a flyer
+      bestD = dist;
       best = { yaw: Math.atan2(dx, dz), pitch: Math.atan2(cy - chest, Math.max(flat, 0.3)) };
     });
     if (!best) return;
@@ -610,6 +620,8 @@ class MatchScene implements GameScene {
   }
 
   dispose(): void {
+    this.afterimages?.dispose();
+    this.afterimages = null;
     for (const av of this.avatars.values()) {
       av.body.dispose();
       av.mat.dispose();
@@ -635,6 +647,8 @@ class MatchScene implements GameScene {
   private moveLooks(state: MatchState, dt: number): void {
     if (!state.castle) return;
     this.hoverT += dt;
+    this.afterimages ??= new AfterImages(this.root);
+    this.afterimages.step(dt);
     for (const [id, a] of this.actors) {
       const p = state.players.get(id);
       if (!p || !a.model.group.visible || p.downed) continue;
@@ -647,7 +661,13 @@ class MatchScene implements GameScene {
       this.hovered.set(id, { y: pos.y, off });
       const airJumps = id === this.net.localId && this.local ? (this.local.state.airJumps ?? 0) : p.airJumps;
       this.effects.moveFx.step(id, pos, dt, p.weapon, p.weaponTier, openGates.get(id) ?? 0, airJumps, !!p.mount);
+      this.effects.gateFists(id, pos, a.model.group.rotation.y, p.weapon === 'BATMON' && p.weaponTier >= ULT_TIER && !p.mount);
+      // From the sixth gate, running fast leaves four afterimages (red at Tử môn).
+      const gate = openGates.get(id) ?? 0;
+      const pace = Math.hypot(p.vx, p.vz);
+      this.afterimages.update(id, pos, a.model.group.rotation.y, pace, p.weapon === 'BATMON' && gate >= 6 && !p.mount && pace > 5, GATE_COLOR[Math.min(8, Math.max(2, gate))]!, dt, () => createCharacterBody(this.ctx.materials, p.slot, a.character));
     }
+    this.afterimages.forget((id) => this.actors.has(id));
   }
 
   /** F3: live particles / effects / monsters, twice a second while the overlay is open. */
@@ -887,6 +907,8 @@ class MatchScene implements GameScene {
       this.predictor.setNextSeq(p.lastSeq + 1);
       this.seqInitialized = true;
     }
+    // Bát Môn: the gates open (from the GATE flashes) set the jump height — the server's step reads the same plain property.
+    (p as { gate?: number }).gate = openGates.get(this.net.localId) ?? 0;
     if (!this.local || !this.localStep) {
       // NetPlayer is the live schema object, so stun/haste changes reach the wrapped step automatically.
       this.localStep = effectStep(step, this.effects.field, p, this.net.localId);
