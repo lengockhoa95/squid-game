@@ -90,7 +90,9 @@ export const KET_GIOI = { radius: 3, seconds: 3, bossMul: 0.3 } as const;
 
 /** The three newer mid bosses. */
 export const LORDS = paced({
-  queenWebEvery: 6, queenWebRange: 20, queenBroodEvery: 8, queenBrood: 3, queenBroodLate: 5,
+  queenWebEvery: 6, queenWebRange: 20,
+  /** Mạng Nhện Chúa: every few seconds she reels everyone in range to her feet and holds them `queenMassRoot` s. */
+  queenMassEvery: 16, queenMassFirst: 8, queenMassRange: 40, queenMassRoot: 5, queenBroodEvery: 8, queenBrood: 3, queenBroodLate: 5,
   wolfPounceEvery: 5, wolfPounceRange: 14, wolfPounceRadius: 2.6, wolfPounceDamage: 20, wolfHowlEvery: 12, wolfPack: 4, wolfNight: 0x0c1436,
   lordBlinkEvery: 8, lordWardEvery: 6, lordWardRange: 14, lordWardFrac: 0.3, lordRaiseEvery: 10, lordRaise: 4,
   lordBoltEvery: 2.2, lordBoltRange: 24, lordBoltSpeed: 14, lordBoltRadius: 1.6, lordBoltDamage: 16, lordStand: 11, lordMimics: 3,

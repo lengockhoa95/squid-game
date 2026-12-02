@@ -139,9 +139,9 @@ export function isGuardId(v: unknown): v is GuardId {
  * "42:2:R:WINGS:3" → kills, armour level (0–3), shield ('' = none), phụ kiện ('' = none), Thẻ Kỹ Năng
  * bought (the player state has no room for more fields).
  */
-export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | ''; acc: string; cards: number } {
-  const [k, a, g, acc, c] = (s ?? '').split(':');
-  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '', acc: acc ?? '', cards: Number(c) || 0 };
+export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | ''; acc: string; cards: number; lost: number } {
+  const [k, a, g, acc, c, l] = (s ?? '').split(':');
+  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '', acc: acc ?? '', cards: Number(c) || 0, lost: Number(l) || 0 };
 }
 /** Phụ kiện worn ("WINGS+EGGS" in the kit: as many as collected). */
 export function kitAccs(kit: { acc: string }): string[] {
@@ -152,8 +152,8 @@ export function hasAcc(kit: string | { acc: string } | undefined, id: string): b
   const k = typeof kit === 'string' || kit === undefined ? parseKit(kit) : kit;
   return kitAccs(k).includes(id);
 }
-export function formatKit(k: { kills: number; armor: number; guard: string; acc?: string; cards?: number }): string {
-  const tail = k.cards ? `:${k.acc ?? ''}:${k.cards}` : k.acc ? `:${k.acc}` : '';
+export function formatKit(k: { kills: number; armor: number; guard: string; acc?: string; cards?: number; lost?: number }): string {
+  const tail = k.lost ? `:${k.acc ?? ''}:${k.cards ?? 0}:1` : k.cards ? `:${k.acc ?? ''}:${k.cards}` : k.acc ? `:${k.acc}` : '';
   return `${k.kills}:${k.armor}:${k.guard}${tail}`;
 }
 /** Max health with this armour level. */
@@ -652,7 +652,16 @@ export const THIEN_DE = paced({
   blinkEvery: 11,
   crossEvery: 8, crossWind: 1, crossLen: 15, crossWidth: 2, crossDamage: 30,
   orbitRadius: 4, orbitDps: 10,
+  /**
+   * Coming in: small and untouchable for `introTiny` s, then everyone is drawn up to float round it
+   * (`holdRadius` m out, `holdLift` m up) for `introHold` s while it takes every Pháp Tướng for good;
+   * then it grows giant with a Hồn Pháp Tướng (one per Pháp Tướng taken, at least `soulsMin`) circling
+   * it — untouchable until every soul is broken. Each soul has `soulHp` × its health.
+   */
+  introTiny: 3, introHold: 5, holdRadius: 7, holdLift: 4, soulsMin: 2, soulHp: 0.07, soulRadius: 6.5, soulSpin: 0.5,
 } as const);
+/** Hỏa Long: a hit shuts you in a volcano — stuck `seconds` s, burning `dps`; once per `every` s each. */
+export const DRAGON_TRAP = { seconds: 3, dps: 7, every: 9, radius: 2.2 } as const;
 /** Hỏa Long, Cự Nhân, Minotaur: their phase-2 / phase-3 extras. */
 export const BOSS_FX = paced({
   dragonMeteorEvery: 1.1, dragonRingRadius: 9, dragonRingDamage: 25,
@@ -947,8 +956,9 @@ export const ECHO = { mul: 0.4, delay: 0.16 } as const;
 export const AVATAR_TIER = 5;
 /** Pháp Tướng: `slow` × attack cooldown and `heavy` × damage — fewer, much heavier blows. */
 export const AVATAR = { armor: 3, reduce: 0.3, arcRadius: 5.5, arcHalf: 1.05, lineLen: 26, lineWidth: 1.3, mul: 1.1, napeMul: 2, slow: 1.35, heavy: 1.5 } as const;
-export function hasAvatar(tier: number, armor: number): boolean {
-  return tier >= AVATAR_TIER && armor >= AVATAR.armor;
+export function hasAvatar(tier: number, armor: number, lost = 0): boolean {
+  // `lost`: Thiên Đế took it (kit.lost) — gone for the rest of the match.
+  return !lost && tier >= AVATAR_TIER && armor >= AVATAR.armor;
 }
 /** Gold to raise a weapon one tier with the shop's UPGRADE (the top two cost more). */
 export function upgradePrice(tier: number): number {

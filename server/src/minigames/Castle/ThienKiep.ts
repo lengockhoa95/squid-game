@@ -78,7 +78,7 @@ export class ThienKiep {
       if (p.state.downed || p.state.roundState !== 'ACTIVE') continue;
       const s = p.sim.state;
       const d = Math.hypot(s.x - x, s.z - z);
-      const avatar = p.state.weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor);
+      const avatar = p.state.weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor, parseKit(p.state.kit).lost);
       const sc = d - (avatar ? 60 : 0);
       if (sc < score) {
         score = sc;

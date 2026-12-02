@@ -11,7 +11,7 @@ const SPHERE_COLOR = [0xd0b0ff, 0xc9a27e, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xff7a2f
 const ONE_SHOT = new Set([
   'ROCK_THROW', 'ROCK_HIT', 'BOMB_DROP', 'WEB', 'HEAL_PULSE', 'BURROW', 'EMERGE', 'ECHO', 'KING', 'SOUL_BURST',
   'THORNS', 'UNDYING', 'GRAB', 'TITAN_THROW', 'KICK', 'CHUNK_THROW', 'SHARK_LEAP', 'BRIDGE', 'BLOCK',
-  'TD_SWEEP_WARN', 'TD_SWEEP', 'TD_CROSS', 'FIRE_RING', 'SHOCK_RING', 'AXE_SPIN',
+  'TD_SWEEP_WARN', 'TD_SWEEP', 'TD_CROSS', 'TD_PULL', 'TD_STEAL', 'TD_GROW', 'FIRE_RING', 'SHOCK_RING', 'AXE_SPIN',
 ]);
 
 /**
@@ -207,6 +207,52 @@ export class MonsterFx {
         fx.arc({ x: e.x, y: y - 1.2, z: e.z }, yaw, r * 0.5, r * 1.05, 1.3, 0, 0xffffff, 0.25, true);
         const me = this.actorPos(localId);
         if (me && Math.hypot(me.x - e.x, me.z - e.z) < r + 3) shake(0.35);
+        break;
+      }
+      case 'TD_PULL': {
+        // Thiên Đế draws everyone up: a golden vortex round it, rays reaching out, the ground glowing.
+        const r = e.y2 || 7;
+        const y = (e.y1 || 1.5) + 1;
+        fx.decal('magic_01', 0xffd24a, { x: e.x, y: 0.1, z: e.z }, 0, 0, r * 0.5, r * 2.6, 5, true, 0.7);
+        fx.decal('circle_01', 0xffe9a0, { x: e.x, y: 0.08, z: e.z }, 0, 0, r * 3, r * 0.5, 1.2, false, 0.8);
+        let next = 0;
+        fx.custom(new THREE.Object3D(), 5, (_f, _dt, age) => {
+          if (age < next) return;
+          next = age + 0.08;
+          for (let k = 0; k < 3; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const d = r * (0.8 + Math.random() * 0.8);
+            fx.sprite({ tex: 'twirl_01', color: Math.random() < 0.5 ? 0xffd24a : 0xfff4c0, pos: { x: e.x + Math.cos(a) * d, y: y + Math.random() * 5, z: e.z + Math.sin(a) * d }, vel: { x: -Math.cos(a) * d * 0.8 - Math.sin(a) * 4, y: 1, z: -Math.sin(a) * d * 0.8 + Math.cos(a) * 4 }, life: 0.7, size: 1.2, size1: 0.3, spin: 5, opacity: 0.8 });
+          }
+        });
+        fx.sprite({ tex: 'light_01', color: 0xffd24a, pos: { x: e.x, y: y + 2, z: e.z }, life: 0.6, size: 4, size1: 14, opacity: 0.8 });
+        shake(0.3);
+        break;
+      }
+      case 'TD_STEAL': {
+        // A Pháp Tướng torn away: a golden figure of light flies from the player into Thiên Đế.
+        const from = new THREE.Vector3(e.x, e.y1 || 2, e.z);
+        const to = new THREE.Vector3(e.x2, e.y2 || 4, e.z2);
+        this.w.ribbon(from, to, 0xffd24a, 1.6, 1.2, 0.3, 'tail');
+        this.w.ribbon(from, to, 0xffffff, 0.5, 1, 0.3, 'tail');
+        const orb = new THREE.Object3D();
+        fx.custom(orb, 1, (f) => {
+          const p = from.clone().lerp(to, f * f);
+          fx.sprite({ tex: 'light_01', color: 0xffd24a, pos: p, life: 0.25, size: 3.5 * (1 - f * 0.5), size1: 1, opacity: 0.9 });
+          if (Math.random() < 0.5) fx.sprite({ tex: 'star_01', color: 0xffffff, pos: p, vel: { x: (Math.random() - 0.5) * 3, y: Math.random() * 2, z: (Math.random() - 0.5) * 3 }, life: 0.5, size: 0.6, size1: 0.1, spin: 4 });
+        });
+        fx.sprite({ tex: 'star_01', color: 0xffd24a, pos: from, life: 0.5, size: 2, size1: 6, spin: 3 });
+        break;
+      }
+      case 'TD_GROW': {
+        // Thiên Đế grows giant (or its last soul breaks): a blinding burst and a shock ring.
+        const r = e.y2 || 9;
+        const y = (e.y1 || 1.5) + 4;
+        fx.sprite({ tex: 'light_01', color: 0xffffff, pos: { x: e.x, y, z: e.z }, life: 0.5, size: r, size1: r * 3, opacity: 0.9 });
+        fx.sprite({ tex: 'star_01', color: 0xffd24a, pos: { x: e.x, y, z: e.z }, life: 0.7, size: r * 0.8, size1: r * 2.6, spin: 2 });
+        fx.decal('circle_01', 0xffd24a, { x: e.x, y: 0.1, z: e.z }, 0, 0, 1, r * 4, 0.7, true, 0.9);
+        this.w.fist.impact(new THREE.Vector3(e.x, 1, e.z), 0xffd24a, r * 0.5, 2);
+        shake(0.5);
         break;
       }
       case 'TD_CROSS': {

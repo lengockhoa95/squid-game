@@ -36,9 +36,13 @@ const MONSTER_TOP: Record<string, number> = {
 const ELITE_COLOR: Record<string, number> = {
   FAST: 0xffd23f, ARMOR: 0x9fb3d6, EXPLODE: 0xff5a2f, GIANT: 0xc77dff,
   REGEN: 0x5aff8a, THORNS: 0xff8a3a, CLOAK: 0x8a7bff, SPLIT: 0x3affe0, UNDYING: 0xff2a4a,
+  /** Thiên Đế's Hồn Pháp Tướng. */
+  SOUL: 0xffd24a,
 };
 
 interface MonsterEntity {
+  /** Drawn size, easing towards `scale` (Thiên Đế grows from small). */
+  drawScale?: number;
   /** Positioned holder (HP bar lives here, unrotated); the model inside it turns with the monster. */
   holder: THREE.Group;
   model: MonsterModel;
@@ -316,7 +320,7 @@ class CastleView implements MinigameView {
           this.fx.sprite({ tex: 'smoke_01', color: 0x7a5a3a, pos: { x: mon.x + (Math.random() - 0.5) * 0.6, y: 0.2, z: mon.z + (Math.random() - 0.5) * 0.6 }, vel: { x: 0, y: 1, z: 0 }, life: 0.6, size: 0.5, size1: 1.1, additive: false, opacity: 0.8 });
         }
         // Hồn Ma: see-through until it shows itself to attack.
-        if (e.kind === 'GHOST') e.model.setOpacity(mon.state === 'ATTACK' || mon.state === 'DIE' ? 0.95 : 0.3);
+        if (e.kind === 'GHOST') e.model.setOpacity(mon.elite === 'SOUL' || mon.state === 'ATTACK' || mon.state === 'DIE' ? 0.95 : 0.3);
         else if (mon.elite === 'CLOAK') e.model.setOpacity(mon.fx === 'C' ? 0.18 : 1);
         // Pháp Sư's ward: a violet bubble.
         const warded = mon.fx === 'W';
@@ -326,7 +330,16 @@ class CastleView implements MinigameView {
           e.ward.scale.setScalar((MONSTER_TOP[e.kind] ?? 1.5) * 0.65);
           g.add(e.ward);
         }
-        if (e.ward) e.ward.visible = warded && mon.state !== 'DIE';
+        if (e.ward) {
+          e.ward.visible = warded && mon.state !== 'DIE';
+          const ws = e.drawScale ?? e.scale;
+          e.ward.position.y = (MONSTER_TOP[e.kind] ?? 1.5) * 0.45 * ws;
+          e.ward.scale.setScalar((MONSTER_TOP[e.kind] ?? 1.5) * 0.65 * ws);
+        }
+        // Hồn Pháp Tướng: golden sparks streaming off it.
+        if (mon.elite === 'SOUL' && mon.state !== 'DIE' && Math.random() < dt * 16) {
+          this.fx.sprite({ tex: 'star_01', color: Math.random() < 0.5 ? 0xffd24a : 0xffffff, pos: { x: mon.x + (Math.random() - 0.5) * 1.6, y: mon.y + Math.random() * 2.6, z: mon.z + (Math.random() - 0.5) * 1.6 }, vel: { x: 0, y: 1.5, z: 0 }, life: 0.6, size: 0.4, size1: 0.05, spin: 4 });
+        }
         // Poisoned: green bubbles.
         if (mon.fx === 'P' && Math.random() < dt * 8) {
           this.fx.sprite({ tex: 'circle_01', color: 0x8aff5a, pos: { x: g.position.x + (Math.random() - 0.5) * 0.5, y: g.position.y + 0.5 + Math.random() * 0.5, z: g.position.z + (Math.random() - 0.5) * 0.5 }, vel: { x: 0, y: 1, z: 0 }, life: 0.5, size: 0.25, size1: 0.05 });
@@ -371,7 +384,7 @@ class CastleView implements MinigameView {
         const look = `${mon.elite}|${mon.enraged}|${mon.fx}|${mon.phase}`;
         if (look !== e.look) {
           e.look = look;
-          e.scale = mon.elite === 'GIANT' ? 1.8 : mon.elite ? 1.35 : 1;
+          e.scale = mon.elite === 'TINY' ? 0.28 : mon.elite === 'SOUL' ? 1.5 : mon.elite === 'GIANT' ? 1.8 : mon.elite ? 1.35 : 1;
           // Boss phases: a little bigger each phase.
           if (isBoss(e.kind)) e.scale *= 1 + 0.08 * Math.max(0, (mon.phase || 1) - 1);
           const color = ELITE_COLOR[mon.elite] ?? 0xff3b3b;
@@ -379,8 +392,8 @@ class CastleView implements MinigameView {
           if (mon.fx === 'F') e.model.tint(0xbfefff, 0.7);
           else if (mon.fx === 'S') e.model.tint(0x8fe3ff, 0.3);
           else if (mon.fx === 'P') e.model.tint(0x7aff4a, 0.35);
-          else e.model.tint(color, mon.elite ? 0.3 : 0);
-          e.model.glow(mon.enraged ? 0xff2a1a : mon.fx === 'B' ? 0xff6a1a : color, mon.enraged ? 0.6 : mon.fx === 'B' ? 0.45 : mon.elite ? 0.35 : 0);
+          else e.model.tint(color, mon.elite && mon.elite !== 'TINY' ? (mon.elite === 'SOUL' ? 0.6 : 0.3) : 0);
+          e.model.glow(mon.enraged ? 0xff2a1a : mon.fx === 'B' ? 0xff6a1a : color, mon.enraged ? 0.6 : mon.fx === 'B' ? 0.45 : mon.elite === 'SOUL' ? 0.8 : mon.elite && mon.elite !== 'TINY' ? 0.35 : 0);
         }
         // Hit flash: white for a blink, then back to its normal look.
         if (e.flashT > 0) {
@@ -403,7 +416,8 @@ class CastleView implements MinigameView {
           this.fx.smoke(mid, boss ? 4 : 1.4, boss ? 10 : 4);
         }
         e.punch = Math.max(0, e.punch - dt);
-        e.model.root.scale.setScalar(e.scale * (1 + e.punch));
+        e.drawScale = e.drawScale === undefined ? e.scale : e.drawScale + (e.scale - e.drawScale) * Math.min(1, dt * 2.5);
+        e.model.root.scale.setScalar(e.drawScale * (1 + e.punch));
         const top = (MONSTER_TOP[e.kind] ?? 1.5) * e.scale + 0.1;
         const width = boss ? 3 : 1;
         const hp = Math.max(0, mon.hp / (mon.maxHp || 1));

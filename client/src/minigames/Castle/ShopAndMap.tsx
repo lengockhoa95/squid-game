@@ -169,7 +169,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             {vi.castleShop} · ◉ {v.gold}
             <button type="button" className="shop-close" aria-label={vi.castleShopClose} onClick={toggleShop}>✕</button>
           </h3>
-          <p className={`shop-hint ${hasAvatar(v.tier, kit.armor) ? 'is-on' : ''}`}>✦ {hasAvatar(v.tier, kit.armor) ? vi.castleAvatarOn : vi.castleAvatarHint}</p>
+          <p className={`shop-hint ${hasAvatar(v.tier, kit.armor, kit.lost) ? 'is-on' : ''}`}>✦ {hasAvatar(v.tier, kit.armor, kit.lost) ? vi.castleAvatarOn : vi.castleAvatarHint}</p>
           <div className="shop-body">
           <section className="shop-col">
           <h4>{vi.castleShopHeld}</h4>

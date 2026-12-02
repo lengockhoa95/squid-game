@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, DRAGON_TRAP, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -226,6 +226,9 @@ export class Castle implements ServerMinigame {
   private readonly heat = new Map<string, { start: number; last: number }>();
   private readonly iceFields: Array<{ x: number; z: number; until: number }> = [];
   private readonly sealRings: Array<{ p: GamePlayer; x: number; z: number; r: number; dmg: number; until: number }> = [];
+  /** Hỏa Long's volcano traps burning people. */
+  private readonly traps: Array<{ p: GamePlayer; until: number; next: number }> = [];
+  private readonly trapReady = new Map<string, number>();
   /** Falling from the sky, landing at `at`: Tử môn's giant fist, Vạn Kiếm Quy Tông's giant sword. */
   private readonly skyDrops: Array<{ p: GamePlayer; x: number; z: number; fromX: number; fromZ: number; radius: number; mul: number; knock: number; roll: () => { dmg: number; crit: boolean }; at: number }> = [];
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
@@ -414,6 +417,7 @@ export class Castle implements ServerMinigame {
       los: (ax, ay, az, bx, by, bz) => this.los(ax, ay, az, bx, by, bz),
       immune: (p) => this.immune(p),
       webProof: (p) => this.relics.webProof(p),
+      banner: (text, t, seconds) => this.banner(text, t, seconds),
     };
     this.specials = new CastleSpecials(specialHost);
     this.lords = new CastleLords({ ...specialHost, schedule: (at, run) => this.specials.schedule(at, run) });
@@ -506,7 +510,7 @@ export class Castle implements ServerMinigame {
       if (king >= 2) this.echoes.push({ id, at: t + KING.delay * 2, yaw, pitch, mul, side: 1 });
     }
     // Pháp Tướng: the giant double repeats it in giant size.
-    if (!this.echoing && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor) && weapon !== 'FIST') this.avatarStrike(p, weapon, yaw, pitch, t);
+    if (!this.echoing && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor, parseKit(p.state.kit).lost) && weapon !== 'FIST') this.avatarStrike(p, weapon, yaw, pitch, t);
   }
 
   /** Thần Thoại echoes due now: replay the attack (ECHO.mul damage), without touching the cooldown. */
@@ -678,7 +682,7 @@ export class Castle implements ServerMinigame {
     const perks = parsePerks(p.state.perks);
     const w = weaponStats(weapon, p.state.weaponTier, perks);
     // Pháp Tướng: slower, much heavier blows (you feel the giant's weight).
-    if (weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor)) {
+    if (weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor, parseKit(p.state.kit).lost)) {
       w.cooldown *= AVATAR.slow;
       w.damage *= AVATAR.heavy;
     }
@@ -2738,6 +2742,7 @@ export class Castle implements ServerMinigame {
     this.updateEchoes(t);
     this.updateSeals(t);
     this.updateSkyDrops(t);
+    this.updateTraps(t);
     this.updateNinjaClones(t);
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
@@ -3194,7 +3199,7 @@ export class Castle implements ServerMinigame {
   private thienKiep(t: number): void {
     const st = this.state;
     if (isBossWave(st.wave, this.waves) || st.wave - this.kiepWave < KIEP_EVERY) return;
-    const holder = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor));
+    const holder = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor, parseKit(p.state.kit).lost));
     if (!holder) return;
     this.kiepWave = st.wave;
     const n = KIEP_FIRST + this.kiepTimes;
@@ -3633,7 +3638,10 @@ export class Castle implements ServerMinigame {
       for (const p of players) {
         const ps = p.sim.state;
         if (Math.hypot(ps.x - m.x, ps.z - m.z) > DRAGON.landRadius || Math.abs(ps.y - m.y) > 2) continue;
-        this.hurt(p, DRAGON.landDamage, m.x, m.z, t, 11, 0.6);
+        {
+          this.hurt(p, DRAGON.landDamage, m.x, m.z, t, 11, 0.6);
+          this.dragonTrap(p, t);
+        }
       }
       // Phase 3: the landing bursts into a ring of fire.
       if ((m.phase || 1) >= 3) {
@@ -3641,7 +3649,10 @@ export class Castle implements ServerMinigame {
         for (const p of players) {
           const ps = p.sim.state;
           if (Math.hypot(ps.x - m.x, ps.z - m.z) > BOSS_FX.dragonRingRadius || Math.abs(ps.y - m.y) > 3) continue;
+          {
           this.hurt(p, BOSS_FX.dragonRingDamage, m.x, m.z, t, 12, 0.6);
+          this.dragonTrap(p, t);
+        }
         }
       }
     }
@@ -3666,7 +3677,10 @@ export class Castle implements ServerMinigame {
           const pdist = Math.hypot(px, pz);
           if (pdist > DRAGON.breathRange || t < p.state.stunUntil || Math.abs(ps.y - m.y) > 3) continue;
           const ang = Math.acos(Math.max(-1, Math.min(1, (px * Math.sin(b.breathYaw!) + pz * Math.cos(b.breathYaw!)) / (pdist || 1))));
-          if (ang < DRAGON.breathArc) this.hurt(p, PLAYER_HP.breath, m.x, m.z, t, 12, 1.4);
+          if (ang < DRAGON.breathArc) {
+            this.hurt(p, PLAYER_HP.breath, m.x, m.z, t, 12, 1.4);
+            this.dragonTrap(p, t);
+          }
         }
       } else {
         m.state = 'LAND';
@@ -3812,6 +3826,38 @@ export class Castle implements ServerMinigame {
   }
 
   /** Dragon fireballs land: a blast where the ring was. */
+  /** Hỏa Long's hit shuts you in a volcano: stuck where you are, burning (once per DRAGON_TRAP.every s). */
+  private dragonTrap(p: GamePlayer, t: number): void {
+    if (p.state.downed || this.immune(p) || this.god.has(p.id) || t < (this.trapReady.get(p.id) ?? 0)) return;
+    this.trapReady.set(p.id, t + DRAGON_TRAP.every);
+    const s = p.sim.state;
+    p.state.hookX = s.x;
+    p.state.hookY = s.y;
+    p.state.hookZ = s.z;
+    p.state.hookUntil = t + DRAGON_TRAP.seconds;
+    p.state.stunUntil = Math.max(p.state.stunUntil || 0, t + DRAGON_TRAP.seconds);
+    const e = this.ctx.spawnEffect?.('E_VOLCANO', p.id, s.x, s.z, DRAGON_TRAP.seconds);
+    if (e) {
+      e.y = s.y;
+      e.y2 = DRAGON_TRAP.radius;
+    }
+    this.traps.push({ p, until: t + DRAGON_TRAP.seconds, next: t + 0.5 });
+  }
+
+  private updateTraps(t: number): void {
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const tr = this.traps[i]!;
+      if (t >= tr.until || tr.p.state.downed || tr.p.state.roundState !== 'ACTIVE') {
+        this.traps.splice(i, 1);
+        continue;
+      }
+      if (t < tr.next) continue;
+      tr.next = t + 0.5;
+      const s = tr.p.sim.state;
+      this.hurt(tr.p, DRAGON_TRAP.dps * 0.5, s.x, s.z, t, 0, 0);
+    }
+  }
+
   private updateFireballs(t: number, players: readonly GamePlayer[]): void {
     for (let i = this.fireballs.length - 1; i >= 0; i--) {
       const f = this.fireballs[i]!;
@@ -3822,7 +3868,10 @@ export class Castle implements ServerMinigame {
       for (const p of players) {
         const ps = p.sim.state;
         if (Math.hypot(ps.x - f.x, ps.z - f.z) > DRAGON.fireballRadius || Math.abs(ps.y - f.y) > 2.5) continue;
-        this.hurt(p, DRAGON.fireballDamage, f.x, f.z, t, 9, 0.6);
+        {
+          this.hurt(p, DRAGON.fireballDamage, f.x, f.z, t, 9, 0.6);
+          this.dragonTrap(p, t);
+        }
       }
     }
   }
@@ -4203,7 +4252,7 @@ export class Castle implements ServerMinigame {
       if (poisoned) this.damage(b, GEM_FX.poisonDps * (b.poisonStacks ?? 1) * dt * (1 + this.state.wave * 0.1), b.poisonBy!, t, { magic: true });
       else b.poisonStacks = 0;
       if (b.m.state === 'DIE') continue;
-      b.m.fx = b.elite === 'CLOAK' && (b.sp?.cloak ?? 0) > t ? 'C' : (b.ward ?? 0) > 0 ? 'W' : t < b.stunUntil && b.frostUntil > t ? 'F' : t < b.burnUntil ? 'B' : poisoned ? 'P' : t < b.frostUntil ? 'S' : '';
+      b.m.fx = b.elite === 'CLOAK' && (b.sp?.cloak ?? 0) > t ? 'C' : (b.ward ?? 0) > 0 || b.sp?.immune ? 'W' : t < b.stunUntil && b.frostUntil > t ? 'F' : t < b.burnUntil ? 'B' : poisoned ? 'P' : t < b.frostUntil ? 'S' : '';
     }
   }
 
@@ -4466,7 +4515,7 @@ export class Castle implements ServerMinigame {
     // Giáp: less damage from the second level.
     if (kit.armor > 0) amount *= 1 - ARMOR[kit.armor - 1]!.reduce;
     // Pháp Tướng takes part of every hit.
-    if (hasAvatar(p.state.weaponTier, kit.armor)) amount *= 1 - AVATAR.reduce;
+    if (hasAvatar(p.state.weaponTier, kit.armor, kit.lost)) amount *= 1 - AVATAR.reduce;
     // Khiên: blocks part of what comes from the front.
     if (kit.guard && (fromX !== p.sim.state.x || fromZ !== p.sim.state.z)) {
       const s0 = p.sim.state;

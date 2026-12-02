@@ -1930,6 +1930,89 @@ describe('Castle (Thủ Thành)', () => {
     expect(match.castle!.monsters.some((m) => m.kind === 'SPIDERLING')).toBe(true);
   });
 
+  it('Mạng Nhện Chúa: she reels every player in range to her feet and holds them there', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { LORDS, MAP, sidePoint } = await import('@sp/shared');
+    const { ctx, players } = makeContext(3);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    let t = run(game, players, 0, 0.1);
+    const q = (game as unknown as Spawner).spawn('SPIDER_QUEEN', t, 3, 0, sidePoint(0, MAP.wallOut + 6, 6));
+    t = run(game, players, t, LORDS.queenMassFirst + 0.3);
+    const held = players.filter((p) => p.state.hookUntil > t + LORDS.queenMassRoot - 1.5 && p.state.stunUntil > t + LORDS.queenMassRoot - 1.5);
+    expect(held.length).toBe(players.length);
+    for (const p of players) expect(Math.hypot(p.state.hookX - q.m.x, p.state.hookZ - q.m.z)).toBeLessThan(6);
+  });
+
+  it('Hỏa Long: a hit shuts you in a volcano — stuck and burning; not again for a while', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { DRAGON_TRAP } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const spawned: string[] = [];
+    (ctx as { spawnEffect?: (kind: string) => null }).spawnEffect = (kind) => {
+      spawned.push(kind);
+      return null;
+    };
+    const p = players[0]!;
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as { dragonTrap(p: unknown, t: number): void };
+    const hp = p.state.hp;
+    g.dragonTrap(p, t);
+    expect(spawned).toContain('E_VOLCANO');
+    expect(p.state.hookUntil).toBeCloseTo(t + DRAGON_TRAP.seconds, 3);
+    t = run(game, players, t, DRAGON_TRAP.seconds);
+    expect(p.state.hp).toBeLessThan(hp);
+    spawned.length = 0;
+    g.dragonTrap(p, t);
+    expect(spawned).not.toContain('E_VOLCANO'); // cooling down
+  });
+
+  it('Thiên Đế comes in small and untouchable, floats everyone round it taking every Pháp Tướng, then grows with souls that must break first', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { THIEN_DE, hasAvatar, parseKit, formatKit } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(2);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const [a, b] = players as [typeof players[0], typeof players[0]];
+    a.state.weapon = 'SWORD';
+    a.state.weaponTier = 5;
+    a.state.bag = 'SWORD:5';
+    a.state.kit = formatKit({ ...parseKit(a.state.kit), armor: 3 });
+    expect(hasAvatar(a.state.weaponTier, 3, parseKit(a.state.kit).lost)).toBe(true);
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o: object): void };
+    const td = g.spawn('THIEN_DE', t, 1, 0, { x: 30, z: 40 });
+    t = run(game, players, t, 0.5);
+    const mon = match.castle!.monsters.find((m) => m.kind === 'THIEN_DE')!;
+    expect(mon.elite).toBe('TINY');
+    const hp0 = td.m.hp;
+    g.damage(td, 100, a, t, {});
+    expect(td.m.hp).toBe(hp0); // untouchable while small
+    t = run(game, players, t, THIEN_DE.introTiny);
+    // Floating round it; the Pháp Tướng is gone for good.
+    for (const p of players) {
+      expect(p.state.hookUntil).toBeGreaterThan(t);
+      expect(Math.hypot(p.state.hookX - td.m.x, p.state.hookZ - td.m.z)).toBeCloseTo(THIEN_DE.holdRadius, 0);
+    }
+    expect(parseKit(a.state.kit).lost).toBe(1);
+    expect(hasAvatar(a.state.weaponTier, parseKit(a.state.kit).armor, parseKit(a.state.kit).lost)).toBe(false);
+    t = run(game, players, t, THIEN_DE.introHold);
+    expect(mon.elite).toBe('');
+    const souls = (game as unknown as { brains: Array<{ m: { elite: string; hp: number; state: string } }> }).brains.filter((x) => x.m.elite === 'SOUL');
+    expect(souls.length).toBe(Math.max(THIEN_DE.soulsMin, 1));
+    g.damage(td, 100, a, t, {});
+    expect(td.m.hp).toBe(hp0); // the souls still stand
+    for (const s of souls) g.damage(s, 1e9, b, t, { ult: true });
+    t = run(game, players, t, 0.2);
+    g.damage(td, 100, a, t, {});
+    expect(td.m.hp).toBeLessThan(hp0);
+  });
+
   it('Lang Vương pounces on you and howls up a pack; at phase 2 the night falls', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MAP, sidePoint } = await import('@sp/shared');
@@ -2282,7 +2365,8 @@ describe('Castle (Thủ Thành)', () => {
       return null;
     };
     let t = run(game, players, 0, 0.1);
-    const td = g.spawn('THIEN_DE', t, 1, 2, { x: 30, z: 26 }) as unknown as { m: { y: number; hp: number; maxHp: number; phase: number } };
+    const td = g.spawn('THIEN_DE', t, 1, 2, { x: 30, z: 26 }) as unknown as { m: { y: number; hp: number; maxHp: number; phase: number }; sp?: Record<string, number> };
+    td.sp = { born: -100, held: 1, grown: 1 }; // past its entrance (tested on its own), no souls
     t = run(game, players, t, 0.2);
     expect(td.m.y).toBeGreaterThan(1);
     t = run(game, players, t, 4);

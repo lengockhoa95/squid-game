@@ -1,4 +1,4 @@
-import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, THIEN_DE as TD, isBoss, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
+import { KEEP, MAP, MOAT, MONSTERS, PLAYER_HP, SPECIALS as SP, TITAN, WOLF_PACK, THIEN_DE as TD, formatKit, hasAvatar, isBoss, parseKit, sideFrame, sidePoint, type MonsterKind } from '@sp/shared';
 import type { CastleState } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 import type { MonsterBrain } from './Logic.ts';
@@ -26,6 +26,7 @@ export interface SpecialHost {
   immune(p: GamePlayer): boolean;
   /** Áo Choàng Tơ: webs do not stick. */
   webProof(p: GamePlayer): boolean;
+  banner(text: string, t: number, seconds: number): void;
 }
 
 interface Shot {
@@ -94,6 +95,7 @@ export class CastleSpecials {
   damageMul(b: MonsterBrain, t: number, from?: { x: number; z: number }, ult = false): number {
     const m = b.m;
     if (m.state === 'BURROW') return 0;
+    if (b.sp?.immune) return 0; // Thiên Đế: small, or its souls still stand
     if (m.kind === 'GHOST' && t >= (b.sp?.reveal ?? 0) && !ult) return SP.ghostHiddenMul;
     if (m.kind === 'YETI' && from && !ult) {
       const ax = from.x - m.x;
@@ -230,6 +232,7 @@ export class CastleSpecials {
     const phase = m.phase || 1;
     const rush = phase >= 3 ? 0.65 : phase >= 2 ? 0.8 : 1;
     m.y = TD.hover + Math.sin(t * 1.6) * 0.3;
+    if (this.tdIntro(b, t)) return;
     const alive = players.filter((p) => !p.state.downed);
     let prey: GamePlayer | null = null;
     let best = 99;
@@ -395,6 +398,90 @@ export class CastleSpecials {
   }
 
   private readonly tdOrbit = new Map<MonsterBrain, import('@sp/shared/schema').ElementEffect | null>();
+  /** Thiên Đế's Hồn Pháp Tướng (it takes no damage while any stands). */
+  private readonly tdSouls = new Map<MonsterBrain, MonsterBrain[]>();
+
+  /**
+   * Thiên Đế coming in: small and untouchable; then everyone floats round it while it takes every
+   * Pháp Tướng for good; then it grows giant, its souls circling it. True while it does nothing else.
+   */
+  private tdIntro(b: MonsterBrain, t: number): boolean {
+    const h = this.host;
+    const m = b.m;
+    const sp = b.sp!;
+    sp.born ??= t;
+    const age = t - sp.born;
+    const people = h.ctx.players.filter((p) => p.state.roundState === 'ACTIVE' && !p.state.downed);
+    if (age < TD.introTiny + TD.introHold) {
+      sp.immune = 1;
+      m.elite = 'TINY';
+      m.state = 'ATTACK';
+      if (age < TD.introTiny) return true;
+      if (!sp.held) {
+        // Everyone is drawn up to it, and every Pháp Tướng is torn away into it.
+        sp.held = 1;
+        h.ctx.flash?.('TD_PULL', '', m.x, m.z, m.x, m.z, m.y, TD.holdRadius);
+        let taken = 0;
+        for (const p of h.ctx.players) {
+          if (p.state.roundState !== 'ACTIVE') continue;
+          const kit = parseKit(p.state.kit);
+          if (p.state.weapon === 'FIST' || !hasAvatar(p.state.weaponTier, kit.armor, kit.lost)) continue;
+          kit.lost = 1;
+          p.state.kit = formatKit(kit);
+          taken++;
+          h.ctx.flash?.('TD_STEAL', p.id, p.sim.state.x, p.sim.state.z, m.x, m.z, p.sim.state.y + 2, m.y + 3);
+        }
+        sp.taken = taken;
+        h.banner(taken > 0 ? `☯ THIÊN ĐẾ ĐOẠT ${taken} PHÁP TƯỚNG!` : '☯ THIÊN ĐẾ GIÁNG LÂM!', t, 3);
+      }
+      // Floating round it in a slow ring.
+      people.forEach((p, i) => {
+        if (h.immune(p)) return;
+        const a = (i / Math.max(1, people.length)) * Math.PI * 2 + age * 0.6;
+        p.state.hookX = m.x + Math.cos(a) * TD.holdRadius;
+        p.state.hookY = m.y + TD.holdLift;
+        p.state.hookZ = m.z + Math.sin(a) * TD.holdRadius;
+        p.state.hookUntil = t + 0.3;
+        p.state.stunUntil = Math.max(p.state.stunUntil || 0, t + 0.3);
+      });
+      return true;
+    }
+    if (!sp.grown) {
+      // It grows giant; the souls of the Pháp Tướng it took circle it.
+      sp.grown = 1;
+      m.elite = '';
+      for (const p of people) p.state.hookUntil = Math.min(p.state.hookUntil || 0, t);
+      h.ctx.flash?.('TD_GROW', '', m.x, m.z, m.x, m.z, m.y, 9);
+      const n = Math.max(TD.soulsMin, sp.taken ?? 0);
+      const souls: MonsterBrain[] = [];
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const s = h.spawn('GHOST', t, 1, b.side, { x: m.x + Math.cos(a) * TD.soulRadius, z: m.z + Math.sin(a) * TD.soulRadius });
+        s.m.maxHp = s.m.hp = Math.round(m.maxHp * TD.soulHp);
+        s.m.elite = 'SOUL';
+        s.sp = { ...(s.sp ?? {}), reveal: Number.MAX_SAFE_INTEGER, soul: 1 };
+        souls.push(s);
+      }
+      this.tdSouls.set(b, souls);
+      h.banner(`☯ Phá ${n} Hồn Pháp Tướng thì Thiên Đế mới mất máu!`, t, 3.5);
+    }
+    const souls = (this.tdSouls.get(b) ?? []).filter((s) => s.m.state !== 'DIE' && s.m.hp > 0);
+    this.tdSouls.set(b, souls);
+    souls.forEach((s, k) => {
+      const a = (k / souls.length) * Math.PI * 2 + t * TD.soulSpin;
+      s.m.x = m.x + Math.cos(a) * TD.soulRadius;
+      s.m.z = m.z + Math.sin(a) * TD.soulRadius;
+      s.m.y = m.y + 2.5;
+      s.m.yaw = a + Math.PI;
+      s.stunUntil = t + 1; // they only circle
+    });
+    if (sp.immune && souls.length === 0) {
+      sp.immune = 0;
+      h.ctx.flash?.('TD_GROW', '', m.x, m.z, m.x, m.z, m.y, 5);
+      h.banner('☯ Hồn Pháp Tướng đã vỡ — Thiên Đế mất hộ thể!', t, 3);
+    }
+    return false;
+  }
 
   /** Run `run` at time `at` (telegraphed boss attacks). */
   schedule(at: number, run: (t: number) => void): void {

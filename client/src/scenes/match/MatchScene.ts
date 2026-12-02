@@ -312,7 +312,7 @@ class MatchScene implements GameScene {
     for (const [id, a] of this.actors) {
       const p = state.players.get(id);
       const kit = parseKit(p?.kit ?? '');
-      const on = castle && !!p && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, kit.armor) && a.model.group.visible && !p.downed;
+      const on = castle && !!p && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, kit.armor, kit.lost) && a.model.group.visible && !p.downed;
       let av = this.avatars.get(id);
       const color = p ? (isClassId(p.heroClass) ? CLASSES[p.heroClass].color : AVATAR_COLOR[p.element] ?? '#ffe9a0') : '#ffe9a0';
       const key = on && p ? `${a.character}|${p.weapon}|${p.weaponTier}|${color}` : '';
@@ -793,7 +793,7 @@ class MatchScene implements GameScene {
       actor.model.setTierAura?.(state.castle && !p.downed && isWeaponId(p.weapon) && p.weapon !== 'FIST' ? p.weaponTier : 0);
       actor.model.setBackState?.(openGates.get(p.id) ?? 0, (state.gameTime ?? 0) >= (this.honAt.get(p.id) ?? 0));
       // Pháp Tướng: slower, heavier swings (the server's attacks are slower by AVATAR.slow too).
-      const heavy = !!state.castle && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, parseKit(p.kit).armor);
+      const heavy = !!state.castle && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, parseKit(p.kit).armor, parseKit(p.kit).lost);
       actor.model.setAttackSpeed?.(heavy ? 1 / AVATAR.slow : 1);
       this.avatars.get(p.id)?.body.setAttackSpeed?.(heavy ? 1 / AVATAR.slow : 1);
       // Thức Tỉnh: the class mark around the hands (brighter while R runs, pulsing when it is ready).

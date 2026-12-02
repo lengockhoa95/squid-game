@@ -52,6 +52,33 @@ export class CastleLords {
       m.state = 'ATTACK';
       return;
     }
+    // Mạng Nhện Chúa: everyone in range is reeled in to her feet and held there.
+    b.sp!.mass ??= t + LORDS.queenMassFirst;
+    if (t >= b.sp!.mass) {
+      b.sp!.mass = t + LORDS.queenMassEvery * (phase >= 3 ? 0.75 : 1);
+      const caught = players.filter((p) => {
+        const s = p.sim.state;
+        return !p.state.downed && Math.hypot(s.x - m.x, s.z - m.z) <= LORDS.queenMassRange && !h.immune(p) && !h.webProof(p);
+      });
+      if (caught.length > 0) {
+        b.sp!.busy = t + 1;
+        h.ctx.flash?.('POP', '', m.x, m.z, m.x, m.z, 0, 4);
+        h.banner('🕸 NHỆN CHÚA GIĂNG TƠ — cả đội bị kéo về!', t, 2.5);
+        caught.forEach((p, i) => {
+          const s = p.sim.state;
+          const a = Math.atan2(s.x - m.x, s.z - m.z) + (i - (caught.length - 1) / 2) * 0.35;
+          const ring = h.radius(b) + 1.6;
+          h.ctx.flash?.('WEB', '', m.x, m.z, s.x, s.z, h.centerY(b) + 1, s.y + 1);
+          p.state.hookX = m.x + Math.sin(a) * ring;
+          p.state.hookY = 0.1;
+          p.state.hookZ = m.z + Math.cos(a) * ring;
+          p.state.hookUntil = t + LORDS.queenMassRoot;
+          p.state.stunUntil = Math.max(p.state.stunUntil || 0, t + LORDS.queenMassRoot);
+          h.ctx.spawnEffect?.('COCOON', p.id, s.x, s.z, LORDS.queenMassRoot);
+        });
+        return;
+      }
+    }
     // Web: people up on the walls and towers first — reeled down to her and stuck.
     if (t >= b.sp!.web) {
       let target: GamePlayer | null = null;
