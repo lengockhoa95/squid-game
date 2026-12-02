@@ -471,7 +471,7 @@ describe('Castle (Thủ Thành)', () => {
     const { weaponStats, ultimatesFor, WEAPONS } = await import('@sp/shared');
     const base = weaponStats('SWORD', 0, {});
     expect(base.damage).toBe(WEAPONS.SWORD.damage);
-    expect(weaponStats('SWORD', 3, {}).damage).toBeGreaterThan(base.damage * 2);
+    expect(weaponStats('SWORD', 3, {}).damage).toBeGreaterThan(base.damage * 1.6);
     expect(weaponStats('SWORD', 0, { HASTE: 3 }).cooldown).toBeLessThan(base.cooldown);
     expect(ultimatesFor({ POWER: 2 }, 'SWORD', 0)).toEqual([]);
     expect(ultimatesFor({ POWER: 3 }, 'SWORD', 0)).toEqual(['POWER']);
@@ -1199,11 +1199,11 @@ describe('Castle (Thủ Thành)', () => {
     const far = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 27 });
     (far as unknown as { stunUntil: number }).stunUntil = t + 99;
     const f0 = far.m.hp;
-    t = run(game, players, t, 1);
+    t = run(game, players, t, 2);
     game.handleAttack(p.id, t, 0, 0);
     expect(far.m.hp).toBe(f0); // out of the sword's reach, no giant yet
     p.state.kit = '0:3:';
-    t = run(game, players, t, 1);
+    t = run(game, players, t, 2);
     game.handleAttack(p.id, t, 0, 0);
     expect(far.m.hp).toBeLessThan(f0);
     // …and it soaks part of every hit.
@@ -1360,7 +1360,7 @@ describe('Castle (Thủ Thành)', () => {
     const a = g.spawn('SKELETON', t, 50, 2, { x: 30, z: 30 });
     const h0 = a.m.hp;
     game.handleAttack(p.id, t, 0, 0);
-    t = run(game, players, t, 0.5);
+    t = run(game, players, t, 1);
     game.handleAttack(p.id, t, 0, 0);
     expect(a.m.hp).toBeLessThan(h0);
     expect(kinds.filter(([k]) => k === 'FLYSWORD').map(([, i]) => i)).toEqual([0, 1]);
@@ -1524,7 +1524,7 @@ describe('Castle (Thủ Thành)', () => {
     for (let i = 0; i < 40; i++) {
       game.handleAttack(p.id, t, 0, 0);
       maxGate = Math.max(maxGate, g.gates.get(p.id)?.level ?? 0);
-      t = run(game, players, t, 0.32);
+      t = run(game, players, t, 0.55);
     }
     expect(maxGate).toBe(GATES_FX.max);
     expect(fists).toBeGreaterThan(0);
@@ -2077,7 +2077,7 @@ describe('Castle (Thủ Thành)', () => {
       p.state.bag = 'BATMON:0';
       for (let i = 0; i < 2; i++) {
         game.handleAttack(p.id, t, 0, 0);
-        t = run(game, players, t, 0.5);
+        t = run(game, players, t, 0.8);
       }
       expect(kinds.filter((k) => k === 'LIGHT_BEAM').length).toBe(2);
       expect(Math.sign(ends[0]![0])).not.toBe(Math.sign(ends[1]![0]));
@@ -2168,7 +2168,7 @@ describe('Castle (Thủ Thành)', () => {
     let t = run(game, players, 0, 0.1);
     for (let i = 0; i < LEGEND.rainEvery; i++) {
       game.handleAttack(p.id, t, 0, 0);
-      t = run(game, players, t, 1.2);
+      t = run(game, players, t, 1.6);
     }
     expect(kinds).toContain('ARROW_RAIN');
   });
@@ -2415,7 +2415,7 @@ describe('Castle (Thủ Thành)', () => {
     expect(monsterDamageMul(1)).toBe(1);
     expect(monsterDamageMul(11)).toBeCloseTo(1.8, 5);
     expect(adaptiveHpMul([{ tier: 0, cards: 0, awakened: false }])).toBe(1);
-    expect(adaptiveHpMul([{ tier: 5, cards: 20, awakened: true }])).toBe(1.5);
+    expect(adaptiveHpMul([{ tier: 5, cards: 20, awakened: true }])).toBe(2.4);
     const { ctx, players, match } = makeContext(2);
     const game = new Castle();
     game.initialize(ctx);

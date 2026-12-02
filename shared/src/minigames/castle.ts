@@ -752,8 +752,9 @@ export function monsterDamageMul(wave: number): number {
  */
 export function adaptiveHpMul(players: ReadonlyArray<{ tier: number; cards: number; awakened: boolean }>): number {
   if (players.length === 0) return 1;
-  const avg = players.reduce((a, p) => a + p.tier * 0.1 + p.cards * 0.025 + (p.awakened ? 0.15 : 0), 0) / players.length;
-  return Math.min(1.5, 1 + avg);
+  // Geared-up teams meet tougher monsters (max tier + full cards + a class ≈ ×2.3).
+  const avg = players.reduce((a, p) => a + p.tier * 0.16 + p.cards * 0.035 + (p.awakened ? 0.2 : 0), 0) / players.length;
+  return Math.min(2.4, 1 + avg);
 }
 /**
  * Quái thích nghi theo tốc độ dọn đợt: after a normal wave, the average time its monsters lived —
@@ -885,7 +886,7 @@ export const DRAGON_FLIGHT_HP = 0.75;
 /** Monsters of wave `wave` (1-based) for `players` players. Every 5th wave is a boss. */
 export function castleWave(wave: number, players: number, waves = 99, order?: readonly number[], bosses?: readonly MonsterKind[]): WaveSpawn[] {
   const stage = Math.floor((wave - 1) / STAGE_WAVES); // 0 for waves 1–5, 1 for 6–10…
-  const hpMul = 1 + (wave - 1) * 0.25 + stage * 0.4;
+  const hpMul = 1 + (wave - 1) * 0.3 + stage * 0.5;
   const n = Math.max(1, players);
   // About 30% more monsters than before (1.25 → 1.6 per player).
   const count = (perPlayer: number) => Math.max(1, Math.round(perPlayer * 1.5 * n * (1 + (wave - 1) * 0.08 + stage * 0.2)));
@@ -922,12 +923,14 @@ export interface RarityInfo {
 /** 0 Thường · 1 Hiếm · 2 Huyền thoại · 3 Truyền thuyết (unlocks the weapon's ultimate). */
 export const RARITIES: readonly RarityInfo[] = [
   // Low tiers swing / shoot a little slower, so each upgrade is felt in the hand too.
+  // Kept flat on purpose: tiers, cards, the ghost twin and Pháp Tướng all multiply together.
+  // Higher tiers no longer swing faster (they hit harder instead).
   { name: 'Thường', color: '#d9d9e3', mul: 1, speed: 1.2 },
-  { name: 'Hiếm', color: '#3aa0ff', mul: 1.3, speed: 1.1 },
-  { name: 'Huyền thoại', color: '#c77dff', mul: 1.65, speed: 1 },
-  { name: 'Truyền thuyết', color: '#ffb020', mul: 2.1, speed: 0.92 },
-  { name: 'Thần Thoại', color: '#ff3b4f', mul: 2.6, speed: 0.88 },
-  { name: 'Pháp Tướng', color: '#ffe14d', mul: 3.1, speed: 0.85 },
+  { name: 'Hiếm', color: '#3aa0ff', mul: 1.25, speed: 1.15 },
+  { name: 'Huyền thoại', color: '#c77dff', mul: 1.5, speed: 1.1 },
+  { name: 'Truyền thuyết', color: '#ffb020', mul: 1.8, speed: 1.08 },
+  { name: 'Thần Thoại', color: '#ff3b4f', mul: 2.1, speed: 1.06 },
+  { name: 'Pháp Tướng', color: '#ffe14d', mul: 2.4, speed: 1.05 },
 ];
 export const MAX_TIER = RARITIES.length - 1;
 /** Truyền thuyết: the highest drop / shop tier, unlocks the weapon's ultimate. Higher only by upgrading. */
@@ -936,7 +939,7 @@ export const ULT_TIER = 3;
 export const SKIP_CLASS = 'SKIP_CLASS';
 /** Thần Thoại: a ghost twin of the weapon repeats every attack (ECHO.mul damage, ECHO.delay later). */
 export const ECHO_TIER = 4;
-export const ECHO = { mul: 0.6, delay: 0.16 } as const;
+export const ECHO = { mul: 0.4, delay: 0.16 } as const;
 /**
  * Pháp Tướng (top weapon tier + Giáp Vàng): a giant glowing double of your character stands behind
  * you all the time — every attack of yours it repeats in giant size, and it takes part of the hits.
@@ -1001,8 +1004,8 @@ export interface PerkInfo {
 }
 
 export const PERKS: Readonly<Record<PerkId, PerkInfo>> = {
-  POWER: { id: 'POWER', name: 'Sức Mạnh', color: '#ff5a4f', desc: '+20% sát thương', ult: { name: 'Địa Chấn', desc: 'Dậm đất, quái quanh 6m văng & mất máu' } },
-  HASTE: { id: 'HASTE', name: 'Tốc Đánh', color: '#ffd23f', desc: 'Đánh nhanh hơn 10%', ult: { name: 'Bão Đạn', desc: 'Bắn 12 tia ra mọi hướng' } },
+  POWER: { id: 'POWER', name: 'Sức Mạnh', color: '#ff5a4f', desc: '+15% sát thương', ult: { name: 'Địa Chấn', desc: 'Dậm đất, quái quanh 6m văng & mất máu' } },
+  HASTE: { id: 'HASTE', name: 'Tốc Đánh', color: '#ffd23f', desc: 'Đánh nhanh hơn 7%', ult: { name: 'Bão Đạn', desc: 'Bắn 12 tia ra mọi hướng' } },
   REACH: { id: 'REACH', name: 'Tầm Xa', color: '#3ad1ff', desc: '+25% tầm đánh; cấp 3: bắn xuyên', ult: { name: 'Mưa Tên', desc: 'Trúng mọi quái trong 15m (cả rồng bay)' } },
   CRIT: { id: 'CRIT', name: 'Chí Mạng', color: '#c77dff', desc: '+15% cơ hội x2 sát thương', ult: { name: 'Thiên Lôi', desc: 'Sét đánh 5 quái máu cao nhất' } },
   TORNADO: { id: 'TORNADO', name: 'Lốc Kiếm', color: '#7bffb0', desc: 'Đòn cận chiến thả lốc xoáy bay thẳng, cuốn quái (cấp cao: thả thường hơn)' },
@@ -1101,6 +1104,11 @@ export const ULT = {
   boltDamage: 12,
 } as const;
 
+/** Players' weapons swing this much slower again on top of PACE (monsters keep PACE). */
+export const WEAPON_PACE = 1.1;
+/** Thẻ vũ khí per level: Sức Mạnh +damage, Tốc Độ −cooldown. */
+export const CARD_FX = { power: 0.15, haste: 0.07 } as const;
+
 export interface WeaponStats {
   damage: number;
   cooldown: number;
@@ -1116,11 +1124,11 @@ export interface WeaponStats {
 export function weaponStats(weapon: WeaponId, tier: number, perks: Partial<Record<PerkId, number>>): WeaponStats {
   const w = WEAPONS[weapon];
   const r = RARITIES[Math.max(0, Math.min(MAX_TIER, tier))]!;
-  const power = r.mul * (1 + 0.2 * (perks.POWER ?? 0));
+  const power = r.mul * (1 + CARD_FX.power * (perks.POWER ?? 0));
   const reach = 1 + 0.25 * (perks.REACH ?? 0);
   return {
     damage: w.damage * power,
-    cooldown: w.cooldown * r.speed * (1 - 0.1 * (perks.HASTE ?? 0)) * PACE,
+    cooldown: w.cooldown * r.speed * (1 - CARD_FX.haste * (perks.HASTE ?? 0)) * PACE * WEAPON_PACE,
     range: w.range * reach,
     arc: w.arc,
     ranged: w.ranged,
