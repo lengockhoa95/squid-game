@@ -1,3 +1,4 @@
+import { EnergyFist } from './EnergyFist.ts';
 import * as THREE from 'three';
 import { RARITIES } from '@sp/shared';
 import type { Particles } from './Particles.ts';
@@ -60,6 +61,11 @@ function ribbonGeometry(color: THREE.ColorRepresentation, shape: 'tail' | 'spike
 
 export class WeaponFx {
   private readonly fx: Particles;
+  private fistFx: EnergyFist | null = null;
+  /** Bát Môn's fists of khí (made on first use). */
+  get fist(): EnergyFist {
+    return (this.fistFx ??= new EnergyFist(this.fx, this));
+  }
   private readonly shaftGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(Math.PI / 2);
   private readonly tipGeo = new THREE.ConeGeometry(0.06, 0.18, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private readonly fletchGeo = new THREE.PlaneGeometry(0.14, 0.2).rotateY(Math.PI / 2).translate(0, 0, -0.35);
@@ -84,6 +90,7 @@ export class WeaponFx {
   }
 
   dispose(): void {
+    this.fistFx?.dispose();
     for (const g of [this.shaftGeo, this.tipGeo, this.fletchGeo, this.shardGeo, this.chipGeo, this.shellGeo, this.rockGeo]) g.dispose();
     for (const m of Object.values(this.mats)) m.dispose();
     for (const m of this.chipMats.values()) m.dispose();

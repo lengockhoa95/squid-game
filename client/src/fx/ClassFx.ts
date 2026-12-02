@@ -305,14 +305,14 @@ export class ClassFx {
         break;
       }
       case 'LIGHT_BEAM': {
-        // Bát Môn: a line of light from the fist, in the colour of the gates open.
+        // Bát Môn: every punch throws a small fist of khí down its line of light, in the gates' colour.
         const gate = Math.round(e.y2);
         const color = GATE_COLOR[Math.max(1, Math.min(8, gate))]!;
         const from = new THREE.Vector3(e.x, e.y1 || 1, e.z);
         const to = new THREE.Vector3(e.x2, e.y1 || 1, e.z2);
-        this.w.ribbon(from, to, color, 0.7 + gate * 0.06, 0.28, 0.1, 'beam');
-        this.w.ribbon(from, to, 0xffffff, 0.22, 0.22, 0.1, 'beam');
-        fx.sprite({ tex: 'light_01', color, pos: to, life: 0.2, size: 1.2, size1: 0.3 });
+        this.w.ribbon(from, to, color, 0.5 + gate * 0.05, 0.22, 0.1, 'beam');
+        this.w.ribbon(from, to, 0xffffff, 0.16, 0.18, 0.1, 'beam');
+        this.w.fist.fly(from, to, color, 0.75 + gate * 0.06, 0.2, 1, 1);
         break;
       }
       case 'LOOT': {

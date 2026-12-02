@@ -5,10 +5,10 @@ import type { WeaponFx } from './WeaponFx.ts';
 import { shake } from '../core/CameraManager.ts';
 import { createWeaponModel } from '../player/characters.ts';
 import { dotTexture } from './WeaponFx.ts';
-import { SHURIKEN_FX } from '@sp/shared';
+import { FLYSWORD_FX, GATES_FX, SHURIKEN_FX } from '@sp/shared';
 import { shurikenGeometry, shurikenMaterial } from '../player/shurikenGeo.ts';
 
-const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'SHURI3', 'SHURI_BURST', 'FUMA', 'SHURI_RAIN', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'AVATAR_STRIKE']);
+const KINDS = new Set(['FLYSWORD', 'SWORD_RAIN', 'SEAL', 'SHURI', 'SHURI2', 'SHURI3', 'SHURI_BURST', 'FUMA', 'SHURI_RAIN', 'QUYEN', 'GATE', 'PUNCH', 'GIANT_SWORD', 'SKY_SWORD', 'AVATAR_STRIKE']);
 /** Bát Môn aura colour by gate (1–8): gold → orange → red → crimson. */
 /** Bát Môn: gates open per player (from the GATE flashes) — the aura, and Tự Đánh's reach. */
 export const openGates = new Map<string, number>();
@@ -129,6 +129,109 @@ export class MysticFx {
         if (e.owner === localId) shake(0.1);
         break;
       }
+      case 'SKY_SWORD': {
+        // Vạn Kiếm Quy Tông: the fan flies up and meets high over the aim, becomes one giant sword,
+        // which comes down point first — slowly, then crashing — and stands in the ground a moment.
+        const owner = this.actorPos(e.owner);
+        const floor = owner?.y ?? 0;
+        const at = new THREE.Vector3(e.x2, floor, e.z2);
+        const meet = new THREE.Vector3(e.x2, floor + 22, e.z2);
+        const gather = 0.3;
+        const fall = FLYSWORD_FX.mergeFall;
+        const r = e.y2 || 3.5;
+        const glowMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
+        const coreMat = new THREE.MeshBasicMaterial({ color: 0xeafaff, transparent: true, opacity: 0.95, depthWrite: false });
+        // The fan: each sword shoots up from behind you to the meeting point.
+        const n = Math.max(3, Math.round(e.y1) || 6);
+        for (let k = 0; k < n; k++) {
+          const sw = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
+          if (!sw) break;
+          sw.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (m.isMesh) m.material = glowMat;
+          });
+          sw.scale.setScalar(3.2);
+          const h = new THREE.Group();
+          h.add(sw);
+          sw.rotation.x = Math.PI / 2;
+          const a = (k / n) * Math.PI * 2;
+          const from = new THREE.Vector3(e.x + Math.cos(a) * 0.8, floor + 2, e.z + Math.sin(a) * 0.8);
+          const mid = new THREE.Vector3((from.x + meet.x) / 2 + Math.cos(a) * 4, floor + 14, (from.z + meet.z) / 2 + Math.sin(a) * 4);
+          const prev = from.clone();
+          fx.custom(h, gather, (f) => {
+            const u = 1 - f;
+            // A curved flight (quadratic) that fans out and closes in.
+            const p = new THREE.Vector3().copy(from).multiplyScalar(u * u).addScaledVector(mid, 2 * u * f).addScaledVector(meet, f * f);
+            h.position.copy(p);
+            h.lookAt(p.clone().add(p.clone().sub(prev)));
+            prev.copy(p);
+          });
+          this.w.ribbon(from, meet, 0x9fe8ff, 0.25, gather + 0.1, 0.2, 'tail');
+        }
+        // The giant sword.
+        const giant = createWeaponModel('obj:LongSword') ?? createWeaponModel('weapon-sword');
+        if (!giant) break;
+        const glow = giant.clone();
+        giant.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.material = coreMat;
+        });
+        glow.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) m.material = glowMat;
+        });
+        const len = 16;
+        const sc = len / 0.7;
+        giant.scale.setScalar(sc);
+        glow.scale.setScalar(sc * 1.06);
+        giant.rotation.x = Math.PI; // point down
+        glow.rotation.x = Math.PI;
+        const holder = new THREE.Group();
+        holder.add(glow, giant);
+        holder.visible = false;
+        // Where it will land: a ring closing in.
+        fx.decal('circle_01', 0x9fe8ff, { x: at.x, y: floor + 0.08, z: at.z }, 0, 0, r * 2.6, r * 0.8, gather + fall, false, 0.8);
+        fx.decal('magic_01', 0x9fe8ff, { x: at.x, y: floor + 0.1, z: at.z }, 0, 0, r * 0.5, r * 2, gather + fall, true, 0.6);
+        let landed = false;
+        const total = gather + fall + 0.6;
+        fx.custom(holder, total, (_f, dt, age) => {
+          if (age < gather) return;
+          if (!holder.visible) {
+            holder.visible = true;
+            fx.sprite({ tex: 'star_01', color: 0xffffff, pos: meet, life: 0.35, size: 3, size1: 12, spin: 3 });
+            fx.sprite({ tex: 'light_01', color: 0x9fe8ff, pos: meet, life: 0.4, size: 6, size1: 16 });
+          }
+          const g = Math.min(1, (age - gather) / (fall - gather));
+          // The tip comes down from the meeting point to a little under the ground.
+          const tipY = meet.y + 1 - (meet.y + 1 - (floor - 1.2)) * (g * g * g * 0.7 + g * 0.3);
+          holder.position.set(at.x, tipY + len, at.z);
+          holder.rotation.y += dt * (landed ? 0 : 1.5);
+          if (!landed) {
+            // Light streaming off the blade as it falls.
+            if (Math.random() < dt * 40) {
+              const a = Math.random() * Math.PI * 2;
+              const y = tipY + Math.random() * len;
+              const p0 = new THREE.Vector3(at.x + Math.cos(a) * 0.8, y, at.z + Math.sin(a) * 0.8);
+              this.w.ribbon(p0.clone().add(new THREE.Vector3(0, 4, 0)), p0, 0x9fe8ff, 0.12, 0.25, 0.1, 'tail');
+            }
+          }
+          if (!landed && g >= 1) {
+            landed = true;
+            this.w.fist.impact(new THREE.Vector3(at.x, floor + 1, at.z), 0x9fe8ff, r * 0.9, 2);
+            fx.decal('circle_01', 0xffffff, { x: at.x, y: floor + 0.1, z: at.z }, 0, 0, r, r * 4, 0.5, true, 0.9);
+            shake(e.owner === localId ? 0.6 : 0.2);
+          }
+          if (landed) {
+            const o = Math.max(0, 1 - (age - gather - fall) / 0.6);
+            coreMat.opacity = 0.95 * o;
+            glowMat.opacity = 0.85 * o;
+          }
+        }, () => {
+          coreMat.dispose();
+          glowMat.dispose();
+        });
+        break;
+      }
       case 'GIANT_SWORD': {
         // Kiếm Dài: a giant phantom sword repeats the cut — sweeping sideways or slamming down.
         const overhead = Math.round(e.y1) === 1;
@@ -226,38 +329,24 @@ export class MysticFx {
         break;
       }
       case 'QUYEN': {
-        // Quyền ảnh: a glowing giant fist flies down the line (gate 8: a huge one).
+        // Quyền ảnh: a fist of khí flies down the line like a comet (gate 8: a huge one).
         const gate = Math.round(e.y1);
         const huge = gate >= 8;
-        const fist = createWeaponModel('proc:fist');
-        if (!fist) return;
-        const mat = new THREE.MeshBasicMaterial({ color: GATE_COLOR[Math.min(8, gate)]!, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
-        fist.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) m.material = mat;
-        });
-        const holder = new THREE.Group();
-        fist.rotation.x = Math.PI / 2; // knuckles forward
-        holder.add(fist);
         const owner = this.actorPos(e.owner);
         // Inside Pháp Tướng the giant fists come from the giant (higher, bigger).
         const gq = this.giant(e.owner);
         const y = (owner?.y ?? 0) + (huge ? 1.6 : 1) * gq;
         const from = new THREE.Vector3(e.x, y, e.z);
-        const to = new THREE.Vector3(e.x2, Math.max(1, y - (gq - 1) * 0.8), e.z2);
-        const size = (huge ? 26 : 9 + gate * 1.2) * (gq > 1 ? 1.5 : 1);
-        const life = huge ? 0.45 : 0.28;
-        fx.custom(holder, life, (f) => {
-          holder.position.lerpVectors(from, to, Math.min(1, f * 1.3));
-          holder.lookAt(to);
-          holder.scale.setScalar(size * (0.6 + 0.4 * Math.min(1, f * 3)));
-          mat.opacity = 0.75 * (1 - Math.max(0, f - 0.6) / 0.4);
-        }, () => mat.dispose());
+        const to = new THREE.Vector3(e.x2, Math.max((owner?.y ?? 0) + 1, y - (gq - 1) * 0.8), e.z2);
         if (huge) {
-          fx.decal('circle_01', 0xff2a3a, { x: e.x2, y: 0.08, z: e.z2 }, 0, 0, 1, (e.y2 || 4.5) * 2.4, 0.5, true, 0.9);
-          this.w.groundHit({ x: e.x2, y: 0.05, z: e.z2 }, 3);
-          shake(e.owner === localId ? 0.6 : 0.2);
-        } else if (e.owner === localId) shake(0.08);
+          // Tử môn: a giant golden fist comes down out of the sky on the spot.
+          const ground = new THREE.Vector3(e.x2, owner?.y ?? 0, e.z2);
+          this.w.fist.drop(ground, 0xffc23f, (e.y2 || 4.5) * 1.2 * (gq > 1 ? 1.4 : 1), GATES_FX.finalFall, e.owner === localId);
+          break;
+        }
+        const size = (1.5 + gate * 0.12) * (gq > 1 ? 1.5 : 1);
+        this.w.fist.fly(from, to, GATE_COLOR[Math.min(8, gate)]!, size, 0.3, 2, 1);
+        if (e.owner === localId) shake(0.08);
         break;
       }
       case 'SWORD_RAIN': {

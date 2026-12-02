@@ -1390,6 +1390,52 @@ describe('Castle (Thủ Thành)', () => {
     expect(a.m.hp).toBeLessThan(h2);
   });
 
+  it('giants from the sky land later: Vạn Kiếm Quy Tông (Phi Kiếm Truyền thuyết) and Tử môn (Bát Môn gate 8)', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { FLYSWORD_FX, GATES_FX, ULT_TIER } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const g = game as unknown as Spawner & { gates: Map<string, { level: number; hits: number; last: number }> };
+    const p = players[0]!;
+    p.sim.reset(30, 22, 0);
+    const kinds: string[] = [];
+    (ctx as { flash?: (kind: string) => null }).flash = (kind) => {
+      kinds.push(kind);
+      return null;
+    };
+    (ctx as { rng: () => number }).rng = () => 0; // always merge
+    let t = run(game, players, 0, 0.1);
+    p.state.weapon = 'FLYSWORD';
+    p.state.weaponTier = ULT_TIER;
+    p.state.bag = `FLYSWORD:${ULT_TIER}`;
+    // Right where the giant sword lands.
+    const a = g.spawn('YETI', t, 500, 2, { x: 30, z: 22 + FLYSWORD_FX.mergeReach });
+    (a as unknown as { stunUntil: number }).stunUntil = t + 99;
+    const h0 = a.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).toContain('SKY_SWORD');
+    const h1 = a.m.hp; // the thrown swords may hit it
+    t = run(game, players, t, FLYSWORD_FX.mergeFall - 0.2);
+    expect(a.m.hp).toBe(h1);
+    t = run(game, players, t, 0.4);
+    expect(a.m.hp).toBeLessThan(Math.min(h0, h1));
+    // Tử môn: the giant fist hurts when it lands, not when you punch.
+    p.state.weapon = 'BATMON';
+    p.state.weaponTier = 0;
+    p.state.bag = 'BATMON:0';
+    t = run(game, players, t, 1);
+    a.m.x = 30;
+    a.m.z = 24.5;
+    g.gates.set(p.id, { level: GATES_FX.max, hits: 0, last: t });
+    const h2 = a.m.hp;
+    game.handleAttack(p.id, t, 0, 0);
+    expect(kinds).toContain('QUYEN');
+    expect(a.m.hp).toBe(h2);
+    t = run(game, players, t, GATES_FX.finalFall + 0.2);
+    expect(a.m.hp).toBeLessThan(h2);
+  });
+
   it('Phi Tiêu Phân Ảnh ninja kit: Bạo Phù on the 3rd mark, Phong Ma out and back, Ảnh Phân Thân, Vạn Ảnh', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { SHURIKEN_FX } = await import('@sp/shared');

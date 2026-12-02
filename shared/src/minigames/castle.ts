@@ -399,8 +399,12 @@ export function giantOrbSeconds(tier: number): number {
 export function giantOrbRadius(tier: number): number {
   return GIANT_ORB.radius + GIANT_ORB.radiusPerTier * Math.max(0, tier - GIANT_ORB.fromTier);
 }
-/** Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks. */
-export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2 } as const;
+/**
+ * Phi Kiếm: swords in the fan (3 + tier, ≤ max); each pierces; Kiếm Trận every `rainEvery` attacks.
+ * Vạn Kiếm Quy Tông (Truyền thuyết+): now and then (`merge` + `mergePerTier` per tier above) the whole
+ * fan flies up, becomes one giant sword and drops on the aim `mergeFall` s later.
+ */
+export const FLYSWORD_FX = { base: 3, max: 8, pierce: 3, rainEvery: 6, rainSwords: 12, rainRadius: 4, rainMul: 1.2, merge: 0.08, mergePerTier: 0.03, mergeRadius: 3.5, mergeMul: 8, mergeFall: 1.1, mergeReach: 6 } as const;
 /** Phi Kiếm: swords thrown per attack by tier (more swords leave the fan at once higher up). */
 export function swordsPerThrow(tier: number): number {
   return tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
@@ -411,12 +415,13 @@ export const SEAL_FX = { fall: 0.55, radius: 2.6, radiusPerTier: 0.6, stun: 1.2,
 /**
  * Bát Môn Độn Giáp: every `hitsPerGate` punches in a row (fewer from Truyền thuyết) opens a gate;
  * each gate: +damage, faster punches; from `fistAt` punches throw a giant fist; the eighth gate lets
- * out one huge punch and closes them all. Gates close one by one after `decayAfter` s without a punch.
+ * out one huge punch — a giant fist dropping slowly out of the sky, landing `finalFall` s later — and
+ * closes them all. Gates close one by one after `decayAfter` s without a punch.
  */
 export const GATE_NAMES = ['Khai', 'Hưu', 'Sinh', 'Thương', 'Đỗ', 'Cảnh', 'Kinh', 'Tử'] as const;
 /** Bát Môn: every punch also throws a line of light (tilted left / right in turn, so a flurry crosses). */
 export const GATES_BEAM = { len: 6, perGate: 0.8, width: 0.9, mul: 0.6, tilt: 0.18 } as const;
-export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 7, fistPerGate: 0.8, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9 } as const;
+export const GATES_FX = { max: 8, hitsPerGate: 3, hitsPerGateLegend: 2, damage: 0.18, speed: 0.05, decayAfter: 2.5, fistAt: 3, fistLen: 7, fistPerGate: 0.8, fistWidth: 1.5, fistMul: 1.6, finalRadius: 5, finalMul: 9, finalFall: 0.9 } as const;
 /**
  * Truyền thuyết specials of the original weapons: Kiếm Khí (sword), Mưa Tên (bow), Đạn Nảy (gun),
  * Đạn Nổ Xuyên Giáp (sniper), Đạn Lửa Chùm (shotgun), Bom Chùm (hand cannon), Lốc Rìu (axe),

@@ -226,6 +226,8 @@ export class Castle implements ServerMinigame {
   private readonly heat = new Map<string, { start: number; last: number }>();
   private readonly iceFields: Array<{ x: number; z: number; until: number }> = [];
   private readonly sealRings: Array<{ p: GamePlayer; x: number; z: number; r: number; dmg: number; until: number }> = [];
+  /** Falling from the sky, landing at `at`: Tử môn's giant fist, Vạn Kiếm Quy Tông's giant sword. */
+  private readonly skyDrops: Array<{ p: GamePlayer; x: number; z: number; fromX: number; fromZ: number; radius: number; mul: number; knock: number; roll: () => { dmg: number; crit: boolean }; at: number }> = [];
   private readonly seals: Array<{ p: GamePlayer; x: number; y: number; z: number; radius: number; dmg: number; crit: boolean; at: number }> = [];
   /** This match's order of wave themes; Đêm Xác Sống on now. */
   private themeOrder: number[] = [];
@@ -1857,6 +1859,17 @@ export class Castle implements ServerMinigame {
       // Kiếm Trận: every few swords, a ring of swords rains down where you aim.
       const count = (this.swordCount.get(p.id) ?? 0) + 1;
       this.swordCount.set(p.id, count);
+      const merge = FLYSWORD_FX.merge + FLYSWORD_FX.mergePerTier * Math.max(0, tier - ULT_TIER);
+      if (tier >= ULT_TIER && count % FLYSWORD_FX.rainEvery !== 0 && this.ctx.rng() < merge) {
+        // Vạn Kiếm Quy Tông: the fan goes up, becomes one giant sword and drops on the aim.
+        // On the first monster in the aim, else where the aim meets the ground, else mergeReach ahead.
+        const first = this.rayHit(s.x, eyeY, s.z, dx, dy, dz, w.range);
+        const along = first.b ? first.along : dy < -1e-3 ? Math.min(w.range, -eyeY / dy) : FLYSWORD_FX.mergeReach;
+        const cx = s.x + Math.sin(yaw) * cp * along;
+        const cz = s.z + Math.cos(yaw) * cp * along;
+        this.ctx.flash?.('SKY_SWORD', p.id, s.x, s.z, cx, cz, swords, FLYSWORD_FX.mergeRadius);
+        this.skyDrops.push({ p, x: cx, z: cz, fromX: s.x, fromZ: s.z, radius: FLYSWORD_FX.mergeRadius, mul: FLYSWORD_FX.mergeMul, knock: 2, roll, at: t + FLYSWORD_FX.mergeFall });
+      }
       if (tier >= ULT_TIER && count % FLYSWORD_FX.rainEvery === 0) {
         const cx = s.x + dx * Math.max(4, reach);
         const cz = s.z + dz * Math.max(4, reach);
@@ -2072,23 +2085,11 @@ export class Castle implements ServerMinigame {
     // Faster punches with each gate open.
     this.attackReady.set(p.id, t + w.cooldown * (1 - GATES_FX.speed * gate));
     if (gate >= GATES_FX.max) {
-      // Tử môn: one huge fist, then every gate closes.
+      // Tử môn: a giant fist drops out of the sky in front (lands finalFall s later), every gate closes.
       const cx = s.x + fx * 2.5;
       const cz = s.z + fz * 2.5;
-      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, cx + fx * 3, cz + fz * 3, 8, GATES_FX.finalRadius);
-      for (const b of this.alive()) {
-        if (Math.hypot(b.m.x - cx, b.m.z - cz) > GATES_FX.finalRadius + this.radius(b)) continue;
-        const r = roll();
-        this.damage(b, r.dmg * GATES_FX.finalMul * mul, p, t, { crit: r.crit, fromX: s.x, fromZ: s.z, weapon: true, pierceArmor: true });
-        if (!isBoss(b.m.kind)) {
-          const dx = b.m.x - s.x;
-          const dz = b.m.z - s.z;
-          const d = Math.hypot(dx, dz) || 1;
-          b.m.x += (dx / d) * 5;
-          b.m.z += (dz / d) * 5;
-          b.stunUntil = Math.max(b.stunUntil, t + 1);
-        }
-      }
+      this.ctx.flash?.('QUYEN', p.id, s.x, s.z, cx, cz, 8, GATES_FX.finalRadius);
+      this.skyDrops.push({ p, x: cx, z: cz, fromX: s.x, fromZ: s.z, radius: GATES_FX.finalRadius, mul: GATES_FX.finalMul * mul, knock: 4, roll, at: t + GATES_FX.finalFall });
       this.gates.set(p.id, { level: 0, hits: 0, last: t });
       this.gateChanged(p, t);
       this.ctx.flash?.('GATE', p.id, s.x, s.z, s.x, s.z, 0, 0);
@@ -2512,6 +2513,31 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /** Something giant from the sky lands (Tử môn's fist, Vạn Kiếm Quy Tông's sword). */
+  private updateSkyDrops(t: number): void {
+    for (let i = this.skyDrops.length - 1; i >= 0; i--) {
+      const f = this.skyDrops[i]!;
+      if (t < f.at) continue;
+      this.skyDrops.splice(i, 1);
+      let first = true;
+      for (const b of this.alive()) {
+        if (Math.hypot(b.m.x - f.x, b.m.z - f.z) > f.radius + this.radius(b)) continue;
+        const r = f.roll();
+        this.damage(b, r.dmg * f.mul, f.p, t, { crit: r.crit, fromX: f.fromX, fromZ: f.fromZ, weapon: first, pierceArmor: true });
+        first = false;
+        if (!isBoss(b.m.kind)) {
+          // Thrown out from where it struck.
+          const dx = b.m.x - f.x;
+          const dz = b.m.z - f.z;
+          const d = Math.hypot(dx, dz) || 1;
+          b.m.x += (dx / d) * f.knock;
+          b.m.z += (dz / d) * f.knock;
+          b.stunUntil = Math.max(b.stunUntil, t + 1);
+        }
+      }
+    }
+  }
+
   /** Phiên Thiên Ấn landing. */
   private updateSeals(t: number): void {
     for (let i = this.seals.length - 1; i >= 0; i--) {
@@ -2711,6 +2737,7 @@ export class Castle implements ServerMinigame {
     this.updateTurrets(t);
     this.updateEchoes(t);
     this.updateSeals(t);
+    this.updateSkyDrops(t);
     this.updateNinjaClones(t);
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
