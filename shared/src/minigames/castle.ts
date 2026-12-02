@@ -139,9 +139,9 @@ export function isGuardId(v: unknown): v is GuardId {
  * "42:2:R:WINGS:3" → kills, armour level (0–3), shield ('' = none), phụ kiện ('' = none), Thẻ Kỹ Năng
  * bought (the player state has no room for more fields).
  */
-export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | ''; acc: string; cards: number; lost: number } {
-  const [k, a, g, acc, c, l] = (s ?? '').split(':');
-  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '', acc: acc ?? '', cards: Number(c) || 0, lost: Number(l) || 0 };
+export function parseKit(s: string | undefined): { kills: number; armor: number; guard: GuardId | ''; acc: string; cards: number; lost: number; pinned: number } {
+  const [k, a, g, acc, c, l, pin] = (s ?? '').split(':');
+  return { kills: Number(k) || 0, armor: Math.max(0, Math.min(ARMOR.length, Number(a) || 0)), guard: isGuardId(g) ? g : '', acc: acc ?? '', cards: Number(c) || 0, lost: Number(l) || 0, pinned: pin === 'G' ? 1 : 0 };
 }
 /** Phụ kiện worn ("WINGS+EGGS" in the kit: as many as collected). */
 export function kitAccs(kit: { acc: string }): string[] {
@@ -152,8 +152,8 @@ export function hasAcc(kit: string | { acc: string } | undefined, id: string): b
   const k = typeof kit === 'string' || kit === undefined ? parseKit(kit) : kit;
   return kitAccs(k).includes(id);
 }
-export function formatKit(k: { kills: number; armor: number; guard: string; acc?: string; cards?: number; lost?: number }): string {
-  const tail = k.lost ? `:${k.acc ?? ''}:${k.cards ?? 0}:1` : k.cards ? `:${k.acc ?? ''}:${k.cards}` : k.acc ? `:${k.acc}` : '';
+export function formatKit(k: { kills: number; armor: number; guard: string; acc?: string; cards?: number; lost?: number; pinned?: number }): string {
+  const tail = k.pinned ? `:${k.acc ?? ''}:${k.cards ?? 0}:${k.lost ? 1 : 0}:G` : k.lost ? `:${k.acc ?? ''}:${k.cards ?? 0}:1` : k.cards ? `:${k.acc ?? ''}:${k.cards}` : k.acc ? `:${k.acc}` : '';
   return `${k.kills}:${k.armor}:${k.guard}${tail}`;
 }
 /** Max health with this armour level. */
@@ -956,6 +956,10 @@ export const ECHO = { mul: 0.4, delay: 0.16 } as const;
 export const AVATAR_TIER = 5;
 /** Pháp Tướng: `slow` × attack cooldown and `heavy` × damage — fewer, much heavier blows. */
 export const AVATAR = { armor: 3, reduce: 0.3, arcRadius: 5.5, arcHalf: 1.05, lineLen: 26, lineWidth: 1.3, mul: 1.1, napeMul: 2, slow: 1.35, heavy: 1.5 } as const;
+/** Thiên Đế áp chế (kit ends ":G"): nobody flies — no flying mount, no wings — while it lives. */
+export function kitPinned(kit: string | undefined): boolean {
+  return kit !== undefined && kit.endsWith(':G');
+}
 export function hasAvatar(tier: number, armor: number, lost = 0): boolean {
   // `lost`: Thiên Đế took it (kit.lost) — gone for the rest of the match.
   return !lost && tier >= AVATAR_TIER && armor >= AVATAR.armor;

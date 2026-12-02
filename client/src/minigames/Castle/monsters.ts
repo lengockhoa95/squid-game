@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
+import { taijiTexture } from '../../fx/taiji.ts';
 import { COLOSSUS, MIMIC, MONSTERS, NAPE, THIEN_DE, WEAPONS, isMimic, isWeaponId } from '@sp/shared';
 import { fxTexture } from '../../fx/Particles.ts';
 
@@ -227,11 +228,14 @@ export class MonsterModel {
         });
         body.group.scale.setScalar(THIEN_DE.height / 1.14);
         this.root.add(body.group);
-        // A halo ring behind the head.
-        const ringGeo = new THREE.TorusGeometry(1.4, 0.08, 6, 32);
-        this.extraGeo.push(ringGeo);
-        const halo = new THREE.Mesh(ringGeo, blade);
-        halo.position.set(0, THIEN_DE.height * 0.86, -1.1);
+        // Thái Cực behind its back: a great yin-yang wheel with the eight trigrams, turning slowly.
+        const wheelGeo = new THREE.PlaneGeometry(1, 1);
+        this.extraGeo.push(wheelGeo);
+        const wheelMat = new THREE.MeshBasicMaterial({ map: taijiTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        this.ownedMaterials.push(wheelMat);
+        const halo = new THREE.Mesh(wheelGeo, wheelMat);
+        halo.scale.setScalar(THIEN_DE.height * 0.95);
+        halo.position.set(0, THIEN_DE.height * 0.62, -1.6);
         halo.name = 'halo';
         this.halo = halo;
         this.root.add(halo);

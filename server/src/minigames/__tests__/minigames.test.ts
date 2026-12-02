@@ -2013,6 +2013,35 @@ describe('Castle (Thủ Thành)', () => {
     expect(td.m.hp).toBeLessThan(hp0);
   });
 
+  it('Thiên Đế áp chế: while it lives nobody flies (no flying mount, no wings); after it falls they fly again', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { kitPinned, effectStep, createElementField, FLY_HEIGHT } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const p = players[0]!;
+    let t = run(game, players, 0, 0.1);
+    const g = game as unknown as Spawner & { damage(b: unknown, n: number, by: unknown, t: number, o: object): void };
+    const td = g.spawn('THIEN_DE', t, 1, 0, { x: 30, z: 40 }) as unknown as { m: { hp: number }; sp?: Record<string, number> };
+    t = run(game, players, t, 0.1);
+    expect(kitPinned(p.state.kit)).toBe(true);
+    // The movement step: on a flying mount with the kit pinned, you stay on the ground.
+    const step = effectStep((s) => { s.y = Math.max(0, s.y); s.grounded = s.y <= 0; }, createElementField(), { stunUntil: 0, hasteUntil: 0, cards: '', mount: 'DRAGON', kit: p.state.kit }, 'x');
+    const st = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true } as never as { y: number };
+    for (let i = 0; i < 60; i++) step(st as never, { dirX: 0, dirZ: 0, jump: false } as never, 1 / 30, i / 30);
+    expect(st.y).toBeLessThan(0.5);
+    const free = effectStep((s) => { s.y = Math.max(0, s.y); }, createElementField(), { stunUntil: 0, hasteUntil: 0, cards: '', mount: 'DRAGON', kit: '0:0:' }, 'x');
+    const st2 = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true } as never as { y: number };
+    for (let i = 0; i < 60; i++) free(st2 as never, { dirX: 0, dirZ: 0, jump: false } as never, 1 / 30, i / 30);
+    expect(st2.y).toBeGreaterThan(FLY_HEIGHT * 0.5);
+    // It falls: flying comes back.
+    td.sp = { ...(td.sp ?? {}), immune: 0, born: -100, held: 1, grown: 1 };
+    g.damage(td, 1e9, p, t, { ult: true });
+    t = run(game, players, t, 0.3);
+    expect(kitPinned(p.state.kit)).toBe(false);
+  });
+
   it('Lang Vương pounces on you and howls up a pack; at phase 2 the night falls', async () => {
     const { Castle } = await import('../Castle/Logic.ts');
     const { MAP, sidePoint } = await import('@sp/shared');

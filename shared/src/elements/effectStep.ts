@@ -4,7 +4,7 @@ import { pushOutOfBodies } from '../sim/bodies.ts';
 import type { CharacterState, MoveIntent } from '../sim/kinematics.ts';
 import type { StepFn } from '../sim/step.ts';
 import { ELEMENT_FX } from './elements.ts';
-import { hasAcc, jumpStyle, mountFlies } from '../minigames/castle.ts';
+import { hasAcc, jumpStyle, kitPinned, mountFlies } from '../minigames/castle.ts';
 
 /** Area effects that change movement. Server owns the real list; clients mirror it from the synced state. */
 export interface ElementField {
@@ -105,13 +105,16 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
     tmp.dirZ = intent.dirZ * mul;
     tmp.jump = jump;
     // Phi Thăng Linh Dực: on foot, with the double jumps used up, one more jump takes off.
-    const wingsOn = !status.mount && status.kit !== undefined && hasAcc(status.kit, 'SOAR');
+    // Thiên Đế áp chế: no flying at all while it lives.
+    const pinned = kitPinned(status.kit);
+    const mountFly = !pinned && mountFlies(status.mount);
+    const wingsOn = !pinned && !status.mount && status.kit !== undefined && hasAcc(status.kit, 'SOAR');
     if (wingsOn && s.flyY === undefined && jump && !s.grounded && (s.airJumps ?? 0) >= AIR_JUMPS + mods.extraAirJumps) {
       s.flyY = Math.max(FLY_MIN, Math.min(FLY_MAX, s.y + FLY_STEP));
       jump = false;
     }
     const soaring = wingsOn && s.flyY !== undefined;
-    if (mountFlies(status.mount) || soaring) {
+    if (mountFly || soaring) {
       // Flying: jump / down change the flight level instead of jumping.
       const level = s.flyY ?? FLY_HEIGHT;
       if (jump) s.flyY = Math.min(FLY_MAX, level + FLY_STEP);
@@ -124,7 +127,7 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
     } else if (s.flyY !== undefined) {
       s.flyY = undefined; // got off the dragon
     }
-    const flying = mountFlies(status.mount) || (wingsOn && s.flyY !== undefined);
+    const flying = mountFly || (wingsOn && s.flyY !== undefined);
     const steps = t < status.hasteUntil && mul > 0 ? 2 : 1;
     for (let k = 0; k < steps; k++) {
       const wasGrounded = s.grounded;

@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, DRAGON_TRAP, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, DRAGON_TRAP, kitPinned, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -2743,6 +2743,7 @@ export class Castle implements ServerMinigame {
     this.updateSeals(t);
     this.updateSkyDrops(t);
     this.updateTraps(t);
+    this.pinFlight();
     this.updateNinjaClones(t);
     this.updateLegendZones(dt, t);
     this.updateSpheres(t);
@@ -3826,6 +3827,18 @@ export class Castle implements ServerMinigame {
   }
 
   /** Dragon fireballs land: a blast where the ring was. */
+  /** Thiên Đế áp chế: while it lives nobody flies (the kit carries it to the movement step). */
+  private pinFlight(): void {
+    const on = this.alive().some((b) => b.m.kind === 'THIEN_DE');
+    for (const p of this.ctx.players) {
+      const want = on && p.state.roundState === 'ACTIVE';
+      if (kitPinned(p.state.kit) === want) continue;
+      const kit = parseKit(p.state.kit);
+      kit.pinned = want ? 1 : 0;
+      p.state.kit = formatKit(kit);
+    }
+  }
+
   /** Hỏa Long's hit shuts you in a volcano: stuck where you are, burning (once per DRAGON_TRAP.every s). */
   private dragonTrap(p: GamePlayer, t: number): void {
     if (p.state.downed || this.immune(p) || this.god.has(p.id) || t < (this.trapReady.get(p.id) ?? 0)) return;

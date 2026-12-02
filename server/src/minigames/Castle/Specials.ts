@@ -409,7 +409,10 @@ export class CastleSpecials {
     const h = this.host;
     const m = b.m;
     const sp = b.sp!;
-    sp.born ??= t;
+    if (sp.born === undefined) {
+      sp.born = t;
+      h.banner('☯ THIÊN ĐẾ ÁP CHẾ — không ai bay được!', t, 3);
+    }
     const age = t - sp.born;
     const people = h.ctx.players.filter((p) => p.state.roundState === 'ACTIVE' && !p.state.downed);
     if (age < TD.introTiny + TD.introHold) {
