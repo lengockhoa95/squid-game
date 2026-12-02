@@ -5,9 +5,12 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RARITIES, SLOT_CHARACTERS, SLOT_LOOKS, characterFor } from '@sp/shared';
 import { fxTexture } from '../fx/Particles.ts';
 import { SwingTrail } from '../fx/SwingTrail.ts';
+import { tierAccent, tierRank } from '../fx/tierLook.ts';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { PlayerModel } from './PlayerModel.ts';
 import { ElementLook, type LookAnchors } from './ElementLook.ts';
+import { BackGear } from './BackGear.ts';
+import { ClassMarks, type ClassMarkState } from './ClassMarks.ts';
 import { FLIP_SECONDS, flipAngle, type CharacterBody, type Pose } from './CharacterBody.ts';
 
 /**
@@ -126,6 +129,14 @@ export function characterLoaded(name: string): boolean {
 /** Portrait image of a character (lobby picker / cards). */
 export function characterPreview(id: string): string {
   return `${BASE}previews/${id}.png`;
+}
+
+/** Vạn Tượng Thần Thủ orb colour by element ('' = arcane violet), like its thrown orbs. */
+const ORB_COLORS: Record<string, number> = {
+  EARTH: 0xc9a27e, WATER: 0x3a9fff, THUNDER: 0xfff27a, WIND: 0x7bffb0, FIRE: 0xff7a2f, SWAP: 0xd27dff, CLONE: 0x7bffb0, BLINK: 0x9b7bff, DARK: 0x8a5aff,
+};
+function orbColor(element: string): number {
+  return ORB_COLORS[element] ?? 0xd0b0ff;
 }
 
 /** Body for a player: their picked Kenney character (or the slot default) if loaded, else the procedural fallback. */
@@ -371,6 +382,12 @@ class KenneyBody implements CharacterBody {
   private readonly actions = new Map<Clip, THREE.AnimationAction>();
   private readonly materials: MaterialLibrary;
   private readonly torso: THREE.Object3D;
+  /** Thần khí / Hồn Binh: what floats behind the back for the weapon in hand. */
+  private readonly back: BackGear;
+  private backKey = '';
+  /** Thức Tỉnh: the class's mark around the hands. */
+  private readonly marks: ClassMarks;
+  private markState: ClassMarkState = { active: false, ready: false, hp: 1, elementColor: 0x7be0ff };
   private readonly armL: THREE.Object3D;
   private readonly armR: THREE.Object3D;
   private look: ElementLook | null = null;
@@ -384,12 +401,22 @@ class KenneyBody implements CharacterBody {
   private readonly spin = new THREE.Group();
   private flipT = -1;
   private attackT = -1;
+  /** Swing / shot animation speed (Pháp Tướng: slower, heavier). */
+  private attackSpeed = 1;
   private attackClip: Clip = 'attack-melee-right';
   private weapon: THREE.Object3D | null = null;
   private readonly weaponMats: THREE.Material[] = [];
   private weaponGlow: THREE.Sprite | null = null;
   private weaponTop = 0.3;
   private trail: SwingTrail | null = null;
+  /** Truyền thuyết and up: sparks drifting round the blade while idle (Thần Thoại: rising flames). */
+  private motes: THREE.Sprite[] = [];
+  /** 0 below Truyền thuyết, then 1 / 2 / 3: how much wider the swing ribbon is. */
+  private trailRank = 0;
+  /** Pháp Tướng: a slowly turning seal under the feet and a faint pillar of light. */
+  private tierAura: THREE.Group | null = null;
+  private tierAuraTier = 0;
+  private readonly tierAuraMats: THREE.Material[] = [];
   /** Thần Thoại and up: a second copy of the weapon in the left hand (attacks alternate hands). */
   private weaponL: THREE.Object3D | null = null;
   private leftNext = false;
@@ -407,6 +434,12 @@ class KenneyBody implements CharacterBody {
   private copyKey = '';
   private copyMat: THREE.MeshLambertMaterial | null = null;
   private fanAway: number[] = [];
+  /** Vạn Tượng Thần Thủ: orbs of your element floating in a ring behind the back. */
+  private orbRing: THREE.Group | null = null;
+  private orbs: THREE.Sprite[] = [];
+  private orbAway: number[] = [];
+  private orbNext = 0;
+  private orbElement = '';
   private readonly tmpBase = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
   /** Right arm held forward (first frame of the "holding-right" clip): used while carrying a weapon. */
@@ -425,8 +458,10 @@ class KenneyBody implements CharacterBody {
     this.group.add(this.spin);
     this.head = this.inner.getObjectByName('head') ?? this.inner;
     this.torso = this.inner.getObjectByName('torso') ?? this.inner;
+    this.back = new BackGear(this.torso);
     this.armL = this.inner.getObjectByName('arm-left') ?? this.torso;
     this.armR = this.inner.getObjectByName('arm-right') ?? this.torso;
+    this.marks = new ClassMarks(this.group, this.armR, this.armL);
     this.mixer = new THREE.AnimationMixer(this.inner);
     const holdArm = gltf.animations.find((a) => a.name === 'holding-right')?.tracks.find((tr) => tr.name === `${this.armR.name}.quaternion`);
     if (holdArm && holdArm.values.length >= 4) this.armHold.fromArray(holdArm.values as unknown as number[], 0);
@@ -457,6 +492,10 @@ class KenneyBody implements CharacterBody {
     else if (horizontalSpeed > 0.4) clip = 'walk';
     else clip = 'idle';
     this.play(clip);
+    if (this.attackT >= 0) {
+      const a = this.actions.get(this.attackClip);
+      if (a) a.timeScale = this.attackSpeed;
+    }
     const walk = this.actions.get('walk');
     if (walk && clip === 'walk') walk.timeScale = Math.max(0.6, horizontalSpeed / 3);
     this.mixer.update(dt);
@@ -475,7 +514,11 @@ class KenneyBody implements CharacterBody {
     }
     this.look?.update(dt);
     if (this.weaponGlow) this.weaponGlow.material.rotation += dt * 2;
+    this.updateMotes();
+    this.updateTierAura(dt);
     this.twinT += dt;
+    this.back.update(dt);
+    this.marks.update(dt, this.markState);
     // Vua Vũ Khí: the copies bob beside you and lunge forward when they strike.
     for (let i = 0; i < this.copies.length; i++) {
       const c = this.copies[i]!;
@@ -483,6 +526,19 @@ class KenneyBody implements CharacterBody {
       const lunge = Math.sin((this.copyLunge[i]! / 0.3) * Math.PI);
       c.position.y = 1.05 + Math.sin(this.twinT * 2.2 + i * 1.7) * 0.07;
       c.position.z = -0.1 + lunge * 0.7;
+    }
+    // Vạn Tượng Thần Thủ: the ring of orbs turns slowly, each orb breathes; thrown ones come back.
+    if (this.orbRing) {
+      this.orbRing.rotation.z += dt * 0.7;
+      for (let i = 0; i < this.orbs.length; i++) {
+        const o = this.orbs[i]!;
+        if (this.orbAway[i]! > 0) {
+          this.orbAway[i]! -= dt;
+          o.visible = this.orbAway[i]! <= 0;
+        }
+        const s = (o.userData.size as number) * (1 + Math.sin(this.twinT * 3 + i * 1.3) * 0.12);
+        o.scale.setScalar(s);
+      }
     }
     // Phi Kiếm: flown swords come back; the fan sways a little.
     for (let i = 0; i < this.fan.length; i++) {
@@ -502,15 +558,15 @@ class KenneyBody implements CharacterBody {
       }
       if (this.attackT >= 0) {
         this.weapon.updateWorldMatrix(true, false);
-        this.tmpBase.set(0, this.weaponTop * 0.25, 0);
-        this.tmpTip.set(0, this.weaponTop * 1.1, 0);
+        this.tmpBase.set(0, this.weaponTop * (0.3 - this.trailRank * 0.08), 0);
+        this.tmpTip.set(0, this.weaponTop * (1.05 + this.trailRank * 0.1), 0);
         this.weapon.localToWorld(this.tmpBase);
         this.weapon.localToWorld(this.tmpTip);
         this.trail.push(this.tmpBase, this.tmpTip);
       } else this.trail.update(dt);
     }
     if (this.attackT >= 0) {
-      this.attackT += dt;
+      this.attackT += dt * this.attackSpeed;
       if (this.attackT >= ATTACK_SECONDS) this.attackT = -1;
     }
     if (this.flipT >= 0) {
@@ -534,6 +590,7 @@ class KenneyBody implements CharacterBody {
     this.weaponGlow = null;
     this.trail?.dispose();
     this.trail = null;
+    this.motes = [];
     this.clearMythic();
     this.weapon = model ? createWeaponModel(model) : null;
     // Not loaded yet: keep trying on the next state update.
@@ -552,6 +609,7 @@ class KenneyBody implements CharacterBody {
     // Fists come in pairs (both hands), like every weapon from Thần Thoại.
     if ((tier >= 4 || model === 'proc:fist' || model === 'proc:stonefist' || model === 'proc:claw') && model !== 'proc:flysword') this.addLeft(model, g, tier);
     if (model === 'proc:flysword') this.addFan(tier);
+    if (model === 'proc:gauntlet') this.addOrbRing(tier);
     if (this.gear.guard) this.buildGear(); // the shield moves to the back if both hands are full
     this.weapon.quaternion.copy(q);
     // Kenney arms rest straight out sideways (T-pose, arm-local −x); the fist is ~0.25 from the
@@ -565,7 +623,7 @@ class KenneyBody implements CharacterBody {
     if (tier <= 0) return;
     const color = new THREE.Color(RARITIES[Math.min(tier, RARITIES.length - 1)]!.color);
     // Boss weapons keep their own colours: only a faint rarity glow on top.
-    const strength = ([0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75) * (own ? 0.2 : 1);
+    const strength = ([0, 0.3, 0.5, 0.85, 1.05, 1.25][tier] ?? 1.25) * (own ? 0.2 : 1);
     weapon.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -585,7 +643,107 @@ class KenneyBody implements CharacterBody {
     halo.position.y = this.weaponTop * 0.6;
     weapon.add(halo);
     this.weaponGlow = halo;
-    if (tier >= 3) this.trail = new SwingTrail(tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff3b4f : 0xffd23f);
+    // Truyền thuyết and up: the swing ribbon grows longer and thicker with each tier.
+    this.trailRank = tierRank(tier);
+    if (tier >= 3) this.trail = new SwingTrail(tierAccent(tier), 12 + this.trailRank * 4);
+    if (tier >= 3) this.addMotes(weapon, tier);
+  }
+
+  /**
+   * Idle life on the blade: Truyền thuyết 4 golden sparks circling it; Thần Thoại 7 red-orange
+   * flames licking up it; Pháp Tướng 9 gold stars and motes (half circling, half rising).
+   */
+  private addMotes(weapon: THREE.Object3D, tier: number, few = false): void {
+    const all = tier >= 5 ? 9 : tier >= 4 ? 7 : 4;
+    const n = few ? Math.ceil(all / 2) : all;
+    for (let i = 0; i < n; i++) {
+      const rise = tier === 4 || (tier >= 5 && i % 2 === 1);
+      const color = tier === 4 ? (i % 2 ? 0xff7a2a : 0xff3b4f) : tier >= 5 ? (i % 3 === 0 ? 0xffffff : 0xffe14d) : 0xffd23f;
+      const tex = tier === 4 ? 'flame_01' : tier >= 5 && !rise ? 'star_01' : 'light_01';
+      const mat = new THREE.SpriteMaterial({ map: fxTexture(tex), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
+      this.weaponMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      sp.userData = { phase: i / n, rise, size: (tier === 4 ? 0.2 : tier >= 5 ? 0.16 : 0.12) * Math.max(0.6, this.weaponTop) };
+      weapon.add(sp);
+      this.motes.push(sp);
+    }
+  }
+
+  private updateMotes(): void {
+    if (this.motes.length === 0) return;
+    const top = this.weaponTop;
+    const t = this.twinT;
+    for (const sp of this.motes) {
+      const { phase, rise, size } = sp.userData as { phase: number; rise: boolean; size: number };
+      const mat = sp.material;
+      if (rise) {
+        // Climbs from the hilt to past the tip, swaying, shrinking and fading out.
+        const u = (t * 0.7 + phase) % 1;
+        const a = phase * 40 + t * 3;
+        sp.position.set(Math.sin(a) * top * 0.06, top * (0.15 + u * 1.05), Math.cos(a) * top * 0.06);
+        sp.scale.setScalar(size * (1.3 - u * 0.9));
+        mat.opacity = Math.sin(u * Math.PI) * 0.9;
+        mat.rotation = a;
+      } else {
+        // Circles the blade, drifting up and down it.
+        const a = t * 2.2 + phase * Math.PI * 2;
+        const r = top * 0.16;
+        sp.position.set(Math.cos(a) * r, top * (0.4 + 0.45 * (0.5 + 0.5 * Math.sin(t * 0.9 + phase * 9))), Math.sin(a) * r);
+        sp.scale.setScalar(size * (0.8 + 0.3 * Math.sin(t * 6 + phase * 20)));
+        mat.opacity = 0.55 + 0.35 * Math.sin(t * 5 + phase * 13);
+        mat.rotation += 0.03;
+      }
+    }
+  }
+
+  /** Pháp Tướng (tier 5): a turning golden seal under the feet and a faint pillar of light. */
+  setTierAura(tier: number): void {
+    const want = tier >= 5 ? 5 : 0;
+    if (want === this.tierAuraTier) return;
+    this.tierAuraTier = want;
+    this.tierAura?.removeFromParent();
+    this.tierAura = null;
+    for (const m of this.tierAuraMats) m.dispose();
+    this.tierAuraMats.length = 0;
+    if (!want) return;
+    const g = new THREE.Group();
+    g.name = 'tier-aura';
+    const color = tierAccent(5);
+    const flat = (tex: 'magic_01' | 'circle_01', size: number, opacity: number): THREE.Mesh => {
+      const mat = new THREE.MeshBasicMaterial({ map: fxTexture(tex), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      this.tierAuraMats.push(mat);
+      const m = new THREE.Mesh(TIER_PLANE, mat);
+      m.rotation.x = -Math.PI / 2;
+      m.scale.setScalar(size);
+      m.renderOrder = 2;
+      return m;
+    };
+    const seal = flat('magic_01', 2.3, 0.55);
+    seal.position.y = 0.04;
+    seal.name = 'seal';
+    const ring = flat('circle_01', 2.9, 0.3);
+    ring.position.y = 0.03;
+    ring.name = 'ring';
+    const pillarMat = new THREE.MeshBasicMaterial({ map: pillarTexture(), color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    this.tierAuraMats.push(pillarMat);
+    const pillar = new THREE.Mesh(TIER_PILLAR, pillarMat);
+    pillar.position.y = 1.4;
+    pillar.name = 'pillar';
+    g.add(seal, ring, pillar);
+    this.group.add(g);
+    this.tierAura = g;
+  }
+
+  private updateTierAura(dt: number): void {
+    const g = this.tierAura;
+    if (!g) return;
+    const [seal, ring, pillar] = g.children as THREE.Mesh[];
+    seal!.rotation.z += dt * 0.5;
+    ring!.rotation.z -= dt * 0.25;
+    const pulse = 0.5 + 0.5 * Math.sin(this.twinT * 2.4);
+    (seal!.material as THREE.MeshBasicMaterial).opacity = 0.45 + pulse * 0.2;
+    (pillar!.material as THREE.MeshBasicMaterial).opacity = 0.14 + pulse * 0.12;
+    pillar!.rotation.y += dt * 0.6;
   }
 
   /** Giáp / Khiên: rebuild the pieces (also after a weapon change: the free hand may change). */
@@ -686,6 +844,48 @@ class KenneyBody implements CharacterBody {
     this.torso.add(holder);
   }
 
+  /** Vạn Tượng Thần Thủ: 3 + tier orbs (up to 8) in a vertical ring behind the back, element-coloured. */
+  private addOrbRing(tier: number): void {
+    const n = Math.min(8, 3 + tier);
+    const ring = new THREE.Group();
+    ring.name = 'orbring';
+    const holder = new THREE.Group();
+    holder.name = 'orbholder';
+    holder.position.set(0, 0.28, -0.42); // floating a little behind the back
+    holder.add(ring);
+    const radius = 0.38 + tier * 0.03;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const mat = new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: orbColor(this.orbElement), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.weaponMats.push(mat);
+      const orb = new THREE.Sprite(mat);
+      const size = 0.2 + tier * 0.025;
+      orb.userData.size = size;
+      orb.scale.setScalar(size);
+      orb.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+      // A bright white core inside each orb.
+      const coreMat = new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85 });
+      this.weaponMats.push(coreMat);
+      const core = new THREE.Sprite(coreMat);
+      core.scale.setScalar(0.4);
+      orb.add(core);
+      ring.add(orb);
+      this.orbs.push(orb);
+      this.orbAway.push(0);
+    }
+    this.orbRing = ring;
+    this.torso.add(holder);
+  }
+
+  /** Vạn Tượng Thần Thủ: an orb leaves the ring for a moment (it was thrown). */
+  orbFire(): void {
+    if (this.orbs.length === 0) return;
+    const k = this.orbNext % this.orbs.length;
+    this.orbNext++;
+    this.orbs[k]!.visible = false;
+    this.orbAway[k] = 0.45;
+  }
+
   /** Phi Kiếm: sword `i` leaves the fan for a moment (it is flying). */
   fanFire(i: number): void {
     const k = this.fan.length > 0 ? i % this.fan.length : -1;
@@ -705,7 +905,7 @@ class KenneyBody implements CharacterBody {
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mt) => {
         const c = mt.clone() as THREE.MeshStandardMaterial;
         if (c.emissive) {
-          const strength = [0, 0.3, 0.5, 0.85, 0.7, 0.75][tier] ?? 0.75;
+          const strength = [0, 0.3, 0.5, 0.85, 1.05, 1.25][tier] ?? 1.25;
           if (OWN_LOOK.test(model)) c.emissive.lerp(color, strength * 0.2);
           else c.emissive.copy(color).multiplyScalar(strength);
         }
@@ -721,6 +921,8 @@ class KenneyBody implements CharacterBody {
     left.position.set(0.25, 0, 0).sub(new THREE.Vector3(0, g.gripY * g.scale, 0).applyQuaternion(q));
     this.armL.add(left);
     this.weaponL = left;
+    // The second hand's blade carries the same sparks / flames.
+    if (tier >= 3) this.addMotes(left, tier, true);
   }
 
   private clearMythic(): void {
@@ -730,9 +932,14 @@ class KenneyBody implements CharacterBody {
     this.torso.getObjectByName('fan')?.removeFromParent();
     this.fan = [];
     this.fanAway = [];
+    this.torso.getObjectByName('orbholder')?.removeFromParent();
+    this.orbRing = null;
+    this.orbs = [];
+    this.orbAway = [];
   }
 
   attack(ranged: boolean): void {
+    this.marks.onAttack();
     // Dual-wielding: right, left, right…
     const left = this.weaponL !== null && this.leftNext;
     this.leftNext = this.weaponL !== null && !this.leftNext;
@@ -790,6 +997,11 @@ class KenneyBody implements CharacterBody {
   }
 
   setElement(element: string): void {
+    if (element !== this.orbElement) {
+      this.orbElement = element;
+      const c = orbColor(element);
+      for (const o of this.orbs) (o.material as THREE.SpriteMaterial).color.setHex(c);
+    }
     if (!element && !this.look) return;
     this.ensureLook().set(element);
   }
@@ -799,14 +1011,42 @@ class KenneyBody implements CharacterBody {
     this.ensureLook().setAura(css ? Number.parseInt(css.slice(1), 16) : -1, this.inner);
   }
 
+  /** Thần khí / Hồn Binh look behind the back (by weapon id, since some share a model). */
+  setBackGear(weapon: string, tier: number): void {
+    const key = `${weapon}|${tier}`;
+    if (key === this.backKey) return;
+    this.backKey = key;
+    this.back.build(weapon, tier, createWeaponModel);
+  }
+
+  setAttackSpeed(k: number): void {
+    this.attackSpeed = k;
+  }
+
+  setClassMark(cls: string, state: ClassMarkState): void {
+    this.marks.set(cls);
+    this.markState = state;
+  }
+
+  backEvent(kind: string): void {
+    this.back.event(kind);
+  }
+
+  setBackState(gates: number, honReady: boolean): void {
+    this.back.setState(gates, honReady);
+  }
+
   dispose(): void {
     this.copyMat?.dispose();
+    this.back.clear();
+    this.marks.dispose();
     this.clearMythic();
     for (const m of this.gearMats) m.dispose();
     if (this.disposed) return;
     this.disposed = true;
     this.look?.dispose();
     this.trail?.dispose();
+    this.setTierAura(0);
     for (const m of this.weaponMats) m.dispose();
     this.weaponGlow?.material.dispose();
     this.mixer.stopAllAction();
@@ -834,4 +1074,24 @@ class KenneyBody implements CharacterBody {
     next.reset().setEffectiveWeight(1).fadeIn(CROSSFADE).play();
     this.current = clip;
   }
+}
+
+const TIER_PLANE = new THREE.PlaneGeometry(1, 1);
+const TIER_PILLAR = new THREE.CylinderGeometry(0.55, 0.7, 2.8, 20, 1, true);
+let pillarTex: THREE.Texture | null = null;
+/** Vertical fade for the Pháp Tướng pillar: bright at the feet, gone at the top, soft edges. */
+function pillarTexture(): THREE.Texture {
+  if (pillarTex) return pillarTex;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.6, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,1)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 4, 64);
+  pillarTex = new THREE.CanvasTexture(c);
+  return pillarTex;
 }

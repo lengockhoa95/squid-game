@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CASTLE_ELEMENTS, ELEMENT_MAX_LEVEL, ELEMENT_ROLE_COLORS, ELEMENT_ROLE_NAMES, ELEMENTS, isElementId } from '@sp/shared';
 
@@ -45,9 +45,24 @@ export function ElementTip({ id, level, next = false }: { id: string; level?: nu
  * clip it. `bind(content)` goes on the control.
  */
 export function useFloatingTip() {
-  const [tip, setTip] = useState<{ node: ReactNode; rect: DOMRect } | null>(null);
-  const open = (node: ReactNode) => (e: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => setTip({ node, rect: e.currentTarget.getBoundingClientRect() });
+  const [tip, setTip] = useState<{ node: ReactNode; rect: DOMRect; el: HTMLElement } | null>(null);
+  const open = (node: ReactNode) => (e: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => setTip({ node, rect: e.currentTarget.getBoundingClientRect(), el: e.currentTarget });
   const close = () => setTip(null);
+  // The control can vanish under the mouse (card picked with a key, break over, panel closed): no
+  // mouseleave comes then, so close the tip as soon as its control is gone or hidden.
+  useEffect(() => {
+    if (!tip) return;
+    let raf = 0;
+    const check = () => {
+      if (!tip.el.isConnected || tip.el.offsetParent === null || document.pointerLockElement) {
+        setTip(null);
+        return;
+      }
+      raf = requestAnimationFrame(check);
+    };
+    raf = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(raf);
+  }, [tip]);
   const bind = (node: ReactNode) => ({ onMouseEnter: open(node), onFocus: open(node), onMouseLeave: close, onBlur: close });
   let view: ReactNode = null;
   if (tip) {
@@ -59,5 +74,5 @@ export function useFloatingTip() {
       : { left, top: tip.rect.top - 8, width: w, transform: 'translate(-50%, -100%)' };
     view = createPortal(<div className="float-tip" style={style}>{tip.node}</div>, document.body);
   }
-  return { bind, view, show: (node: ReactNode, el: HTMLElement) => setTip({ node, rect: el.getBoundingClientRect() }), hide: close, open: tip !== null };
+  return { bind, view, show: (node: ReactNode, el: HTMLElement) => setTip({ node, rect: el.getBoundingClientRect(), el }), hide: close, open: tip !== null };
 }

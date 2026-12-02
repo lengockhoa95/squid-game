@@ -984,7 +984,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .game-screen:has(.castle-minimap) .hud-players { top: 276px; }
 .game-screen:has(.castle-minimap) .controls-hint { display: none; }
 .castle-perk-chips { bottom: 24px; }
-.laststand-vignette.is-night { background: radial-gradient(circle at 50% 55%, rgba(10, 4, 24, 0.15) 20%, rgba(10, 4, 24, 0.75) 80%); transition: background 0.6s; }
+/* Night: no dark vignette any more (it made the fight hard to see). */
 .castle-elem-level { position: absolute; left: 12px; bottom: 54px; padding: 3px 10px; border-radius: 999px; background: rgba(199, 125, 255, 0.85); color: #14121c; font-weight: 900; font-size: 12px; pointer-events: none; }
 /* Túi đầy: choose the weapon to drop for the new one. */
 .castle-bag-full { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; width: min(520px, calc(100% - 32px)); background: rgba(16, 14, 28, 0.94); border: 2px solid #ff7a59; border-radius: 14px; padding: 14px; pointer-events: auto; text-align: center; color: #fff; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
@@ -1242,3 +1242,16 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 /* Hồn Binh: boss weapons stand out in the bag. */
 .bag-slot.is-hon { border-color: #ff3b8a; box-shadow: 0 0 8px rgba(255, 59, 138, 0.6); }
 .bag-slot .hon-tag { font-style: normal; font-size: 10px; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: #ff3b8a; color: #fff; }
+/* Cửa hàng: weapons and Thần khí as separate groups with room between them. */
+.shop-group + .shop-group { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(199, 125, 255, 0.25); }
+.shop-group > h4 { margin-top: 0 !important; }
+.shop-group.is-divine > h4 { color: #d9a8ff; }
+.shop-group.is-divine > .shop-hint { margin: 2px 0 8px; }
+.awaken-skip { margin-top: 8px; width: 100%; padding: 7px 12px; border-radius: 10px; border: 1px dashed rgba(255, 255, 255, 0.35); background: rgba(16, 14, 28, 0.75); color: #ddd; font: inherit; font-size: 13px; cursor: pointer; pointer-events: auto; }
+.awaken-skip:hover { border-color: #fff; color: #fff; }
+.awaken-skip .perk-key { position: static; display: inline-grid; margin-right: 6px; }
+/* Thức Tỉnh: every class on offer, side by side (wraps when there are many). */
+.awaken-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }
+.awaken-cards .awaken-card { margin-top: 0 !important; }
+.awaken-cards .awaken-skip { grid-column: 1 / -1; margin-top: 0; }
+.perk-pick .perk-lines { display: block; margin: -4px 0 8px; color: #ffe9a0; font-size: 12px; opacity: 0.85; }

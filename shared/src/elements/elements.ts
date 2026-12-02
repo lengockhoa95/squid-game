@@ -1,5 +1,12 @@
 import type { MinigameId } from '../minigames/catalog.ts';
 
+/**
+ * Marks a flash (in its y1) as the level-5 variant of an element skill, so the client can draw the
+ * bigger look: Cuồng Lôi storm bolts, Càn Khôn sending home, Huyễn Ảnh clones shattering,
+ * Hư Không Thuấn Sát cuts.
+ */
+export const FX_ULT = 5;
+
 export type ElementId = 'EARTH' | 'WATER' | 'THUNDER' | 'WIND' | 'FIRE' | 'SWAP' | 'CLONE' | 'BLINK' | 'DARK';
 
 export const ELEMENT_IDS: readonly ElementId[] = ['EARTH', 'WATER', 'THUNDER', 'WIND', 'FIRE', 'SWAP', 'CLONE', 'BLINK', 'DARK'];

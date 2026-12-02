@@ -31,6 +31,20 @@ export interface CharacterBody {
   copyFire?(side: number): void;
   /** Phi Kiếm: sword `i` of the back fan flies out. */
   fanFire?(i: number): void;
+  /** Vạn Tượng Thần Thủ: an orb of the ring behind the back was thrown. */
+  orbFire?(): void;
+  /** Thần khí / Hồn Binh look behind the back for this weapon id. */
+  setBackGear?(weapon: string, tier: number): void;
+  /** Pháp Tướng tier: the golden seal under the feet. */
+  setTierAura?(tier: number): void;
+  /** One of this player's effects (flash kind): the back gear reacts. */
+  backEvent?(kind: string): void;
+  /** Bát Môn gates open, Hồn Binh ghost ready. */
+  setBackState?(gates: number, honReady: boolean): void;
+  /** Swing / shot animation speed (1 = normal; Pháp Tướng swings slower). */
+  setAttackSpeed?(k: number): void;
+  /** Thức Tỉnh: the class mark around the hands ('' = none). */
+  setClassMark?(cls: string, state: { active: boolean; ready: boolean; hp: number; elementColor: number }): void;
   /** Play an attack (swing or shot). */
   attack(ranged: boolean): void;
   setElement(element: string): void;

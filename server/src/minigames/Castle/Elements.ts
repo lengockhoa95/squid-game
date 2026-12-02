@@ -1,4 +1,4 @@
-import { CASTLE_ELEMENTS, ELEMENTS, ELEMENT_CC, MAP, elementCode, elementScale, isBoss, maxHpFor, parseKit, sidePoint, type ElementId, type MonsterKind } from '@sp/shared';
+import { CASTLE_ELEMENTS, ELEMENTS, ELEMENT_CC, FX_ULT, MAP, elementCode, elementScale, isBoss, maxHpFor, parseKit, sidePoint, type ElementId, type MonsterKind } from '@sp/shared';
 import type { ElementEffect, Monster } from '@sp/shared/schema';
 import type { GamePlayer, MinigameContext } from '../framework/types.ts';
 
@@ -252,10 +252,10 @@ export class CastleElements {
   }
 
   /** Send a monster back to its lair (Càn Khôn). */
-  private sendHome(b: Mob, by: GamePlayer, t: number, stun = 0): void {
+  private sendHome(b: Mob, by: GamePlayer, t: number, stun = 0, ult = false): void {
     if (isBoss(b.m.kind as MonsterKind)) return;
     const home = sidePoint(b.side, MAP.lairR, b.lane * 2);
-    this.ctx.flash?.('SWAP', by.id, b.m.x, b.m.z, home.x, home.z);
+    this.ctx.flash?.('SWAP', by.id, b.m.x, b.m.z, home.x, home.z, ult ? FX_ULT : undefined);
     b.m.x = home.x;
     b.m.z = home.z;
     b.inside = false;
@@ -503,11 +503,12 @@ export class CastleElements {
 
   // Cuồng Lôi -----------------------------------------------------------------------------------------
 
-  private bolt(x: number, z: number, by: GamePlayer, t: number, dmg: number, stun: number, r: number, charge: boolean): Mob[] {
+  private bolt(x: number, z: number, by: GamePlayer, t: number, dmg: number, stun: number, r: number, charge: boolean, ult = false): Mob[] {
     const hit = this.within(x, z, r);
-    if (hit.length === 0) this.ctx.flash?.('BOLT', by.id, x, z);
+    const mark = ult ? FX_ULT : undefined;
+    if (hit.length === 0) this.ctx.flash?.('BOLT', by.id, x, z, x, z, mark);
     for (const b of hit) {
-      this.ctx.flash?.('BOLT', by.id, b.m.x, b.m.z);
+      this.ctx.flash?.('BOLT', by.id, b.m.x, b.m.z, b.m.x, b.m.z, mark);
       this.ops.damage(b, dmg, by, t, { magic: true });
       this.stun(b, stun, t);
       if (charge) this.charge(b, by, t);
@@ -640,7 +641,7 @@ export class CastleElements {
       this.burst(p, 'SWAP', x, z, 10);
       for (const b of this.within(x, z, 10)) {
         if (isBoss(b.m.kind as MonsterKind)) this.stun(b, 1, t);
-        else this.sendHome(b, p, t, homeStun);
+        else this.sendHome(b, p, t, homeStun, true);
       }
       this.ops.healGate(x, z, 0.08, p);
       return true;
@@ -685,13 +686,15 @@ export class CastleElements {
         let px = s.x;
         let pz = s.z;
         const hit = this.critHit(p);
+        // y2: the cut's order (1…5) — the client hangs an X on each and blows them all at once.
+        let k = 0;
         for (const b of targets) {
-          this.ctx.flash?.('BLINK', p.id, b.m.x, b.m.z, px, pz);
+          this.ctx.flash?.('BLINK', p.id, b.m.x, b.m.z, px, pz, FX_ULT, ++k);
           this.ops.damage(b, hit, p, t, { crit: true, weapon: true });
           px = b.m.x;
           pz = b.m.z;
         }
-        this.ctx.flash?.('BLINK', p.id, ox, oz, px, pz);
+        this.ctx.flash?.('BLINK', p.id, ox, oz, px, pz, FX_ULT, 0);
         return true;
       }
     }
@@ -1028,7 +1031,7 @@ export class CastleElements {
           {
             const pool = this.ops.alive().filter((b) => Math.hypot(b.m.x - zn.x, b.m.z - zn.z) < zn.r);
             const b = pool[Math.floor(this.ctx.rng() * pool.length)];
-            if (b) this.bolt(b.m.x, b.m.z, zn.owner, t, this.s(5), 0.4, 1.5, zn.level >= 4);
+            if (b) this.bolt(b.m.x, b.m.z, zn.owner, t, this.s(5), 0.4, 1.5, zn.level >= 4, true);
           }
           break;
         case 'VOLCANO':
@@ -1080,7 +1083,7 @@ export class CastleElements {
       const c = this.clones[i]!;
       if (t >= c.until) {
         if (c.explode) {
-          this.ctx.flash?.('EXPLODE', c.owner.id, c.e.x, c.e.z);
+          this.ctx.flash?.('EXPLODE', c.owner.id, c.e.x, c.e.z, c.e.x, c.e.z, FX_ULT);
           for (const b of this.within(c.e.x, c.e.z, 3)) this.ops.damage(b, this.s(6), c.owner, t, { magic: true });
         }
         this.clones.splice(i, 1);

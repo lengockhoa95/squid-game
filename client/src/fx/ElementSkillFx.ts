@@ -82,6 +82,7 @@ export class ElementSkillFx {
       if (!mesh.isMesh || !mesh.userData.own) return;
       (mesh.material as THREE.Material).dispose();
       if (mesh.userData.ownGeo) mesh.geometry.dispose();
+      if (mesh.userData.ownMap) (mesh.material as THREE.MeshBasicMaterial).map?.dispose();
     });
   }
 
@@ -177,10 +178,30 @@ export class ElementSkillFx {
         for (let k = 0; k < 3; k++) g.add(new THREE.Mesh(this.ringGeo, this.waterRingMat));
         break;
       }
-      case 'E_STORM':
-      case 'E_TEMPEST':
-        g.add(new THREE.Mesh(this.discGeo, this.shadowMat)); // shadow on the ground
+      case 'E_STORM': {
+        // [0] shadow, [1] electric ring on the ground, [2] electric glow disc.
+        g.add(new THREE.Mesh(this.discGeo, this.shadowMat));
+        const ring = ownMesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+        ring.position.y = 0.05;
+        g.add(ring);
+        const glow = ownMesh(this.planeGeo, new THREE.MeshBasicMaterial({ map: fxTexture('magic_01'), color: 0x5a9fff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.position.y = 0.04;
+        g.add(glow);
         break;
+      }
+      case 'E_TEMPEST': {
+        // [0] shadow, [1] outer funnel, [2] inner funnel (both turning, striped with wind).
+        g.add(new THREE.Mesh(this.discGeo, this.shadowMat));
+        const funnel = (top: number, bottom: number, color: number, opacity: number) => {
+          const geo = new THREE.CylinderGeometry(top, bottom, TEMPEST_H, 28, 1, true).translate(0, TEMPEST_H / 2, 0);
+          const map = windTexture();
+          const shell = ownMesh(geo, new THREE.MeshBasicMaterial({ map, alphaMap: map, color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }), true);
+          shell.userData.ownMap = true;
+          return shell;
+        };
+        g.add(funnel(1, 0.22, 0xb8c4d4, 0.55), funnel(0.72, 0.12, 0xe8f2ff, 0.4));
+        break;
+      }
       case 'E_GHOST': {
         // A wraith: smoky body, glowing head, two bright eyes (faces +z = yaw).
         const body = new THREE.Sprite(this.ghostBodyMat);
@@ -466,20 +487,43 @@ export class ElementSkillFx {
         return true;
       }
       case 'E_STORM': {
-        // A dark thundercloud hanging over the caster.
+        // A low, turning thundercloud: lightning runs through it, sparks crawl on the ground.
         o.position.set(e.x, e.y + 0.05, e.z);
-        o.children[0]!.scale.setScalar(r * Math.min(1, age / 0.4));
-        const top = e.y + 7;
-        const n = Math.min(4, Math.floor(dt * 28 + Math.random()));
-        for (let k = 0; k < n; k++) {
-          const a = Math.random() * TAU;
-          const d = Math.sqrt(Math.random()) * r * 0.85;
-          fx.sprite({ tex: 'smoke_01', color: Math.random() < 0.5 ? 0x2a2a3a : 0x404458, pos: { x: e.x + Math.cos(a) * d, y: top + rnd(-0.6, 0.6), z: e.z + Math.sin(a) * d }, vel: { x: Math.cos(a) * 0.4, y: 0.1, z: Math.sin(a) * 0.4 }, life: 1.2, size: 3, size1: 4.5, additive: false, opacity: 0.8, spin: 0.5 });
+        const grow = Math.min(1, age / 0.4, left / 0.4 + 0.1);
+        o.children[0]!.scale.setScalar(r * grow);
+        const ring = o.children[1] as THREE.Mesh;
+        ring.scale.setScalar(r * grow);
+        (ring.material as THREE.MeshBasicMaterial).opacity = (0.45 + Math.random() * 0.3) * grow;
+        const glow = o.children[2] as THREE.Mesh;
+        glow.scale.setScalar(r * 2 * grow);
+        glow.rotation.y = age * 0.6;
+        (glow.material as THREE.MeshBasicMaterial).opacity = (0.18 + Math.sin(age * 9) * 0.06) * grow;
+        const top = e.y + 4.5;
+        // Clouds circling.
+        const m = Math.min(3, Math.floor(dt * 20 + Math.random()));
+        for (let k = 0; k < m; k++) {
+          const a = age * 0.8 + Math.random() * TAU;
+          const d = rnd(0.3, 0.9) * r;
+          fx.sprite({ tex: 'smoke_01', color: Math.random() < 0.5 ? 0x22243a : 0x3a4060, pos: { x: e.x + Math.cos(a) * d, y: top + rnd(-0.3, 0.5), z: e.z + Math.sin(a) * d }, vel: { x: -Math.sin(a) * 2.5, y: 0, z: Math.cos(a) * 2.5 }, life: 1, size: 3, size1: 4, additive: false, opacity: 0.8, spin: 0.5 });
         }
-        if (Math.random() < dt * 3) {
+        // Lightning running sideways inside the cloud.
+        if (Math.random() < dt * 4) {
           const a = Math.random() * TAU;
-          const d = Math.random() * r * 0.6;
-          fx.sprite({ tex: 'light_01', color: 0xbfd8ff, pos: { x: e.x + Math.cos(a) * d, y: top - 0.3, z: e.z + Math.sin(a) * d }, life: 0.15, size: 5, size1: 6.5, opacity: 0.9 });
+          let cur = new THREE.Vector3(e.x + Math.cos(a) * r * 0.6, top, e.z + Math.sin(a) * r * 0.6);
+          for (let k = 0; k < 4; k++) {
+            const b = a + Math.PI + rnd(-0.8, 0.8);
+            const next = cur.clone().add(new THREE.Vector3(Math.cos(b) * r * 0.3, rnd(-0.3, 0.3), Math.sin(b) * r * 0.3));
+            fx.beam(cur, next, k % 2 ? 0xffffff : 0x9fd8ff, 0.6, 0.15);
+            cur = next;
+          }
+          fx.sprite({ tex: 'light_01', color: 0xbfd8ff, pos: cur, life: 0.15, size: 5, size1: 6.5, opacity: 0.8 });
+        }
+        // Sparks crawling over the ground.
+        if (Math.random() < dt * 6) {
+          const a = Math.random() * TAU;
+          const d = Math.sqrt(Math.random()) * r;
+          const p = new THREE.Vector3(e.x + Math.cos(a) * d, e.y + 0.08, e.z + Math.sin(a) * d);
+          fx.beam(p, p.clone().add(new THREE.Vector3(rnd(-0.8, 0.8), 0, rnd(-0.8, 0.8))), 0x9fd8ff, 0.3, 0.15);
         }
         return true;
       }
@@ -489,6 +533,16 @@ export class ElementSkillFx {
         o.children[0]!.scale.setScalar(r * 0.8 * Math.min(1, age / 0.5));
         const H = 9;
         const grow = Math.min(1, age / 0.5, left / 0.4 + 0.2);
+        // The funnel itself: two turning shells, wind streaks scrolling up them.
+        for (let k = 1; k <= 2; k++) {
+          const shell = o.children[k] as THREE.Mesh;
+          const wide = r * 0.8 * Math.max(0.05, grow);
+          shell.scale.set(wide, Math.max(0.05, grow), wide);
+          shell.rotation.y += dt * (k === 1 ? 4 : -6.5);
+          const mat = shell.material as THREE.MeshBasicMaterial;
+          mat.map!.offset.y -= dt * (k === 1 ? 0.5 : 0.9);
+          mat.opacity = (k === 1 ? 0.5 : 0.35) * Math.min(1, grow * 1.5);
+        }
         for (let k = 0; k < 6; k++) {
           if (Math.random() > dt * 40) continue;
           const a = age * 5 + Math.random() * TAU;
@@ -921,4 +975,31 @@ export class ElementSkillFx {
     const p = this.actorPos(e.owner) ?? last;
     this.fx.sprite({ tex: 'light_01', color: info.color, pos: { x: p.x, y: p.y + 3.2, z: p.z }, life: 0.35, size: 1, size1: 5, opacity: 0.7 });
   }
+}
+
+/** Bão Táp funnel height. */
+const TEMPEST_H = 9;
+/** Diagonal wind streaks (white on clear) for the tornado funnel; each funnel gets its own copy to scroll. */
+function windTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 64, 128);
+  for (let k = 0; k < 14; k++) {
+    const y = Math.random() * 128;
+    const w = 1 + Math.random() * 3;
+    const a = 0.35 + Math.random() * 0.65;
+    g.strokeStyle = `rgba(255,255,255,${a})`;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(-8, y);
+    g.lineTo(72, y - 26);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 1);
+  return t;
 }

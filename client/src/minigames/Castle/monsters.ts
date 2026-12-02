@@ -6,6 +6,10 @@ import type { MonsterKind, MountId } from '@sp/shared';
 import type { MaterialLibrary } from '../../core/MaterialLibrary.ts';
 import type { CharacterBody } from '../../player/CharacterBody.ts';
 import { COLOSSUS, MIMIC, MONSTERS, NAPE, THIEN_DE, WEAPONS, isMimic, isWeaponId } from '@sp/shared';
+import { fxTexture } from '../../fx/Particles.ts';
+
+/** Thiên Kiếp Sứ's height (a small Thiên Đế). */
+const KIEP_HEIGHT = 3.2;
 import { ARMOR_CHARACTER, COLOSSUS_CHARACTER, MINOTAUR_CHARACTER, TITAN_L_CHARACTER, TITAN_S_CHARACTER, createNamedBody, createWeaponModel } from '../../player/characters.ts';
 
 /**
@@ -234,6 +238,43 @@ export class MonsterModel {
         return;
       }
     }
+    if (kind === 'THIEN_KIEP' && materials) {
+      // Thiên Kiếp Sứ: a small violet-gold Thiên Đế, floating, a ring of element orbs behind it.
+      const body = createNamedBody(materials, ARMOR_CHARACTER);
+      if (body) {
+        this.body = body;
+        this.bodySpeed = 1.4;
+        body.setWeapon('proc:gauntlet', 4);
+        const robe = new THREE.MeshLambertMaterial({ color: 0xd8c2ff, emissive: 0x7a3aff, emissiveIntensity: 0.55, transparent: true, opacity: 0.88 });
+        this.ownedMaterials.push(robe);
+        body.group.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.material = robe;
+          this.tinted.push(m.material as unknown as THREE.MeshPhongMaterial);
+          this.baseColors.push(robe.color.clone());
+        });
+        body.group.scale.setScalar(KIEP_HEIGHT / 1.14);
+        this.root.add(body.group);
+        // The orb ring (Vạn Tượng Thần Thủ's), one colour per element, turning behind it.
+        const ring = new THREE.Group();
+        ring.name = 'kiepRing';
+        ring.position.set(0, KIEP_HEIGHT * 0.62, -0.7);
+        const colors = [0xff7a2f, 0x3a9fff, 0xfff27a, 0x7bffb0, 0xc9a27e, 0x8a5aff];
+        colors.forEach((c, i) => {
+          const a = (i / colors.length) * Math.PI * 2;
+          const mat = new THREE.SpriteMaterial({ map: fxTexture('light_01'), color: c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+          this.ownedMaterials.push(mat);
+          const orb = new THREE.Sprite(mat);
+          orb.scale.setScalar(0.7);
+          orb.position.set(Math.cos(a) * 1.1, Math.sin(a) * 1.1, 0);
+          ring.add(orb);
+        });
+        this.root.add(ring);
+        this.halo = ring; // spun like Thiên Đế's halo
+        return;
+      }
+    }
     if (isMimic(kind) && materials) {
       // Kẻ Sao Chép: a small golden double (Thiên Đế's look) holding its copied weapon as it is.
       const body = createNamedBody(materials, ARMOR_CHARACTER);
@@ -289,7 +330,7 @@ export class MonsterModel {
           : kind === 'SPIDERLING' || kind === 'SPIDER_QUEEN' ? 'SPIDER'
             : kind === 'WOLF_ALPHA' || kind === 'WOLF_KING' ? 'WOLF'
             : kind === 'DARK_LORD' ? 'SHAMAN'
-            : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' || kind === 'MIMIC' || kind === 'MIMIC_SHOT' || kind === 'MIMIC_L' ? 'SKELETON' // fallback if the Kenney body is missing
+            : kind === 'TITAN_S' || kind === 'TITAN_L' || kind === 'THIEN_DE' || kind === 'THIEN_KIEP' || kind === 'MIMIC' || kind === 'MIMIC_SHOT' || kind === 'MIMIC_L' ? 'SKELETON' // fallback if the Kenney body is missing
               : kind;
     this.kind = fbx;
     const height = kind === 'SLIME_KING' ? SLIME_KING_HEIGHT : kind === 'MINOTAUR' ? 4 : kind === 'COLOSSUS' ? COLOSSUS.height : SIZE[kind] ?? FILES[fbx].height;

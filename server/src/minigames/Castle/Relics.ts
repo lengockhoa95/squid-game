@@ -1,4 +1,5 @@
 import {
+  hasAcc, kitAccs,
   BOSS_LOOT, HON_BINH, HON_BINH_FX, HON_BINH_KINDS, RELIC, honBinhChance, WEAPONS, formatDraft, formatKit, isAccessoryId, isBoss, isGuardId, isWeaponId, parseDraft, parseKit,
   type LootDraft, type MonsterKind, type WeaponId,
 } from '@sp/shared';
@@ -157,10 +158,14 @@ export class CastleRelics {
       kit.guard = id;
       st.kit = formatKit(kit);
     } else if (kind === 'A' && isAccessoryId(id)) {
+      // As many phụ kiện as you collect, all worn; one you have already is paid in gold.
       const kit = parseKit(st.kit);
-      if (kit.acc && kit.acc !== id) st.gold = Math.min(65535, st.gold + 20); // the old one is sold
-      kit.acc = id;
-      st.kit = formatKit(kit);
+      const accs = kitAccs(kit);
+      if (accs.includes(id)) st.gold = Math.min(65535, st.gold + 30);
+      else {
+        kit.acc = [...accs, id].join('+');
+        st.kit = formatKit(kit);
+      }
     }
     const s = p.sim.state;
     this.h.ctx.flash?.('LOOT', p.id, s.x, s.z, s.x, s.z, s.y, 0);
@@ -232,6 +237,23 @@ export class CastleRelics {
       const reach = this.h.energyLine(p, yaw, RELIC.dragonWave, 1.4, dmg * RELIC.dragonWaveMul, 0.6, t);
       this.h.ctx.flash?.('ESLASH', p.id, s.x, s.z, s.x + fx * reach, s.z + fz * reach, 4, 1.8);
       for (const b of hits) this.burn(b, p, dmg * 0.5, RELIC.dragonBurn, t);
+    } else if (special === 'KIEPSWORD') {
+      // Thiên Kiếp Lôi Kiếm: what the blade hits sends lightning on to a neighbour.
+      for (const b of hits.slice(0, 2)) {
+        let next: MonsterBrain | null = null;
+        let best: number = RELIC.kiepArc;
+        for (const o of this.h.alive()) {
+          if (o === b || hits.includes(o)) continue;
+          const d = Math.hypot(o.m.x - b.m.x, o.m.z - b.m.z);
+          if (d < best) {
+            best = d;
+            next = o;
+          }
+        }
+        if (!next) continue;
+        this.h.ctx.flash?.('ZAP', p.id, b.m.x, b.m.z, next.m.x, next.m.z, this.h.centerY(b), this.h.centerY(next));
+        this.h.damage(next, dmg * RELIC.kiepArcMul, p, t, { magic: true });
+      }
     } else if (special === 'CLAW') {
       // Vuốt Lang Vương: every 3rd hit bleeds; at night the claws bite harder.
       if (this.h.state.night > 0) for (const b of hits) this.h.damage(b, dmg * (RELIC.clawNightMul - 1), p, t, { magic: true });
@@ -247,7 +269,7 @@ export class CastleRelics {
     if (b.sp?.darkBy && t - (b.sp.darkAt ?? -9) < 0.5 && by.state.weapon === 'DARKSTAFF' && !isBoss(b.m.kind)) {
       if (this.allies.filter((a) => a.owner === by && a.kind === 'SKELETON').length < RELIC.darkRaiseMax) this.spawnAlly(by, 'SKELETON', b.m.x, b.m.z, RELIC.darkRaiseSeconds, t);
     }
-    if (parseKit(by.state.kit).acc === 'EGGS' && this.h.ctx.rng() < RELIC.eggChance) {
+    if (hasAcc(by.state.kit, 'EGGS') && this.h.ctx.rng() < RELIC.eggChance) {
       if (this.allies.filter((a) => a.owner === by && a.kind === 'SPIDERLING').length < RELIC.eggMax) this.spawnAlly(by, 'SPIDERLING', b.m.x, b.m.z, RELIC.eggSeconds, t);
     }
   }
@@ -336,6 +358,25 @@ export class CastleRelics {
         });
         break;
       }
+      case 'THIEN_KIEP': {
+        // Thiên Kiếp Sứ: a volley of element orbs, one into each of the nearest monsters ahead.
+        const prey = this.h.alive()
+          .filter((b) => Math.hypot(b.m.x - s.x, b.m.z - s.z) < F.kiepRange)
+          .sort((a, b) => Math.hypot(a.m.x - aim.x, a.m.z - aim.z) - Math.hypot(b.m.x - aim.x, b.m.z - aim.z))
+          .slice(0, F.kiepOrbs);
+        prey.forEach((b, k) => {
+          this.h.schedule(t + k * 0.12, (tt) => {
+            if (b.m.state === 'DIE') return;
+            this.h.ctx.flash?.('DARK_BOLT', p.id, s.x, s.z, b.m.x, b.m.z, s.y + 3, this.h.centerY(b));
+            this.h.schedule(tt + 0.35, (t2) => {
+              if (b.m.state === 'DIE') return;
+              this.h.ctx.flash?.('E_BURST', p.id, b.m.x, b.m.z, b.m.x, b.m.z, 1 + (k % 9), 2.2);
+              for (const o of this.near(b.m.x, b.m.z, 2.2)) this.h.damage(o, dmg * F.kiepMul, p, t2, { magic: true });
+            });
+          });
+        });
+        break;
+      }
       case 'DARK_LORD': {
         // Hắc Ám Pháp Vương: a burst of darkness ahead, and skeletons rise on your side.
         this.h.ctx.flash?.('POP', p.id, aim.x, aim.z, aim.x, aim.z, 0, F.burstRadius);
@@ -356,16 +397,50 @@ export class CastleRelics {
 
   /** `p` blocked a hit with their shield (Khiên Cự Nhân answers with a shock ring). */
   onBlock(p: GamePlayer, t: number): void {
-    if (parseKit(p.state.kit).guard !== 'C' || t < (this.ready.get(`${p.id}:bash`) ?? 0)) return;
+    const guard = parseKit(p.state.kit).guard;
+    if (guard === 'K') {
+      this.kiepShield(p, t);
+      return;
+    }
+    if (guard !== 'C' || t < (this.ready.get(`${p.id}:bash`) ?? 0)) return;
     this.ready.set(`${p.id}:bash`, t + RELIC.colossusBashEvery);
     const s = p.sim.state;
     this.h.ctx.flash?.('BULL_STOMP', p.id, s.x, s.z, s.x, s.z, s.y, RELIC.colossusBashRadius);
     for (const b of this.near(s.x, s.z, RELIC.colossusBashRadius)) this.push(b, s.x, s.z, RELIC.colossusBashKnock);
   }
 
+  /** Kiếp Lôi Thuẫn: a block sends lightning jumping through the 3 nearest monsters. */
+  private kiepShield(p: GamePlayer, t: number): void {
+    if (t < (this.ready.get(`${p.id}:kiep`) ?? 0)) return;
+    this.ready.set(`${p.id}:kiep`, t + RELIC.kiepShieldEvery);
+    const s = p.sim.state;
+    let from = { x: s.x, z: s.z, y: s.y + 1 };
+    const seen = new Set<MonsterBrain>();
+    const dmg = Math.max(6, this.h.weaponDamage(p) * RELIC.kiepShieldMul);
+    for (let k = 0; k < 3; k++) {
+      let next: MonsterBrain | null = null;
+      let best: number = RELIC.kiepShieldRange;
+      for (const b of this.h.alive()) {
+        if (seen.has(b)) continue;
+        const d = Math.hypot(b.m.x - from.x, b.m.z - from.z);
+        if (d < best) {
+          best = d;
+          next = b;
+        }
+      }
+      if (!next) break;
+      seen.add(next);
+      const ny = this.h.centerY(next);
+      this.h.ctx.flash?.('ZAP', p.id, from.x, from.z, next.m.x, next.m.z, from.y, ny);
+      this.h.damage(next, dmg, p, t, { magic: true });
+      this.root(next, 0.4, t);
+      from = { x: next.m.x, z: next.m.z, y: ny };
+    }
+  }
+
   /** Monster `b` hit `p` up close (Áo Choàng Tơ binds it back). */
   onHurtBy(b: MonsterBrain, p: GamePlayer, t: number): void {
-    if (parseKit(p.state.kit).acc !== 'SILK' || t < (this.silkAt.get(b) ?? 0)) return;
+    if (!hasAcc(p.state.kit, 'SILK') || t < (this.silkAt.get(b) ?? 0)) return;
     this.silkAt.set(b, t + 3);
     this.root(b, RELIC.silkRoot, t);
     this.h.ctx.flash?.('WEB_NET', p.id, b.m.x, b.m.z, b.m.x, b.m.z, 0, 1);
@@ -373,13 +448,12 @@ export class CastleRelics {
 
   /** Áo Choàng Tơ: webs and cocoons do not stick. */
   webProof(p: GamePlayer): boolean {
-    return parseKit(p.state.kit).acc === 'SILK';
+    return hasAcc(p.state.kit, 'SILK');
   }
 
   /** Speed from items (Cánh Hỏa Long, Nanh Tru's howl). */
   speedMul(p: GamePlayer, t: number): number {
-    const acc = parseKit(p.state.kit).acc;
-    return (acc === 'WINGS' ? 1 + RELIC.wingsSpeed : 1) * (t < (this.hasteUntil.get(p.id) ?? 0) ? RELIC.fangMul : 1);
+    return (hasAcc(p.state.kit, 'WINGS') ? 1 + RELIC.wingsSpeed : 1) * (t < (this.hasteUntil.get(p.id) ?? 0) ? RELIC.fangMul : 1);
   }
 
   /** Attack cooldown multiplier from items (Nanh Tru's howl). */
@@ -398,16 +472,16 @@ export class CastleRelics {
       if (p.state.roundState !== 'ACTIVE' || p.state.downed) continue;
       const kit = parseKit(p.state.kit);
       const s = p.sim.state;
-      if (kit.acc === 'HORN') this.horn(p, t);
+      if (hasAcc(kit, 'HORN')) this.horn(p, t);
       else this.runFrom.delete(p.id);
-      if (kit.acc === 'FANG' && t >= (this.ready.get(`${p.id}:fang`) ?? 0)) {
+      if (hasAcc(kit, 'FANG') && t >= (this.ready.get(`${p.id}:fang`) ?? 0)) {
         this.ready.set(`${p.id}:fang`, t + RELIC.fangEvery);
         this.h.ctx.flash?.('HOWL', p.id, s.x, s.z, s.x, s.z, s.y, RELIC.fangRange);
         for (const o of this.h.ctx.players) {
           if (o.state.roundState === 'ACTIVE' && Math.hypot(o.sim.state.x - s.x, o.sim.state.z - s.z) <= RELIC.fangRange) this.hasteUntil.set(o.id, t + RELIC.fangSeconds);
         }
       }
-      if (kit.acc === 'SPIRIT' && !this.allies.some((a) => a.owner === p && a.kind === 'WOLF')) this.spawnAlly(p, 'WOLF', s.x - 1, s.z - 1, 9999, t);
+      if (hasAcc(kit, 'SPIRIT') && !this.allies.some((a) => a.owner === p && a.kind === 'WOLF')) this.spawnAlly(p, 'WOLF', s.x - 1, s.z - 1, 9999, t);
       if (kit.guard === 'D' && t >= (this.ready.get(`${p.id}:dark`) ?? 0)) {
         this.ready.set(`${p.id}:dark`, t + RELIC.darkShieldEvery);
         if (p.state.shield < RELIC.darkShield) {
@@ -417,7 +491,7 @@ export class CastleRelics {
       }
     }
     // The spirit wolf leaves with its phụ kiện.
-    for (const a of this.allies) if (a.kind === 'WOLF' && parseKit(a.owner.state.kit).acc !== 'SPIRIT') a.until = 0;
+    for (const a of this.allies) if (a.kind === 'WOLF' && !hasAcc(a.owner.state.kit, 'SPIRIT')) a.until = 0;
     this.updateAllies(dt, t);
   }
 

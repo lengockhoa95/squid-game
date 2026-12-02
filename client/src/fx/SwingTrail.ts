@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 
-const SAMPLES = 14;
 
 /**
  * A ribbon following a weapon swing (Truyền thuyết weapons): each frame the weapon's base and tip
@@ -8,14 +7,21 @@ const SAMPLES = 14;
  */
 export class SwingTrail {
   readonly mesh: THREE.Mesh;
-  private readonly positions = new Float32Array(SAMPLES * 2 * 3);
-  private readonly alphas = new Float32Array(SAMPLES * 2);
+  private readonly positions: Float32Array;
+  private readonly alphas: Float32Array;
   private readonly geo = new THREE.BufferGeometry();
   private readonly mat: THREE.ShaderMaterial;
   private count = 0;
   private fade = 0;
 
-  constructor(color: THREE.ColorRepresentation) {
+  /** `samples`: trail length (higher tiers leave a longer ribbon). */
+  private readonly samples: number;
+
+  constructor(color: THREE.ColorRepresentation, samples = 14) {
+    this.samples = samples;
+    const SAMPLES = samples;
+    this.positions = new Float32Array(SAMPLES * 2 * 3);
+    this.alphas = new Float32Array(SAMPLES * 2);
     const index: number[] = [];
     for (let i = 0; i < SAMPLES - 1; i++) {
       const a = i * 2;
@@ -41,9 +47,9 @@ export class SwingTrail {
   /** Add a sample while swinging. */
   push(base: THREE.Vector3, tip: THREE.Vector3): void {
     // Shift everything back by one sample.
-    this.positions.copyWithin(6, 0, (SAMPLES - 1) * 6);
+    this.positions.copyWithin(6, 0, (this.samples - 1) * 6);
     this.positions.set([base.x, base.y, base.z, tip.x, tip.y, tip.z], 0);
-    this.count = Math.min(SAMPLES, this.count + 1);
+    this.count = Math.min(this.samples, this.count + 1);
     this.fade = 1;
     this.refresh();
   }
@@ -57,8 +63,8 @@ export class SwingTrail {
   }
 
   private refresh(): void {
-    for (let i = 0; i < SAMPLES; i++) {
-      const a = i < this.count ? (1 - i / SAMPLES) * this.fade : 0;
+    for (let i = 0; i < this.samples; i++) {
+      const a = i < this.count ? (1 - i / this.samples) * this.fade : 0;
       this.alphas[i * 2] = a * 0.35;
       this.alphas[i * 2 + 1] = a;
     }

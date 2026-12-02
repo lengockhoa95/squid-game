@@ -6,7 +6,7 @@ import type { Particles } from './Particles.ts';
 import { MonsterModel, loadMonsters } from '../minigames/Castle/monsters.ts';
 
 /** Ghost colours per boss (Cự Nhân, Minotaur, Hỏa Long, Nhện Chúa, Lang Vương, Hắc Ám Pháp Vương). */
-const COLORS = [0xffd27a, 0xff8a4a, 0xff5a1f, 0xb07dff, 0x9fe8ff, 0x8a3aff];
+const COLORS = [0xffd27a, 0xff8a4a, 0xff5a1f, 0xb07dff, 0x9fe8ff, 0x8a3aff, 0xc49bff];
 /** Ghosts are drawn at this share of the boss's size. */
 const SCALE = [0.45, 0.6, 0.45, 0.7, 0.7, 0.65];
 

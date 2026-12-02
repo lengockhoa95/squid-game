@@ -1,6 +1,6 @@
 import { Room, type Client } from '@colyseus/core';
 import {
-  ERROR_CODES, IN_MATCH_PHASES, MAX_PLAYERS, MSG, PATCH_MS, PLAYGROUND_SPAWNS, RECONNECT_SECONDS, SIM_DT, SIM_HZ,
+  ERROR_CODES, SKIP_CLASS, IN_MATCH_PHASES, MAX_PLAYERS, MSG, PATCH_MS, PLAYGROUND_SPAWNS, RECONNECT_SECONDS, SIM_DT, SIM_HZ,
   DEFAULT_NPC_DIFFICULTIES, isDifficulty, parseCast, parseElementsToggle, parseGameAction, parseMoveBatch, parseNpcConfig,
   CASTLE_WAVE_OPTIONS, CHARACTER_IDS, isPerkId, isClassId, ELEMENT_IDS, MINIGAME_IDS, characterFor, isCharacterId, parseItemToggle, parsePickCard, parsePickElement, sanitizeNickname,
   type ErrorCodeName, type JoinOptions, type MinigameId, type Phase,
@@ -162,7 +162,7 @@ export class MatchRoom extends Room {
     this.onMessage(MSG.CASTLE_PERK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_PERK)) return;
       const perk = (msg as { perk?: unknown } | null)?.perk;
-      if (isPerkId(perk) || isClassId(perk)) this.controller.pickInGame(client.sessionId, perk);
+      if (isPerkId(perk) || isClassId(perk) || perk === SKIP_CLASS) this.controller.pickInGame(client.sessionId, perk);
     });
     this.onMessage(MSG.CASTLE_SKILL, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_SKILL)) return;

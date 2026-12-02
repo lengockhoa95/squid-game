@@ -1069,7 +1069,8 @@ describe('Castle (Thủ Thành)', () => {
     game.handleBuy(p.id, 'MEDIC');
     expect(q.state.downed).toBe(false);
     expect(p.state.hp).toBe(100);
-    // Tháp Pháo shoots monsters in range.
+    // Tháp Pháo shoots monsters in range (the bought card is picked first: the wave waits for it).
+    game.handlePick(p.id, p.state.perkOffer.split(',')[0]!);
     let t = run(game, players, 3, CASTLE.prepSeconds + 12);
     const m = match.castle!.monsters.find((x) => x.state !== 'DIE' && x.y < 2)!;
     p.sim.reset(m.x + 3, m.z, 0);
@@ -2422,6 +2423,136 @@ describe('Castle (Thủ Thành)', () => {
     game.onElementPicked(p.id, 'WATER', 'WATER');
     expect(p.state.elementLevel).toBe(2);
     expect(p.state.elementRepick).toBe(false);
+  });
+
+  it('the next wave waits for every person to pick; a class card is never taken for you, and can be turned down', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, SKIP_CLASS } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    let t = run(game, players, 0, CASTLE.prepSeconds + 2);
+    expect(match.castle!.wave).toBe(1);
+    const g = game as unknown as { mode: string };
+    g.mode = 'BREAK';
+    match.castle!.breakUntil = t + 1;
+    p.state.perkOffer = 'POWER,HASTE,CRIT';
+    p.state.classOffer = 'ARCHMAGE';
+    t = run(game, players, t, 5);
+    expect(match.castle!.wave).toBe(1); // still waiting for the pick
+    game.handlePick(p.id, SKIP_CLASS);
+    expect(p.state.classOffer).toBe('');
+    expect(p.state.heroClass).toBe('');
+    expect(p.state.perkOffer).not.toBe('');
+    game.handlePick(p.id, 'POWER');
+    run(game, players, t, 2);
+    expect(match.castle!.wave).toBe(2);
+    expect(p.state.heroClass).toBe('');
+    // Several classes on offer: any of them can be taken.
+    p.state.classOffer = 'ARCHMAGE,PALADIN';
+    game.handlePick(p.id, 'PALADIN');
+    expect(p.state.heroClass).toBe('PALADIN');
+  });
+
+  it('builds: at most 5 skill lines; Thẻ Kỹ Năng costs more each time; fast clears make monsters tougher', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { CASTLE, cardPrice, PERK_LINES_MAX } = await import('@sp/shared');
+    expect([0, 1, 2, 3].map(cardPrice)).toEqual([60, 90, 130, 180]);
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.perks = 'POWER:1,HASTE:3,CRIT:2,VAMP:1,BLAST:1';
+    expect(PERK_LINES_MAX).toBe(5);
+    const deal = (game as unknown as { dealPerks(pl: unknown): string[] }).dealPerks.bind(game);
+    for (let i = 0; i < 30; i++) for (const id of deal(p)) expect(['POWER', 'CRIT', 'VAMP', 'BLAST', 'FORGE', 'ELEM']).toContain(id);
+    // Card prices climb.
+    p.state.gold = 1000;
+    game.handleBuy(p.id, 'CARD');
+    expect(p.state.gold).toBe(1000 - 60);
+    p.state.perkOffer = '';
+    p.state.classOffer = '';
+    game.handleBuy(p.id, 'CARD');
+    expect(p.state.gold).toBe(1000 - 60 - 90);
+    // Monsters that die as they come out: the next waves get tougher.
+    const g = game as unknown as { lifetimes: number[]; gatesAtStart: number; adapt(): string; adaptive(): number };
+    const before = g.adaptive();
+    run(game, players, 0, 0.1);
+    g.gatesAtStart = 0;
+    g.lifetimes = new Array(10).fill(2);
+    expect(g.adapt()).toContain('mạnh lên');
+    expect(g.adaptive()).toBeGreaterThan(before);
+    void CASTLE;
+  });
+
+  it('Thiên Kiếp: comes every 2 waves while someone holds Pháp Tướng (2, then 3 envoys); drops its own loot', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { BOSS_LOOT, CASTLE, MAX_TIER, formatKit, parseKit } = await import('@sp/shared');
+    expect(BOSS_LOOT.THIEN_KIEP).toEqual(['W:KIEPSWORD', 'A:SOAR', 'A:PILL', 'G:K']);
+    const { ctx, players, match } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    p.state.weapon = 'SWORD';
+    p.state.weaponTier = MAX_TIER;
+    p.state.bag = `SWORD:${MAX_TIER}`;
+    p.state.kit = formatKit({ ...parseKit(p.state.kit), armor: 3 });
+    const g = game as unknown as { thienKiep(t: number): void; kiepLive: boolean };
+    const envoys = () => match.castle!.monsters.filter((m) => m.kind === 'THIEN_KIEP' && m.state !== 'DIE').length;
+    let t = run(game, players, 0, CASTLE.prepSeconds + 0.5); // wave 1 starts (not a boss wave)
+    expect(match.castle!.wave).toBe(1);
+    t = run(game, players, t, 3);
+    expect(envoys()).toBe(2);
+    expect(g.kiepLive).toBe(true);
+    // Wave 2: too soon; wave 4 (wave 3 is a boss wave): one more envoy.
+    match.castle!.wave = 2;
+    g.thienKiep(t);
+    t = run(game, players, t, 3);
+    expect(envoys()).toBe(2);
+    match.castle!.wave = 4;
+    g.thienKiep(t);
+    run(game, players, t, 3);
+    expect(envoys()).toBe(5);
+  });
+
+  it('phụ kiện: as many as collected, all worn; Độ Kiếp Đan gets you up once a wave; Phi Thăng Linh Dực flies', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { hasAcc, kitAccs, parseKit, formatKit, effectStep, FLY_MIN, createElementField } = await import('@sp/shared');
+    const { ctx, players } = makeContext(1);
+    const game = new Castle();
+    game.initialize(ctx);
+    const p = players[0]!;
+    const relics = (game as unknown as { relics: { apply(pl: unknown, item: string, t: number): void } }).relics;
+    relics.apply(p, 'A:WINGS', 0);
+    relics.apply(p, 'A:PILL', 0);
+    relics.apply(p, 'A:SOAR', 0);
+    expect(kitAccs(parseKit(p.state.kit))).toEqual(['WINGS', 'PILL', 'SOAR']);
+    expect(hasAcc(p.state.kit, 'WINGS') && hasAcc(p.state.kit, 'SOAR')).toBe(true);
+    // Độ Kiếp Đan.
+    const goDown = (game as unknown as { goDown(pl: unknown, t: number): void }).goDown.bind(game);
+    goDown(p, 1);
+    expect(p.state.downed).toBe(false);
+    expect(p.state.hp).toBeGreaterThan(0);
+    goDown(p, 2);
+    expect(p.state.downed).toBe(true);
+    // Wings: out of double jumps in the air, one more jump takes off.
+    const base = (s: { y: number; vy: number; grounded: boolean }, _i: unknown, dt: number) => {
+      s.vy -= 20 * dt;
+      s.y += s.vy * dt;
+      s.grounded = s.y <= 0;
+      if (s.grounded) {
+        s.y = 0;
+        s.vy = 0;
+      }
+    };
+    const status = { stunUntil: 0, hasteUntil: 0, cards: '', mount: '', kit: formatKit({ kills: 0, armor: 0, guard: '', acc: 'SOAR' }), weapon: '', weaponTier: 0, moveMul: 1 };
+    const step = effectStep(base as never, createElementField(), status as never, 'me');
+    const s = { x: 0, y: 3, z: 0, vx: 0, vy: 0, yaw: 0, grounded: false, airJumps: 5 } as never as { y: number; flyY?: number };
+    step(s as never, { dirX: 0, dirZ: 0, jump: true, down: false } as never, 1 / 60, 0);
+    expect(s.flyY).toBeGreaterThanOrEqual(FLY_MIN);
+    for (let i = 0; i < 120; i++) step(s as never, { dirX: 0, dirZ: 0, jump: false, down: false } as never, 1 / 60, 0);
+    expect(s.y).toBeGreaterThan(2); // still up there
   });
 
   it('every nguyên tố does something to monsters at level 1 and level 5', async () => {

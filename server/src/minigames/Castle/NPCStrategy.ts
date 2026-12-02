@@ -38,7 +38,11 @@ export class CastleStrategy implements NpcStrategy {
     // Weapon card between waves: pick one after a short "thinking" pause.
     const offer = this.game.offerOf(bot.id);
     // Thức Tỉnh: always awaken when a class is on offer.
-    if (bot.state.classOffer !== '' && bot.chance(dt * 0.8)) this.game.handlePick(bot.id, bot.state.classOffer);
+    if (bot.state.classOffer !== '' && bot.chance(dt * 0.8)) {
+      // Several classes on offer: a bot takes one at random.
+      const list = bot.state.classOffer.split(',');
+      this.game.handlePick(bot.id, list[Math.floor(bot.rng() * list.length)]!);
+    }
     else if (offer.length > 0 && bot.chance(dt * 0.8)) {
       // Prefer upgrading the weapon, then a line that is closest to its ultimate.
       const perks = parsePerks(bot.state.perks);

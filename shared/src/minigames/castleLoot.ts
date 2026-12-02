@@ -7,8 +7,8 @@ import type { GuardId, MonsterKind, WeaponId } from './castle.ts';
  * whoever gets nothing is paid in gold.
  */
 
-/** Phụ kiện: one worn at a time (a new one replaces it). */
-export type AccessoryId = 'HORN' | 'WINGS' | 'EGGS' | 'SILK' | 'SPIRIT' | 'FANG';
+/** Phụ kiện: as many as you collect, all worn at once. */
+export type AccessoryId = 'HORN' | 'WINGS' | 'EGGS' | 'SILK' | 'SPIRIT' | 'FANG' | 'SOAR' | 'PILL';
 export const ACCESSORIES: Readonly<Record<AccessoryId, { name: string; color: string; desc: string }>> = {
   HORN: { name: 'Vòng Sừng', color: '#c8743a', desc: 'Chạy liên tục 1,5 giây thì tự lao húc về phía trước, hất văng quái trên đường' },
   WINGS: { name: 'Cánh Hỏa Long', color: '#ff6a2f', desc: '+15% tốc chạy; nhảy đôi bay xa hơn và rơi chậm' },
@@ -16,6 +16,8 @@ export const ACCESSORIES: Readonly<Record<AccessoryId, { name: string; color: st
   SILK: { name: 'Áo Choàng Tơ', color: '#dfe6f0', desc: 'Miễn tơ nhện và kén; quái đánh bạn ở gần bị quấn tơ 1 giây' },
   SPIRIT: { name: 'Linh Hồn Sói', color: '#9fe8ff', desc: 'Một sói hồn ma luôn đi theo, tự cắn quái gần bạn' },
   FANG: { name: 'Nanh Tru', color: '#c9d6ff', desc: 'Cứ 20 giây tự tru: đồng đội gần +20% tốc chạy và tốc đánh trong 5 giây' },
+  SOAR: { name: 'Phi Thăng Linh Dực', color: '#ffe9a0', desc: 'Đôi cánh sáng: hết nhảy đôi thì nhấn nhảy lần nữa để bay; Space lên cao, C hạ xuống (thấp nhất thì đáp đất)' },
+  PILL: { name: 'Độ Kiếp Đan', color: '#ff9adf', desc: 'Gục xuống thì tự đứng dậy ngay với nửa máu — mỗi đợt một lần' },
 };
 export function isAccessoryId(v: unknown): v is AccessoryId {
   return typeof v === 'string' && v in ACCESSORIES;
@@ -32,6 +34,7 @@ export const BOSS_LOOT: Readonly<Partial<Record<MonsterKind, readonly LootId[]>>
   SPIDER_QUEEN: ['W:WEBBOW', 'A:EGGS', 'A:SILK'],
   WOLF_KING: ['W:CLAW', 'A:SPIRIT', 'A:FANG'],
   DARK_LORD: ['W:DARKSTAFF', 'G:D'],
+  THIEN_KIEP: ['W:KIEPSWORD', 'A:SOAR', 'A:PILL', 'G:K'],
 };
 
 /**
@@ -39,7 +42,7 @@ export const BOSS_LOOT: Readonly<Partial<Record<MonsterKind, readonly LootId[]>>
  * which does its signature move once and fades.
  */
 export const HON_BINH: Readonly<Partial<Record<WeaponId, MonsterKind>>> = {
-  TITANFIST: 'COLOSSUS', MACE: 'MINOTAUR', DRAGONBOW: 'DRAGON', DRAGONBLADE: 'DRAGON', WEBBOW: 'SPIDER_QUEEN', CLAW: 'WOLF_KING', DARKSTAFF: 'DARK_LORD',
+  TITANFIST: 'COLOSSUS', MACE: 'MINOTAUR', DRAGONBOW: 'DRAGON', DRAGONBLADE: 'DRAGON', WEBBOW: 'SPIDER_QUEEN', CLAW: 'WOLF_KING', DARKSTAFF: 'DARK_LORD', KIEPSWORD: 'THIEN_KIEP',
 };
 export function isHonBinh(weapon: string): boolean {
   return weapon in HON_BINH;
@@ -53,9 +56,10 @@ export const HON_BINH_FX = {
   webAt: 8, webRadius: 5, webRoot: 3, webMul: 1.5,
   pounces: 3, pounceRange: 12, pounceMul: 2.5,
   raise: 3, raiseRadius: 10, burstRadius: 4, burstMul: 2,
+  kiepOrbs: 5, kiepRange: 16, kiepMul: 2,
 } as const;
 /** Which ghost each boss kind is drawn as (index sent with the flash). */
-export const HON_BINH_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD'];
+export const HON_BINH_KINDS: readonly MonsterKind[] = ['COLOSSUS', 'MINOTAUR', 'DRAGON', 'SPIDER_QUEEN', 'WOLF_KING', 'DARK_LORD', 'THIEN_KIEP'];
 export function honBinhChance(tier: number): number {
   return HON_BINH_FX.chance + HON_BINH_FX.chancePerTier * Math.max(0, tier - 3);
 }
@@ -69,6 +73,7 @@ export const BOSS_WEAPON_DESC: Readonly<Partial<Record<WeaponId, string>>> = {
   WEBBOW: 'Tên trói quái 1 giây; phát thứ 5 tung lưới trùm cả vùng',
   CLAW: 'Đánh rất nhanh, đòn thứ 3 gây chảy máu; mạnh hơn 30% ban đêm',
   DARKSTAFF: 'Quái chết vì trượng sống dậy thành xương binh phe bạn 10 giây',
+  KIEPSWORD: 'Mỗi nhát chém trúng phóng sét sang 1 quái gần; hồn Thiên Kiếp Sứ ra thả một loạt cầu nguyên tố',
 };
 
 /** Name, what kind of item, what it does and its colour, for a loot entry. */
@@ -92,6 +97,12 @@ export const LORDS = paced({
 export const RELIC = {
   /** Boss weapons come at this tier (Truyền thuyết). */
   weaponTier: 3,
+  /** Kiếp Lôi Thuẫn: lightning through 3 monsters (× weapon damage) at most every `kiepShieldEvery` s. */
+  kiepShieldEvery: 0.8, kiepShieldMul: 1.2, kiepShieldRange: 8,
+  /** Thiên Kiếp Lôi Kiếm: each hit arcs to a neighbour within `kiepArc` m (× the hit's damage). */
+  kiepArc: 5, kiepArcMul: 0.5,
+  /** Độ Kiếp Đan: back up at once with this share of health, once a wave. */
+  pillHp: 0.5,
   /** Draft: seconds per pick; gold for those left without an item (× their share of the cống hiến). */
   pickSeconds: 6,
   leftoverGold: 60,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEMENT_FX, ENGINE, LORDS, SLOT_LOOKS, WEAPONS, createElementField, mimicWeapon, type ElementField } from '@sp/shared';
+import { ELEMENT_FX, ENGINE, FX_ULT, elementFromCode, LORDS, SLOT_LOOKS, WEAPONS, createElementField, mimicWeapon, type ElementField } from '@sp/shared';
 import type { ElementEffect, MatchState } from '@sp/shared/schema';
 import type { MaterialLibrary } from '../core/MaterialLibrary.ts';
 import { ResourceTracker } from '../core/ResourceTracker.ts';
@@ -16,6 +16,7 @@ import { MoveFx } from '../fx/MoveFx.ts';
 import { HonBinhFx } from '../fx/HonBinhFx.ts';
 import { ClassFx, TORNADO_TINT } from '../fx/ClassFx.ts';
 import { ElementSkillFx } from '../fx/ElementSkillFx.ts';
+import { UltFx } from '../fx/UltFx.ts';
 import { shake } from '../core/CameraManager.ts';
 
 interface Drawn {
@@ -93,6 +94,11 @@ export class ElementEffectsView {
   private readonly mysticFx = new MysticFx(this.fx, this.weapons);
   /** Nguyên tố Thủ Thành (phun lửa, núi lửa, Địa Long, Thủy Ngục, bão…). */
   private readonly skillFx = new ElementSkillFx(this.fx);
+  /** Bậc 5 looks: storm bolts, Hắc Dạ hands, Càn Khôn seal and space rift, clones shattering, Thuấn Sát. */
+  private readonly ultFx = new UltFx(this.fx, (x, z, r) => {
+    const me = this.actorPos?.(this.localId);
+    return !!me && Math.hypot(me.x - x, me.z - z) < r;
+  });
   /** Chạy / nhảy theo vũ khí. */
   readonly moveFx = new MoveFx(this.fx, this.weapons);
   private readonly tmpA = new THREE.Vector3();
@@ -219,6 +225,7 @@ export class ElementEffectsView {
   dispose(): void {
     this.classFx.dispose();
     this.skillFx.dispose();
+    this.ultFx.dispose();
     this.mountFx.dispose();
     this.monsterFx.dispose();
     this.mysticFx.dispose();
@@ -425,6 +432,22 @@ export class ElementEffectsView {
           }
         }
         const night = e.kind === 'CLOUD' && e.y1 >= 1;
+        if (night) {
+          // Hắc Dạ: shadow hands grab out of the dark; at the end it all pulls back in.
+          if (f < 0.85 && Math.random() < dt * 3) {
+            const a = Math.random() * Math.PI * 2;
+            const d = Math.sqrt(Math.random()) * r * 0.85;
+            this.ultFx.shadowHand(e.x + Math.cos(a) * d, e.y, e.z + Math.sin(a) * d);
+          }
+          if (f > 0.85) {
+            const k = Math.max(0.05, (1 - f) / 0.15);
+            g.children[0]!.scale.set(r * k, 1, r * k);
+            if (!g.userData.collapsed) {
+              g.userData.collapsed = true;
+              this.ultFx.nightCollapse(e.x, e.y, e.z, r);
+            }
+          }
+        }
         if (e.kind === 'FIELD' && Math.random() < dt * 22) {
           const a = Math.random() * Math.PI * 2;
           const d = Math.random() * r;
@@ -599,6 +622,25 @@ export class ElementEffectsView {
   /** One-shot particle bursts when an effect first appears. */
   private spawnFx(e: ElementEffect, state: MatchState): void {
     const fx = this.fx;
+    // Level-5 variants first (the flash carries FX_ULT in y1).
+    const local = e.owner === this.localId;
+    if (e.kind === 'E_BURST' && elementFromCode(e.y1) === 'SWAP' && (e.y2 || 0) >= 8) this.ultFx.seal(e.x, e.y, e.z, e.y2);
+    if (e.kind === 'CLOUD' && e.y1 >= 1) this.ultFx.nightBloom(e.x, e.y, e.z, e.y2 || 12);
+    if (e.y1 === FX_ULT) {
+      if (e.kind === 'BOLT') {
+        this.ultFx.stormBolt(e.x, e.y, e.z, local);
+        return;
+      }
+      if (e.kind === 'EXPLODE') {
+        this.ultFx.shatter(e.x, e.y, e.z);
+        return;
+      }
+      if (e.kind === 'BLINK') {
+        this.ultFx.voidCut(e.x, e.y, e.z, e.x2, e.z2, e.y2, local);
+        return;
+      }
+      if (e.kind === 'SWAP') this.ultFx.homePillar(e.x, e.y, e.z, e.x2, e.z2);
+    }
     if (this.skillFx.handles(e.kind)) {
       this.skillFx.burst(e, this.localId);
       return;

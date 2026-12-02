@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RARITIES } from '@sp/shared';
 import type { Particles } from './Particles.ts';
 import { shake } from '../core/CameraManager.ts';
+import { tierAccent, tierRank } from './tierLook.ts';
 
 type V3 = THREE.Vector3Like;
 
@@ -107,45 +108,55 @@ export class WeaponFx {
     const legend = tier >= 3;
     const n = this.count(owner, 1.1);
     const at = { x, y: y + 0.9, z };
+    const rank = tierRank(tier);
+    const accent = new THREE.Color(tierAccent(tier));
+    // Each tier above Truyền thuyết swings a thicker blade of light; from Thần Thoại a second,
+    // wider arc in the tier colour trails just behind it (two layers: white edge, coloured body).
+    const slash = (a: V3, yw: number, radius: number, width: number, half: number, tilt: number, color: THREE.Color, sweep: number, life: number, reverse: boolean, delay = 0): void => {
+      this.crescent(a, yw, radius, width * (1 + rank * 0.18), half, tilt, color, sweep, life, reverse, delay);
+      if (tier >= 4) this.crescent(a, yw, radius * 1.18, width * 0.85, half * 1.08, tilt, accent, sweep * 1.15, life * 1.4, reverse, delay + 0.04);
+    };
     switch (weapon) {
       case 'SPEAR':
         this.thrust(at, yaw, reach, rarity);
         break;
       case 'DAGGERS':
         // Two quick crossing cuts.
-        this.crescent(at, yaw, reach * 0.85, reach * 0.3, 1.0, 0.55, rarity, 0.09, 0.2, false);
-        this.crescent(at, yaw, reach * 0.8, reach * 0.3, 1.0, -0.55, rarity, 0.09, 0.2, true, 0.05);
+        slash(at, yaw, reach * 0.85, reach * 0.3, 1.0, 0.55, rarity, 0.09, 0.2, false);
+        slash(at, yaw, reach * 0.8, reach * 0.3, 1.0, -0.55, rarity, 0.09, 0.2, true, 0.05);
         break;
       case 'AXE': {
         // Heavy chop: big crescent, overhead on every third swing, ground crack + debris.
         const over = n % 3 === 2;
-        this.crescent(at, yaw, reach * 1.05, reach * 0.5, 1.3, over ? 1.35 : n % 2 ? 0.4 : -0.4, rarity, 0.12, 0.32, n % 2 === 1);
+        slash(at, yaw, reach * 1.05, reach * 0.5, 1.3, over ? 1.35 : n % 2 ? 0.4 : -0.4, rarity, 0.12, 0.32, n % 2 === 1);
         this.groundHit({ x: x + Math.sin(yaw) * reach * 0.8, y: y + 0.05, z: z + Math.cos(yaw) * reach * 0.8 }, over ? 1.4 : 0.9);
         if (local) shake(over ? 0.16 : 0.08);
         break;
       }
       case 'FIST':
       case '':
-        this.crescent(at, yaw, reach * 0.7, reach * 0.25, 0.7, n % 2 ? 0.3 : -0.3, rarity, 0.07, 0.16, n % 2 === 1);
+        slash(at, yaw, reach * 0.7, reach * 0.25, 0.7, n % 2 ? 0.3 : -0.3, rarity, 0.07, 0.16, n % 2 === 1);
         this.fx.decal('circle_01', 0xffffff, { x: x + Math.sin(yaw) * reach * 0.7, y: y + 0.9, z: z + Math.cos(yaw) * reach * 0.7 }, yaw, Math.PI / 2, 0.3, 1.4, 0.16);
         break;
       default: {
         // Sword (and the rest): alternating diagonal cuts, an overhead finisher on the third.
         const tilt = [-0.45, 0.45, 1.3][n % 3]!;
-        this.crescent(at, yaw, reach, reach * 0.42, 1.2, tilt, rarity, 0.1, 0.28, n % 3 === 1);
+        slash(at, yaw, reach, reach * 0.42, 1.2, tilt, rarity, 0.1, 0.28, n % 3 === 1);
         if (n % 3 === 2) this.groundHit({ x: x + Math.sin(yaw) * reach * 0.8, y: y + 0.05, z: z + Math.cos(yaw) * reach * 0.8 }, 0.7);
       }
     }
     if (legend) {
-      // Truyền thuyết: golden glitter along the edge.
-      for (let k = 0; k < 7; k++) {
-        const a = yaw + (k / 6 - 0.5) * 2;
+      // Truyền thuyết and up: glitter along the edge in the tier colour, more of it each tier.
+      const stars = [7, 10, 14][rank - 1] ?? 7;
+      for (let k = 0; k < stars; k++) {
+        const a = yaw + (k / (stars - 1) - 0.5) * 2;
         this.fx.sprite({
-          tex: 'star_01', color: 0xffd23f, pos: { x: x + Math.sin(a) * reach, y: y + 0.9 + (Math.random() - 0.5) * 0.6, z: z + Math.cos(a) * reach },
-          vel: { x: Math.sin(a) * 1.5, y: 1.2, z: Math.cos(a) * 1.5 }, life: 0.45, size: 0.45, size1: 0.05, spin: 4,
+          tex: 'star_01', color: k % 4 === 3 ? 0xffffff : accent.getHex(), pos: { x: x + Math.sin(a) * reach, y: y + 0.9 + (Math.random() - 0.5) * 0.6, z: z + Math.cos(a) * reach },
+          vel: { x: Math.sin(a) * 1.5, y: 1.2, z: Math.cos(a) * 1.5 }, life: 0.45 + rank * 0.08, size: 0.45 + rank * 0.08, size1: 0.05, spin: 4,
         });
       }
     }
+    if (tier >= 5) this.lightCrack(at, yaw, reach);
   }
 
   /**
@@ -153,6 +164,32 @@ export class WeaponFx {
    * to the rarity colour inside. It sweeps across (`sweep` s) then fades (`life` s).
    * `tilt` rolls the slash plane around the forward axis (0 flat, ±0.5 diagonal, 1.3 overhead).
    */
+  /**
+   * Pháp Tướng: the cut leaves a jagged crack of golden light hanging in the air for ~0.3 s,
+   * with a few seal glyphs flaring along it.
+   */
+  private lightCrack(at: V3, yaw: number, reach: number): void {
+    const N = 6;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= N; i++) {
+      const a = yaw + (i / N - 0.5) * 1.7;
+      const r = reach * (0.85 + (Math.random() - 0.5) * 0.18);
+      pts.push(new THREE.Vector3(at.x + Math.sin(a) * r, at.y + (Math.random() - 0.5) * 0.35 + (i / N - 0.5) * 0.3, at.z + Math.cos(a) * r));
+    }
+    for (let i = 0; i < N; i++) {
+      this.ribbon(pts[i]!, pts[i + 1]!, i % 2 ? 0xffffff : 0xffe14d, 0.16, 0.32, 0.03, 'beam');
+      // A short side fork now and then.
+      if (i % 2 === 0) {
+        const p = pts[i]!;
+        const fork = new THREE.Vector3(p.x + (Math.random() - 0.5) * 0.6, p.y + 0.25 + Math.random() * 0.3, p.z + (Math.random() - 0.5) * 0.6);
+        this.ribbon(p, fork, 0xffe14d, 0.09, 0.26, 0.03, 'beam');
+      }
+    }
+    for (let i = 1; i < N; i += 2) {
+      this.fx.sprite({ tex: 'magic_01', color: 0xffe14d, pos: pts[i]!, life: 0.35, size: 0.2, size1: 0.9, spin: 3, opacity: 0.8 });
+    }
+  }
+
   crescent(at: V3, yaw: number, radius: number, width: number, half: number, tilt: number, color: THREE.Color, sweep: number, life: number, reverse: boolean, delay = 0): THREE.Group {
     const SEG = 24;
     const COLS = 4; // edge (white) → body → body → inside (clear)
@@ -300,7 +337,7 @@ export class WeaponFx {
         return;
       }
       default: {
-        const color = tier >= 5 ? 0x7cf7ff : tier >= 4 ? 0xff5a6a : tier >= 3 ? 0xffd23f : 0xffe680;
+        const color = tierAccent(tier);
         this.muzzle(from, dir, 0xffd23f, 1);
         this.shell(from, dir);
         this.tracer(from, to, color, 80, 3.2, 0.2, () => this.bulletHit(to, color, groundHit, 1));
@@ -502,13 +539,37 @@ export class WeaponFx {
   // --- hits on monsters -------------------------------------------------------------------------
 
   /** A monster got hit: flash ring, sparks / debris in its colour, a slash mark for melee. */
-  impact(p: V3, kind: string, crit: boolean, melee: boolean): void {
+  impact(p: V3, kind: string, crit: boolean, melee: boolean, tier = 0): void {
     const color = DEBRIS[kind] ?? 0xff6a4f;
+    if (tier >= 4) this.tierBurst(p, tier);
     this.fx.sprite({ tex: 'circle_01', color: crit ? 0xffd23f : 0xffffff, pos: p, life: 0.14, size: 0.3, size1: crit ? 2.6 : 1.6, opacity: 0.9 });
     this.fx.sprite({ tex: 'light_01', color: crit ? 0xffd23f : 0xffffff, pos: p, life: 0.08, size: crit ? 2.4 : 1.4, size1: 0.4 });
     if (melee) this.fx.sprite({ tex: Math.random() < 0.5 ? 'slash_01' : 'slash_02', color: crit ? 0xffe680 : 0xffffff, pos: p, life: 0.16, size: crit ? 2 : 1.4, size1: crit ? 2.4 : 1.7 });
     this.fx.sparks(p, crit ? 0xffd23f : color, crit ? 8 : 4, 3);
     this.debris(p, this.chipGeo, this.chipMat(color), crit ? 6 : 3, 3.2, 0.55);
+  }
+
+  /**
+   * Your own hit with a high-tier weapon: Thần Thoại bursts red rays and embers; Pháp Tướng a
+   * golden flare with a shockwave ring on the ground.
+   */
+  private tierBurst(p: V3, tier: number): void {
+    const accent = tierAccent(tier);
+    const rays = tier >= 5 ? 7 : 5;
+    for (let k = 0; k < rays; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const e = (Math.random() - 0.3) * 1.2;
+      const from = new THREE.Vector3(p.x, p.y, p.z);
+      const len = 0.9 + Math.random() * 0.7 + (tier >= 5 ? 0.5 : 0);
+      const to = new THREE.Vector3(p.x + Math.cos(a) * Math.cos(e) * len, p.y + Math.sin(e) * len, p.z + Math.sin(a) * Math.cos(e) * len);
+      this.ribbon(from, to, k % 2 ? 0xffffff : accent, 0.12, 0.16, 0.02, 'spike');
+    }
+    this.fx.sparks(p, accent, tier >= 5 ? 10 : 7, 4);
+    this.fx.sprite({ tex: 'light_01', color: accent, pos: p, life: 0.18, size: tier >= 5 ? 3 : 2.2, size1: 0.5 });
+    if (tier >= 5) {
+      this.fx.sprite({ tex: 'star_01', color: 0xffffff, pos: p, life: 0.22, size: 0.4, size1: 2.4, spin: 5 });
+      this.fx.decal('circle_01', accent, { x: p.x, y: 0.08, z: p.z }, 0, 0, 0.4, 3.4, 0.35);
+    }
   }
 
   chipMat(color: number): THREE.MeshLambertMaterial {

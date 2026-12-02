@@ -254,15 +254,15 @@ class CastleView implements MinigameView {
         buildTerrain(this.root, castle.terrain, this.materials, this.res);
       }
       for (let i = 0; i < 4; i++) this.cw.bridgeUp[i] = castle.bridges[i] === '1' ? 1 : 0;
-      // Night themes: the sky darkens, fog closes in, lights dim.
-      // Each night has its own sky (cold blue for ghosts, blood red for titans…).
+      // Night themes: only the sky changes colour (cold blue for ghosts, blood red for titans…) —
+      // no fog closing in and the lights stay up, so the fight stays easy to see.
       if (castle.night) this.nightSky = castle.night;
       const want = castle.night ? 1 : 0;
       if (Math.abs(want - this.nightK) > 0.001) {
         this.nightK += Math.sign(want - this.nightK) * Math.min(Math.abs(want - this.nightK), dt * 0.5);
-        const sky = new THREE.Color(0x8ec5ff).lerp(new THREE.Color(this.nightSky), this.nightK);
-        setSky(this.scene, sky.getHex(), 40 - 26 * this.nightK, 120 - 62 * this.nightK);
-        this.lights.setLevel(1 - 0.6 * this.nightK);
+        const sky = new THREE.Color(0x8ec5ff).lerp(new THREE.Color(this.nightSky), this.nightK * 0.75);
+        setSky(this.scene, sky.getHex(), 40, 120);
+        this.lights.setLevel(1 - 0.1 * this.nightK);
       }
       this.updateBars(dt, frame.state);
       // Gates shake when badly damaged and vanish when broken.
@@ -348,7 +348,11 @@ class CastleView implements MinigameView {
         const mid = { x: g.position.x, y: g.position.y + (boss ? 2 : 0.6), z: g.position.z };
         if (mon.hitAt !== e.lastHit) {
           if (e.lastHit !== -1) {
-            this.hits.impact(mid, e.kind, mon.crit, this.meleeNear(frame.state, g.position));
+            // Your own hit carries your weapon tier (Thần Thoại / Pháp Tướng burst on impact).
+            const mine = performance.now() - combatFeel.lastAttack < 450;
+            const myTier = mine ? (frame.state.players.get(frame.localId)?.weaponTier ?? 0) : 0;
+            this.hits.impact(mid, e.kind, mon.crit, this.meleeNear(frame.state, g.position), myTier);
+            if (myTier >= 5) shake(0.05);
             if (performance.now() - combatFeel.lastAttack < 450) audio.play(mon.crit ? 'hitCrit' : 'hit', mon.crit ? 0.2 : 0.14);
             if (mon.crit) shake(0.07);
             e.flashT = 0.09;

@@ -66,6 +66,7 @@ export const PlayerState = schema(
     heroClass: t.string(),
     /** Khiên Phép: damage it still absorbs. */
     shield: t.uint8(),
+    /** Thức Tỉnh: every class on offer this break ("ARCHMAGE,PALADIN"). */
     classOffer: t.string(),
     skillReady: t.float32(),
     skillUntil: t.float32(),

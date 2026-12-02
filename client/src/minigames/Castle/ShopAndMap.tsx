@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   GOLD, SHOP_EXTRAS, SHOP_EXTRA_IDS, MAP, MOAT, MOUNTS, MOUNT_IDS, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SKILLS, MOUNT_SLOTS,
   GEMS, GEM_IDS, GEM_PRICE, MAX_TIER, upgradePrice,
-  ARMOR, GUARDS, parseKit, shopOffers, hasAvatar, ACCESSORIES, isAccessoryId, isHonBinh,
+  ARMOR, GUARDS, parseKit, kitAccs, shopOffers, hasAvatar, ACCESSORIES, isAccessoryId, isHonBinh,
   isMountId, swimming, mountCooldown, mountHpMax, mountLevelOf, mountName, mountUpgradePrice, mountValue, ownedMounts, RARITIES, SLOT_LOOKS, WEAPONS, isBoss, parsePending, parseShop, sidePoint, vi, weaponPrice,
-  type WeaponId, type MountId, type ShopExtra, ELEMENT_MAX_LEVEL, isDivine,
+  type WeaponId, type MountId, type ShopExtra, ELEMENT_MAX_LEVEL, isDivine, cardPrice,
 } from '@sp/shared';
 import { ElementTip, useFloatingTip } from '../../elements/ElementTip.tsx';
 import type { MatchNetAdapter } from '../../network/types.ts';
@@ -27,11 +27,13 @@ interface BagView {
   elemLevel: number;
   repick: boolean;
   wave: number;
+  /** Thẻ Kỹ Năng bought so far (the price climbs). */
+  cards: number;
 }
 
 /** Gold, the weapon bag (1–4) and — between waves — the shop. */
 export function CastleShop({ net }: { net: MatchNetAdapter }) {
-  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '', element: '', elemLevel: 1, repick: false, wave: 0 });
+  const [v, setV] = useState<BagView>({ gold: 0, bag: '', shop: '', weapon: '', tier: 0, open: false, offer: false, mounts: '', mount: '', mountHp: 0, pending: '', element: '', elemLevel: 1, repick: false, wave: 0, cards: 0 });
   const sig = useRef('');
   useAnimationFrame(() => {
     const state = net.getState();
@@ -39,10 +41,10 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
     const castle = state?.castle;
     if (!me || !castle) return;
     const open = castle.breakUntil > 0;
-    const next = `${me.gold}|${me.bag}|${me.kit}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.element}|${me.elementLevel}|${me.elementRepick}|${castle.wave}`;
+    const next = `${me.gold}|${me.bag}|${me.kit}|${me.weapon}|${me.weaponTier}|${open}|${me.perkOffer !== '' || me.classOffer !== ''}|${me.mounts}|${me.mount}|${me.mountHp}|${me.pendingWeapon}|${me.element}|${me.elementLevel}|${me.elementRepick}|${castle.wave}`;
     if (next === sig.current) return;
     sig.current = next;
-    setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, element: me.element, elemLevel: me.elementLevel || 1, repick: me.elementRepick, wave: castle.wave });
+    setV({ gold: me.gold, bag: me.bag, shop: me.kit, weapon: me.weapon, tier: me.weaponTier, open, offer: me.perkOffer !== '' || me.classOffer !== '', mounts: me.mounts, mount: me.mount, mountHp: me.mountHp, pending: me.pendingWeapon, element: me.element, elemLevel: me.elementLevel || 1, repick: me.elementRepick, wave: castle.wave, cards: parseKit(me.kit).cards });
   });
   // Open / closed: B or the button (it glows during a break); closes when the next wave starts.
   // Full screen, so it does not open by itself over the break's cards / element pick.
@@ -186,7 +188,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
             </button>
           </div>
           {([false, true] as const).map((divine) => (
-          <div key={divine ? 'divine' : 'plain'}>
+          <div key={divine ? 'divine' : 'plain'} className={`shop-group ${divine ? 'is-divine' : ''}`}>
           <h4>{divine ? vi.castleShopDivine : vi.castleShopWeapons}</h4>
           {divine && <p className="shop-hint">{vi.castleShopDivineHint}</p>}
           <div className={`shop-items ${divine ? 'shop-divine' : ''}`}>
@@ -221,10 +223,12 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
               </button>
             ))}
           </div>
-          {(kit.guard === 'C' || kit.guard === 'D' || isAccessoryId(kit.acc)) && (
+          {(kit.guard === 'C' || kit.guard === 'D' || kit.guard === 'K' || kitAccs(kit).some(isAccessoryId)) && (
             <div className="shop-worn">
-              {(kit.guard === 'C' || kit.guard === 'D') && <span title={GUARDS[kit.guard].desc}>🛡 <b>{GUARDS[kit.guard].name}</b> — {GUARDS[kit.guard].desc}</span>}
-              {isAccessoryId(kit.acc) && <span title={ACCESSORIES[kit.acc].desc} style={{ '--acc': ACCESSORIES[kit.acc].color } as CSSProperties}>✦ <b>{ACCESSORIES[kit.acc].name}</b> — {ACCESSORIES[kit.acc].desc}</span>}
+              {(kit.guard === 'C' || kit.guard === 'D' || kit.guard === 'K') && <span title={GUARDS[kit.guard].desc}>🛡 <b>{GUARDS[kit.guard].name}</b> — {GUARDS[kit.guard].desc}</span>}
+              {kitAccs(kit).filter(isAccessoryId).map((a) => (
+                <span key={a} title={ACCESSORIES[a].desc} style={{ '--acc': ACCESSORIES[a].color } as CSSProperties}>✦ <b>{ACCESSORIES[a].name}</b> — {ACCESSORIES[a].desc}</span>
+              ))}
             </div>
           )}
           <h4>{vi.castleGems}{held && held !== 'FIST' ? ` · ${WEAPONS[held].name}` : ''}</h4>
@@ -246,7 +250,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                   type="button"
                   title={stone ? undefined : SHOP_EXTRAS[id].desc}
                   {...(stone ? tip.bind(<StoneTip id={id} v={v} />) : {})}
-                  disabled={v.gold < SHOP_EXTRAS[id].price || blocked !== ''}
+                  disabled={v.gold < extraPrice(id, v) || blocked !== ''}
                   onClick={() => {
                     net.castleBuy(id);
                     // Đá Chuyển Hóa: close the shop so the element pick (it opens right away) can be seen.
@@ -256,7 +260,7 @@ export function CastleShop({ net }: { net: MatchNetAdapter }) {
                     }
                   }}
                 >
-                  <strong>{SHOP_EXTRAS[id].name}</strong> {blocked !== '' ? `· ${blocked}` : `◉ ${SHOP_EXTRAS[id].price}`}
+                  <strong>{SHOP_EXTRAS[id].name}</strong> {blocked !== '' ? `· ${blocked}` : `◉ ${extraPrice(id, v)}`}
                 </button>
               );
             })}
@@ -439,6 +443,11 @@ export function CastleMinimap({ net }: { net: MatchNetAdapter }) {
     g.fillText('B', MAP_PX / 2 - 3, 10);
   });
   return <canvas ref={canvas} className="castle-minimap" width={MAP_PX} height={MAP_PX} />;
+}
+
+/** Price of an extra item now (Thẻ Kỹ Năng climbs with each one bought). */
+function extraPrice(id: ShopExtra, v: BagView): number {
+  return id === 'CARD' ? cardPrice(v.cards) : SHOP_EXTRAS[id].price;
 }
 
 /** Why an extra item cannot be bought right now ('' = it can). */

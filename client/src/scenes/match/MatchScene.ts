@@ -7,7 +7,7 @@ import { dressMount, mountSeat } from '../../minigames/Castle/mountLooks.ts';
 import { SwordMount } from '../../minigames/Castle/swordMount.ts';
 import { autoFight } from '../../minigames/Castle/autoFight.ts';
 import {
-  CARDS, CLASSES, ULT_TIER, NINJA_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
+  CARDS, CLASSES, AVATAR, CASTLE_ELEMENTS, maxHpFor, HON_BINH_FX, ULT_TIER, NINJA_TIER, autoReach, parseKit, hasAvatar, parsePerks, weaponStats, ELEMENTS, isClassId, INPUT_BATCH, MINIGAMES, isMountId, mountFlies, mountLevelOf, swimming, rayBox, TEAM_ZOMBIE, WEAPONS, characterFor, isWeaponId, parseCards, SLOT_LOOKS, effectStep, isElementId, type Box, type MinigameId, type MoveBatch, type QualityPreset, type StepFn,
 } from '@sp/shared';
 import type { AimRay, CameraPreset, ClickHit, FrameInput, GameScene, SceneContext } from '../../core/GameScene.ts';
 import { ResourceTracker } from '../../core/ResourceTracker.ts';
@@ -75,6 +75,8 @@ class MatchScene implements GameScene {
   private readonly marker: ClickMarker;
   private readonly predictor = new LocalPredictor();
   private readonly actors = new Map<string, Actor>();
+  /** Hồn Binh: when each player's boss ghost may come again (game time, from its flashes). */
+  private readonly honAt = new Map<string, number>();
   private readonly facing = new Map<string, { yaw: number; until: number }>();
   private readonly cameraTarget = new THREE.Vector3();
   private readonly sample = createSample();
@@ -116,6 +118,9 @@ class MatchScene implements GameScene {
     // Attacks: play the swing/shot animation on whoever attacked.
     this.effects.onNewEffect = (e) => {
       if (e.kind === 'FLYSWORD') this.actors.get(e.owner)?.model.fanFire?.(Math.round(e.y1));
+      if (e.kind === 'EORB') this.actors.get(e.owner)?.model.orbFire?.();
+      if (e.kind === 'HON_BINH') this.honAt.set(e.owner, (this.net.getState()?.gameTime ?? 0) + HON_BINH_FX.cooldown);
+      if (e.owner) this.actors.get(e.owner)?.model.backEvent?.(e.kind);
       if (e.kind === 'KING') this.actors.get(e.owner)?.model.copyFire?.(e.y2);
       if (e.kind !== 'SLASH' && e.kind !== 'SHOT' && e.kind !== 'EORB' && e.kind !== 'FLYSWORD' && e.kind !== 'SEAL' && e.kind !== 'SHURI' && e.kind !== 'PUNCH' && !(e.kind === 'QUYEN' && e.y1 >= 8)) return;
       const ranged = e.kind !== 'SLASH' && e.kind !== 'PUNCH' && e.kind !== 'QUYEN';
@@ -783,6 +788,25 @@ class MatchScene implements GameScene {
       const sc = actor.model.group.scale;
       if (Math.abs(sc.x - giant) > 0.01) sc.setScalar(sc.x + (giant - sc.x) * 0.2);
       actor.model.setWeapon(isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);
+      // Thần khí / Hồn Binh: their look behind the back (Bát Môn gates lit, Hồn Binh ready).
+      actor.model.setBackGear?.(state.castle ? p.weapon : '', p.weaponTier);
+      actor.model.setTierAura?.(state.castle && !p.downed && isWeaponId(p.weapon) && p.weapon !== 'FIST' ? p.weaponTier : 0);
+      actor.model.setBackState?.(openGates.get(p.id) ?? 0, (state.gameTime ?? 0) >= (this.honAt.get(p.id) ?? 0));
+      // Pháp Tướng: slower, heavier swings (the server's attacks are slower by AVATAR.slow too).
+      const heavy = !!state.castle && isWeaponId(p.weapon) && p.weapon !== 'FIST' && hasAvatar(p.weaponTier, parseKit(p.kit).armor);
+      actor.model.setAttackSpeed?.(heavy ? 1 / AVATAR.slow : 1);
+      this.avatars.get(p.id)?.body.setAttackSpeed?.(heavy ? 1 / AVATAR.slow : 1);
+      // Thức Tỉnh: the class mark around the hands (brighter while R runs, pulsing when it is ready).
+      if (state.castle && isClassId(p.heroClass)) {
+        const now = state.gameTime ?? 0;
+        const full = state.players.get(p.id);
+        actor.model.setClassMark?.(p.heroClass, {
+          active: now < p.skillUntil,
+          ready: now >= (full?.skillReady ?? 0),
+          hp: Math.max(0, Math.min(1, (full?.hp ?? 100) / maxHpFor(parseKit(p.kit).armor))),
+          elementColor: isElementId(p.element) ? Number.parseInt(CASTLE_ELEMENTS[p.element].color.slice(1), 16) : 0x7be0ff,
+        });
+      } else actor.model.setClassMark?.('', { active: false, ready: false, hp: 1, elementColor: 0 });
       // Vua Vũ Khí: copies of the weapon in hand float beside you.
       const king = state.castle ? parsePerks(p.perks).KING ?? 0 : 0;
       actor.model.setCopies?.(Math.min(2, king), isWeaponId(p.weapon) ? WEAPONS[p.weapon].model : '', p.weaponTier);

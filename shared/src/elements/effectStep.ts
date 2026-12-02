@@ -4,7 +4,7 @@ import { pushOutOfBodies } from '../sim/bodies.ts';
 import type { CharacterState, MoveIntent } from '../sim/kinematics.ts';
 import type { StepFn } from '../sim/step.ts';
 import { ELEMENT_FX } from './elements.ts';
-import { jumpStyle, mountFlies } from '../minigames/castle.ts';
+import { hasAcc, jumpStyle, mountFlies } from '../minigames/castle.ts';
 
 /** Area effects that change movement. Server owns the real list; clients mirror it from the synced state. */
 export interface ElementField {
@@ -104,15 +104,27 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
     tmp.dirX = intent.dirX * mul;
     tmp.dirZ = intent.dirZ * mul;
     tmp.jump = jump;
-    if (mountFlies(status.mount)) {
+    // Phi Thăng Linh Dực: on foot, with the double jumps used up, one more jump takes off.
+    const wingsOn = !status.mount && status.kit !== undefined && hasAcc(status.kit, 'SOAR');
+    if (wingsOn && s.flyY === undefined && jump && !s.grounded && (s.airJumps ?? 0) >= AIR_JUMPS + mods.extraAirJumps) {
+      s.flyY = Math.max(FLY_MIN, Math.min(FLY_MAX, s.y + FLY_STEP));
+      jump = false;
+    }
+    const soaring = wingsOn && s.flyY !== undefined;
+    if (mountFlies(status.mount) || soaring) {
       // Flying: jump / down change the flight level instead of jumping.
       const level = s.flyY ?? FLY_HEIGHT;
       if (jump) s.flyY = Math.min(FLY_MAX, level + FLY_STEP);
-      else if (intent.down && mul > 0) s.flyY = Math.max(FLY_MIN, level - FLY_STEP);
+      else if (intent.down && mul > 0) {
+        // On wings, going down from the lowest level lands you.
+        if (soaring && level <= FLY_MIN + 0.01) s.flyY = undefined;
+        else s.flyY = Math.max(FLY_MIN, level - FLY_STEP);
+      }
       tmp.jump = false;
     } else if (s.flyY !== undefined) {
       s.flyY = undefined; // got off the dragon
     }
+    const flying = mountFlies(status.mount) || (wingsOn && s.flyY !== undefined);
     const steps = t < status.hasteUntil && mul > 0 ? 2 : 1;
     for (let k = 0; k < steps; k++) {
       const wasGrounded = s.grounded;
@@ -127,7 +139,7 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
       }
       // After the double jump: some weapons carry you farther until you land.
       // Cánh Hỏa Long: farther after the double jump, and a slow glide down.
-      const wings = !status.mount && status.kit !== undefined && status.kit.endsWith(':WINGS');
+      const wings = !status.mount && status.kit !== undefined && hasAcc(status.kit, 'WINGS');
       const air = !s.grounded && (s.airJumps ?? 0) > 0 && !status.mount ? jumpStyle(status.weapon, status.weaponTier).air * (wings ? WINGS_AIR : 1) : 1;
       if (wings && !s.grounded && s.vy < -WINGS_FALL) s.vy = -WINGS_FALL;
       const speedMul = mods.speedMul * (status.moveMul || 1) * air;
@@ -135,8 +147,8 @@ export function effectStep(base: StepFn, field: ElementField, status: ElementSta
         s.x += s.vx * dt * (speedMul - 1);
         s.z += s.vz * dt * (speedMul - 1);
       }
-      if (mountFlies(status.mount)) {
-        // On the dragon: Space climbs, C dives (a level each press); glide there, never fall.
+      if (flying) {
+        // On the dragon (or wings): Space climbs, C dives (a level each press); glide there, never fall.
         const target = Math.max(FLY_MIN, Math.min(FLY_MAX, s.flyY ?? FLY_HEIGHT));
         s.flyY = target;
         s.y += (target - s.y) * Math.min(1, dt * 2.5);

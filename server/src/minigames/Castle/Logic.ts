@@ -1,5 +1,5 @@
 import {
-  ARCHER_AI, BOMBER_AI, PACE, BOSS_HP_PER_PLAYER, ELEMENT_SWAP_LEVEL_COST, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
+  ARCHER_AI, BOMBER_AI, STAGE_WAVES, hasAcc, RELIC, PACE, SKIP_CLASS, ADAPT, PERK_LINES_MAX, cardPrice, perkLines, BOSS_HP_PER_PLAYER, ELEMENT_SWAP_LEVEL_COST, BOSS_NAMES, BAG_SIZE, COMBO, ELEMENT_MAX_LEVEL, ENGINE, GOLD, MOUNTS, REPAIR, isMountId, enginePoint, isShopItem, parsePending, parseShop, weaponPrice, ELEMENTAL, ELITE_NAMES, LAST_STAND, SIDES, SIDE_NAMES, WEAPON_FX, WEAPONS, CASTLE, DRAGON, DROP_WEAPONS, ELEMENT_FX, ELITE, ELITE_AFFIXES, ENRAGE, HOOK,
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
@@ -15,6 +15,7 @@ import { CastleClasses } from './Classes.ts';
 import { CastleMounts } from './Mounts.ts';
 import { CastleSpecials, type SpecialHost } from './Specials.ts';
 import { CastleLords } from './Lords.ts';
+import { ThienKiep } from './ThienKiep.ts';
 import { CastleRelics } from './Relics.ts';
 
 export interface MonsterBrain {
@@ -80,6 +81,8 @@ export interface MonsterBrain {
   leader?: boolean;
   /** Bóng tối: takes extra damage until; the level that confused it. */
   vulnerableUntil?: number;
+  /** When it came out (Quái thích nghi measures how fast monsters die). */
+  bornAt?: number;
   darkLevel?: number;
 }
 
@@ -120,6 +123,9 @@ const THIEN_DE_HOVER = 1.5;
 const DRAGON_CIRCLE = MAP.wallOut + 10.5;
 /** A normal wave comes this many times (each lot once the last is cleared): twice the kills, same crowd. */
 const WAVE_SURGES = 2;
+/** Thiên Kiếp: every this many waves (while someone holds Pháp Tướng), starting with this many envoys. */
+const KIEP_EVERY = 2;
+const KIEP_FIRST = 2;
 /** Breather before the next lot. */
 const SURGE_PAUSE = 3;
 /** A walker that has not moved a metre in this long is stuck (checked every STUCK_CHECK s). */
@@ -129,7 +135,7 @@ const STUCK_CHECK = 2;
 const HEIGHT: Record<MonsterKind, number> = {
   SLIME: 0.9, SKELETON: 1.6, BAT: 0.9, ARCHER: 1.6, SHIELD: 1.6, BOMBER: 0.9, DRAGON: 6, MINOTAUR: 4.5, SLIME_KING: 2.8, COLOSSUS: 9,
   WASP: 0.6, SKULL: 1, GHOST: 1.6, SPIDER: 1, SPIDERLING: 0.5, THROWER: 3.2, SHAMAN: 1.6, MOLE: 0.9, YETI: 3, TITAN_S: 3.5, TITAN_L: 7.5, WOLF: 1.15, WOLF_ALPHA: 1.7, THIEN_DE: 8.5,
-  MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2, SPIDER_QUEEN: 3.2, WOLF_KING: 3.4, DARK_LORD: 4.2,
+  MIMIC: 2.2, MIMIC_SHOT: 2.2, MIMIC_L: 4.2, SPIDER_QUEEN: 3.2, WOLF_KING: 3.4, DARK_LORD: 4.2, THIEN_KIEP: 3.2,
 };
 
 interface Tornado {
@@ -394,6 +400,7 @@ export class Castle implements ServerMinigame {
     };
     this.specials = new CastleSpecials(specialHost);
     this.lords = new CastleLords({ ...specialHost, schedule: (at, run) => this.specials.schedule(at, run) });
+    this.kiep = new ThienKiep({ ...specialHost, schedule: (at, run) => this.specials.schedule(at, run) });
     this.relics = new CastleRelics({
       ctx,
       state: this.state,
@@ -517,6 +524,7 @@ export class Castle implements ServerMinigame {
   private avatarStrike(p: GamePlayer, weapon: WeaponId, yaw: number, pitch: number, t: number): void {
     const s = p.sim.state;
     const w = weaponStats(weapon, p.state.weaponTier, parsePerks(p.state.perks));
+    w.damage *= AVATAR.heavy; // Pháp Tướng hits heavier (and slower: see handleAttack)
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const ranged = WEAPONS[weapon].ranged;
@@ -648,6 +656,11 @@ export class Castle implements ServerMinigame {
     const weapon: WeaponId = isWeaponId(p.state.weapon) ? p.state.weapon : 'FIST';
     const perks = parsePerks(p.state.perks);
     const w = weaponStats(weapon, p.state.weaponTier, perks);
+    // Pháp Tướng: slower, much heavier blows (you feel the giant's weight).
+    if (weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor)) {
+      w.cooldown *= AVATAR.slow;
+      w.damage *= AVATAR.heavy;
+    }
     w.crit += this.classes.critBonus(p);
     if (this.classes.pierces(p)) w.pierce = true;
     w.cooldown *= this.relics.cooldownMul(p, t);
@@ -1319,11 +1332,16 @@ export class Castle implements ServerMinigame {
     const t = this.elapsed;
     switch (item) {
       case 'CARD':
-        if (st.perkOffer !== '' || st.classOffer !== '' || !pay(price)) return;
+        // Each one costs more (60, 90, 130…); nothing to offer → not sold.
+        {
+          const kit = parseKit(st.kit);
+          if (st.perkOffer !== '' || st.classOffer !== '' || this.dealPerks(p).length === 0 || !pay(cardPrice(kit.cards))) return;
+          kit.cards++;
+          st.kit = formatKit(kit);
+        }
         st.perkOffer = this.dealPerks(p).join(',');
         if (st.heroClass === '') {
-          const ready = classesReady(parsePerks(st.perks), st.elementLevel, PERK_MAX, this.bagGems(st));
-          st.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
+          st.classOffer = this.classFor(p);
         }
         return;
       case 'ESTONE':
@@ -2297,13 +2315,25 @@ export class Castle implements ServerMinigame {
 
   handlePick(id: string, choice: string): void {
     const p = this.player(id);
-    if (p && isClassId(choice) && p.state.classOffer === choice) {
+    if (p && isClassId(choice) && p.state.classOffer.split(',').includes(choice)) {
       this.awaken(p, choice);
+      return;
+    }
+    // Not now: the class cards go away (all offered again next break); the weapon cards stay.
+    if (p && choice === SKIP_CLASS && p.state.classOffer !== '') {
+      p.state.classOffer = '';
       return;
     }
     if (!p || !isPerkId(choice) || !p.state.perkOffer.split(',').includes(choice)) return;
     this.applyPerk(p, choice);
+    // A weapon card was the pick for this break: the class card (its alternative) goes too.
     p.state.perkOffer = '';
+    p.state.classOffer = '';
+  }
+
+  /** Thức Tỉnh: every class this player can awaken now ("A,B"), all offered to choose from. */
+  private classFor(p: GamePlayer): string {
+    return classesReady(parsePerks(p.state.perks), p.state.elementLevel, PERK_MAX, this.bagGems(p.state)).join(',');
   }
 
   /** Thức Tỉnh: become `cls` (instead of this break's card). */
@@ -2369,6 +2399,7 @@ export class Castle implements ServerMinigame {
       }
       if (t < (b.fearUntil ?? 0)) this.flee(b, dt);
       else if (t < b.confusedUntil) this.wander(b, dt);
+      else if (b.m.kind === 'THIEN_KIEP') this.kiep.update(b, standing, dt, t);
       else if (this.specials.update(b, standing, dt, t)) {
         // its own AI (Specials.ts)
       }
@@ -2546,12 +2577,20 @@ export class Castle implements ServerMinigame {
     if (this.mode === 'BREAK') {
       if (st.loot) return; // the boss loot is being shared out
       if (st.callers) this.tryCall(t);
-      const waiting = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && p.state.perkOffer !== '');
+      const picking = (p: GamePlayer) => p.state.roundState === 'ACTIVE' && (p.state.perkOffer !== '' || p.state.classOffer !== '');
+      const waiting = this.ctx.players.some(picking);
       // Everyone picked: still time to shop and get ready before the wave.
       if (st.wave > 0 && !waiting) st.breakUntil = Math.min(st.breakUntil, Math.max(t + CASTLE.readySeconds, st.breakUntil - CASTLE.breakSeconds + CASTLE.readySeconds));
       if (t < st.breakUntil) return;
+      // The next wave waits until every person has picked (someone gone for too long: picked for them).
+      const people = this.ctx.players.filter((p) => !p.state.isBot && picking(p));
+      if (people.length > 0 && t < st.breakUntil + CASTLE.pickWaitMax) {
+        st.breakUntil = Math.max(st.breakUntil, t); // the timer shows 0 while it waits
+        return;
+      }
       for (const p of this.ctx.players) {
-        if (p.state.classOffer !== '') this.awaken(p, p.state.classOffer);
+        // Never awaken anyone by default: a class is always the player's own choice (bots take it).
+        if (p.state.classOffer !== '' && p.state.isBot) this.awaken(p, p.state.classOffer.split(',')[0]!);
         else {
           const first = this.offerOf(p.id)[0];
           if (first) this.applyPerk(p, first);
@@ -2560,6 +2599,9 @@ export class Castle implements ServerMinigame {
         p.state.classOffer = '';
       }
       st.wave++;
+      this.pillUsed.clear();
+      this.lifetimes = [];
+      this.gatesAtStart = st.gates.reduce((a, g) => a + g, 0);
       st.breakUntil = 0;
       st.callers = '';
       this.mode = 'WAVE';
@@ -2577,6 +2619,7 @@ export class Castle implements ServerMinigame {
       const theme = waveTheme(st.wave, this.themeOrder)?.name;
       st.night = nightSky(st.wave, this.themeOrder);
       this.banner(boss ? `★ BOSS: ${(BOSS_NAMES[boss] ?? '').toUpperCase()} — từ phía ${from}` : theme ? `ĐỢT ${st.wave}: ${theme} — từ phía ${from}` : `ĐỢT ${st.wave} — quái tràn từ phía ${from}!`, t, 3);
+      this.thienKiep(t);
       return;
     }
     // The wave leader (an elite heavy) arrives at the end with a fanfare.
@@ -2608,13 +2651,19 @@ export class Castle implements ServerMinigame {
     st.night = 0;
     this.sharkWave = false;
     st.sides = '';
-    this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!`, t, 3);
+    const adapted = isBossWave(st.wave, this.waves) ? '' : this.adapt();
+    this.banner(`★ ĐỢT ${st.wave} — THỦ THÀNH THÀNH CÔNG!${adapted}`, t, 3);
     // A boss fell: its loot is drafted (in order of cống hiến); the break lasts until that is done.
     if (this.waveBoss) {
       const done = this.relics.bossDefeated(this.waveBoss, t);
       st.breakUntil = Math.max(st.breakUntil, done + CASTLE.readySeconds);
       this.waveBoss = null;
+    } else if (this.kiepLive) {
+      // Thiên Kiếp survived: its loot is drafted like a boss's.
+      const done = this.relics.bossDefeated('THIEN_KIEP', t);
+      st.breakUntil = Math.max(st.breakUntil, done + CASTLE.readySeconds);
     }
+    this.kiepLive = false;
 
     for (let i = 0; i < 4; i++) st.gates[i] = Math.min(st.gateMax, (st.gates[i] ?? 0) + st.gateMax * CASTLE.gateRepair);
     st.keep = Math.min(st.keepMax, st.keep + st.keepMax * 0.1);
@@ -2623,8 +2672,7 @@ export class Castle implements ServerMinigame {
       if (p.state.roundState !== 'ACTIVE') continue;
       p.state.perkOffer = this.dealPerks(p).join(',');
       if (p.state.heroClass === '') {
-        const ready = classesReady(parsePerks(p.state.perks), p.state.elementLevel, PERK_MAX, this.bagGems(p.state));
-        p.state.classOffer = ready.length > 0 ? ready[Math.floor(this.ctx.rng() * ready.length)]! : '';
+        p.state.classOffer = this.classFor(p);
       }
       p.state.gold += GOLD.waveBonus;
       // Rested mounts come back at full health.
@@ -2638,10 +2686,12 @@ export class Castle implements ServerMinigame {
 
   private dealPerks(p: GamePlayer): PerkId[] {
     const perks = parsePerks(p.state.perks);
+    // Five skill lines at most: then only the lines you have (and Rèn / Nâng Nguyên Tố) come up.
+    const full = perkLines(perks) >= PERK_LINES_MAX;
     const pool = PERK_IDS.filter((id) =>
       id === 'FORGE' ? isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && p.state.weaponTier < this.classes.forgeCap(p, ULT_TIER - 1)
         : id === 'ELEM' ? p.state.element !== '' && p.state.elementLevel < ELEMENT_MAX_LEVEL
-          : (perks[id] ?? 0) < PERK_MAX,
+          : (perks[id] ?? 0) < PERK_MAX && (!full || (perks[id] ?? 0) > 0),
     );
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.ctx.rng() * (i + 1));
@@ -2734,7 +2784,7 @@ export class Castle implements ServerMinigame {
     this.state.monsters.push(m);
     const undead = this.undeadWave && (kind === 'SKELETON' || kind === 'ARCHER' || kind === 'SHIELD');
     const b: MonsterBrain = {
-      m, side, lane, inside: false, hitReady: t + 1, removeAt: 0, stunUntil: 0, confusedUntil: 0, wanderYaw: 0,
+      m, side, lane, inside: false, hitReady: t + 1, removeAt: 0, stunUntil: 0, confusedUntil: 0, wanderYaw: 0, bornAt: t,
       elite, speedMul: elite === 'FAST' ? ELITE.fastMul : 1, shootReady: t + 1 + this.ctx.rng(),
       frostStacks: 0, frostUntil: 0, frostMul: 1, burnUntil: 0, burnDps: 0,
       ...(undead ? { sp: { undead: 1 } } : {}),
@@ -2756,14 +2806,76 @@ export class Castle implements ServerMinigame {
     return b;
   }
 
-  /** Quái thích nghi: health multiplier from the team's power (weapon tiers, cards, classes). */
+  /** Quái thích nghi: health multiplier from the team's power and from how fast they clear waves. */
   private adaptive(): number {
     const team = this.ctx.players.filter((p) => p.state.roundState === 'ACTIVE');
     return adaptiveHpMul(team.map((p) => ({
       tier: p.state.weaponTier,
       cards: Object.values(parsePerks(p.state.perks)).reduce((a, n) => a + (n ?? 0), 0),
       awakened: p.state.heroClass !== '',
-    })));
+    }))) * (1 + this.adaptHeat);
+  }
+
+  /**
+   * Thiên Kiếp: while someone holds Pháp Tướng, every second (normal) wave heaven sends its envoys —
+   * 2 the first time, one more each time after.
+   */
+  private thienKiep(t: number): void {
+    const st = this.state;
+    if (isBossWave(st.wave, this.waves) || st.wave - this.kiepWave < KIEP_EVERY) return;
+    const holder = this.ctx.players.some((p) => p.state.roundState === 'ACTIVE' && isWeaponId(p.state.weapon) && p.state.weapon !== 'FIST' && hasAvatar(p.state.weaponTier, parseKit(p.state.kit).armor));
+    if (!holder) return;
+    this.kiepWave = st.wave;
+    const n = KIEP_FIRST + this.kiepTimes;
+    this.kiepTimes++;
+    this.kiepLive = true;
+    this.relics.bossFightStart();
+    const hpMul = 1 + Math.floor((st.wave - 1) / STAGE_WAVES) * 0.7;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + this.ctx.rng();
+      const at = { x: Math.cos(a) * 26, z: Math.sin(a) * 26 };
+      this.specials.schedule(t + 1 + k * 0.6, (tt) => {
+        this.ctx.flash?.('BOLT', '', at.x, at.z);
+        this.spawn('THIEN_KIEP', tt, hpMul, k % 4, at);
+      });
+    }
+    this.banner(`⚡ THIÊN KIẾP GIÁNG LÂM — ${n} Thiên Kiếp Sứ săn người mang Pháp Tướng!`, t, 3.5);
+  }
+
+  private kiep!: ThienKiep;
+  /** Thiên Kiếp: the last wave it came, how many times it came, whether this wave has one. */
+  private kiepWave = -99;
+  private kiepTimes = 0;
+  private kiepLive = false;
+
+  /** Độ Kiếp Đan: who has used theirs this wave. */
+  private readonly pillUsed = new Set<string>();
+
+  /** Quái thích nghi: how much tougher (×(1 + heat)) after waves cleared too easily. */
+  private adaptHeat = 0;
+  /** This wave's monster lifetimes (s) and the gates' total health when it began. */
+  private lifetimes: number[] = [];
+  private gatesAtStart = 0;
+
+  private noteDeath(b: MonsterBrain, t: number): void {
+    if (!isBoss(b.m.kind as MonsterKind) && b.bornAt !== undefined) this.lifetimes.push(t - b.bornAt);
+  }
+
+  /** A normal wave is over: monsters dying almost as they come out → tougher; gates falling → easier. */
+  private adapt(): string {
+    const life = this.lifetimes;
+    const gates = this.state.gates.reduce((a, g) => a + g, 0);
+    const lost = this.gatesAtStart > 0 ? Math.max(0, (this.gatesAtStart - gates) / this.gatesAtStart) : 0;
+    if (life.length < 8) return '';
+    const avg = life.reduce((a, n) => a + n, 0) / life.length;
+    const before = this.adaptHeat;
+    if (lost > ADAPT.easeGateLoss || avg > ADAPT.slowLife) this.adaptHeat -= ADAPT.ease;
+    else if (avg < ADAPT.fastLife) this.adaptHeat += ADAPT.fastStep;
+    else if (avg < ADAPT.quickLife) this.adaptHeat += ADAPT.quickStep;
+    this.adaptHeat = Math.max(0, Math.min(ADAPT.max, this.adaptHeat));
+    if (this.adaptHeat > before + 0.01) return ` · Quái mạnh lên ×${(1 + this.adaptHeat).toFixed(2)}`;
+    if (this.adaptHeat < before - 0.01) return ` · Quái dịu lại ×${(1 + this.adaptHeat).toFixed(2)}`;
+    return '';
   }
 
   // --- monster helpers ---------------------------------------------------------------------------
@@ -3600,7 +3712,7 @@ export class Castle implements ServerMinigame {
         m.enraged = true;
         this.ctx.flash?.('ENRAGE', '', m.x, m.z, m.x, m.z, ph, 0);
         this.banner(`⚠ ${(BOSS_NAMES[m.kind as MonsterKind] ?? 'BOSS').toUpperCase()} — ${PHASE_NAMES[ph - 1]!.toUpperCase()}!`, t, 2.5);
-        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'MIMIC' : m.kind === 'SPIDER_QUEEN' ? 'SPIDERLING' : m.kind === 'WOLF_KING' ? 'WOLF' : 'SKELETON', ENRAGE.minions, t);
+        this.spawnMinions(b, m.kind === 'DRAGON' ? 'BAT' : m.kind === 'THIEN_DE' ? 'MIMIC' : m.kind === 'THIEN_KIEP' ? 'SKULL' : m.kind === 'SPIDER_QUEEN' ? 'SPIDERLING' : m.kind === 'WOLF_KING' ? 'WOLF' : 'SKELETON', ENRAGE.minions, t);
       }
     }
     if (m.hp > 0) return;
@@ -3616,6 +3728,7 @@ export class Castle implements ServerMinigame {
     m.state = 'DIE';
     m.fx = '';
     b.removeAt = t + DIE_SECONDS;
+    this.noteDeath(b, t);
     this.relics.onKill(by, b, t);
     this.kills.set(by.id, (this.kills.get(by.id) ?? 0) + 1);
     {
@@ -3777,6 +3890,7 @@ export class Castle implements ServerMinigame {
     b.m.hp = 0;
     b.m.state = 'DIE';
     b.removeAt = t + DIE_SECONDS;
+    this.noteDeath(b, t);
     this.specials.onDeath(b, t);
     this.lords.onDeath(b, t);
     if (b.m.kind === 'BOMBER' || b.elite === 'EXPLODE') this.explode(b, t, false);
@@ -4036,6 +4150,15 @@ export class Castle implements ServerMinigame {
   }
 
   private goDown(p: GamePlayer, t: number): void {
+    // Độ Kiếp Đan: once a wave, back up at once with half health (a moment untouchable).
+    if (hasAcc(p.state.kit, 'PILL') && !this.pillUsed.has(p.id)) {
+      this.pillUsed.add(p.id);
+      p.state.hp = Math.max(1, Math.round(this.maxHp(p) * RELIC.pillHp));
+      this.invulnUntil.set(p.id, t + 1.5);
+      this.ctx.flash?.('UNDYING', p.id, p.sim.state.x, p.sim.state.z);
+      this.banner(`💊 ${p.state.nickname} ĐỘ KIẾP — đứng dậy!`, t, 2);
+      return;
+    }
     this.ride(p, '');
     p.state.downed = true;
     p.state.hp = 0;
