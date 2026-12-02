@@ -3,7 +3,7 @@ import {
   KEEP, MAP, MAX_TIER, MINOTAUR, MOAT, MONSTERS, MONSTER_HIT, PERK_IDS, PERK_MAX, PIT, PLAYER_HP, RAGE_DAMAGE, SHIELD_AI, SKILL,
   SLIME_KING, ULT, COLOSSUS,
   castleSpawn, castleStart, isBossWave, castleStairs, castleStep, castleTimeLimit, castleWave, castleWaveCount, createCastleWorld, eliteChance, formatPerks, inMoat,
-  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
+  CLASSES, SHOP_EXTRAS, SHOP_WEAPONS, isElementId, isAccessoryId, LEGEND, KING, CROSS_SLASH, GATES_BEAM, GATES_SPEED, TIER_SPEED, LEAP_TIER, fistReach, BOSS_FX, PHASE_NAMES, bossPhase, ARMOR, GUARDS, GUARD_ARC, formatKit, isGuardId, maxHpFor, parseKit, shopOffers, GAUNTLET_FX, GATES_FX, FLYSWORD_FX, swordsPerThrow, KATANA_FX, GREATSWORD_FX, GIANT_ORB, ORB_SHARDS, giantOrbRadius, giantOrbSeconds, ELEMENT_IDS, SEAL_FX, SHURIKEN_FX, classesReady, waveTheme, nightSky, shuffleThemes, shuffleBosses, WOLF_PACK, WINCH, TERRAIN_NAMES, CASTLE_MAZE, sideOf, swimming, applyTerrain, mazeWaypoint, parseTerrain, shuffleTerrain, winchPoint, ELITE_FX, NAPE, TITAN, adaptiveHpMul, monsterDamageMul, ECHO, ECHO_TIER, GEM_FX, GEM_PRICE, AVATAR, hasAvatar, ULT_TIER, formatBagEntry, isGemId, upgradePrice, type GemId, MOUNT_MAX_LEVEL, MOUNT_SELL_FRAC, MOUNT_SLOTS, formatMounts, mountDamage, mountFlies, mountHpMax, mountLevelOf, mountSpeed, mountUpgradePrice, mountValue, ownedMounts, parseMountLevels, type MountId, gatePoint, isClassId, type ShopExtra,
   isBoss, isPerkId, isWeaponId, parsePerks, pitTileAt, rayBox, rollRarity, sideFrame, sidePoint, ultimatesFor, weaponStats,
   type Box, type EliteAffix, type GameAction, type MonsterKind, type PerkId, type StepFn, type WeaponId,
 } from '@sp/shared';
@@ -212,6 +212,10 @@ export class Castle implements ServerMinigame {
   private bossOrder: MonsterKind[] = [];
   /** The boss of the current wave (null on a normal wave). */
   private waveBoss: MonsterKind | null = null;
+  /** Sân thử Thủ Thành: on; a wave was asked for; players who cannot be hurt. */
+  private sandbox = false;
+  private sandboxGo = false;
+  private readonly god = new Set<string>();
   /** Quái kẹt: where each walker was and since when (see unstick). */
   private readonly stuckAt = new WeakMap<MonsterBrain, { x: number; z: number; since: number }>();
   private stuckCheckAt = 0;
@@ -318,6 +322,13 @@ export class Castle implements ServerMinigame {
     const names = parseTerrain(terrain).map((tr, i) => (tr ? `${SIDE_NAMES[SIDES[i]!]}: ${TERRAIN_NAMES[tr]}` : '')).filter((x) => x !== '');
     this.banner(`🗺 ${names.join(' · ')}`, 0, 6);
     this.timeLimit = castleTimeLimit(this.waves);
+    // Sân thử Thủ Thành: no clock, no waves until asked for, nothing can be lost.
+    this.sandbox = ctx.match.castleSandbox === true;
+    if (this.sandbox) {
+      this.waves = 20;
+      this.timeLimit = 24 * 3600;
+      this.state.breakUntil = 0;
+    }
     this.state.waves = this.waves;
     this.state.wave = 0;
     this.state.breakUntil = CASTLE.prepSeconds;
@@ -449,6 +460,10 @@ export class Castle implements ServerMinigame {
       this.points.set(p.id, 0);
       // Dev aid (screenshots, testing): SP_START_GOLD gives everyone that much gold to begin with.
       p.state.gold = Number(process.env.SP_START_GOLD) || CASTLE.startGold;
+      if (ctx.match.castleSandbox) {
+        p.state.gold = 60000;
+        this.god.add(p.id);
+      }
       this.stockShop(p);
     }
   }
@@ -2321,6 +2336,118 @@ export class Castle implements ServerMinigame {
     }
   }
 
+  /**
+   * Sân thử Thủ Thành: a test command from player `id` — "weapon:KATANA:3", "perk:CRIT:3",
+   * "element:FIRE:5", "class:INFERNO", "armor:3", "guard:C", "acc:WINGS", "mount:DRAGON:3",
+   * "spawn:DARK_LORD:1", "clear", "wave:6", "god", "gold".
+   */
+  handleSandbox(id: string, cmd: string): void {
+    const p = this.player(id);
+    if (!this.sandbox || !p) return;
+    const [what = '', a = '', b = ''] = cmd.split(':');
+    const st = p.state;
+    const t = this.elapsed;
+    const n = Number(b);
+    switch (what) {
+      case 'weapon': {
+        if (!isWeaponId(a) || a === 'FIST') return;
+        // Exactly this tier (also lower than the one owned).
+        st.bag = parseShop(st.bag).filter((e) => e && e.weapon !== a).map((e) => formatBagEntry(e!)).join(',');
+        this.giveWeapon(p, a, Math.max(0, Math.min(MAX_TIER, Number.isFinite(n) ? n : 0)), true);
+        return;
+      }
+      case 'perk': {
+        if (!isPerkId(a) || !Number.isFinite(n)) return;
+        const perks = parsePerks(st.perks);
+        if (n <= 0) delete perks[a];
+        else perks[a] = Math.min(PERK_MAX, n);
+        st.perks = formatPerks(perks);
+        return;
+      }
+      case 'element': {
+        if (!isElementId(a)) return;
+        st.element = a;
+        st.elementLevel = Math.max(1, Math.min(ELEMENT_MAX_LEVEL, Number.isFinite(n) && n > 0 ? n : 1));
+        return;
+      }
+      case 'class':
+        if (isClassId(a)) this.awaken(p, a);
+        return;
+      case 'armor': {
+        const kit = parseKit(st.kit);
+        kit.armor = Math.max(0, Math.min(ARMOR.length, Number(a) || 0));
+        st.kit = formatKit(kit);
+        st.hp = this.maxHp(p);
+        return;
+      }
+      case 'guard': {
+        const kit = parseKit(st.kit);
+        kit.guard = isGuardId(a) ? a : '';
+        st.kit = formatKit(kit);
+        return;
+      }
+      case 'acc': {
+        const kit = parseKit(st.kit);
+        kit.acc = isAccessoryId(a) ? a : '';
+        st.kit = formatKit(kit);
+        return;
+      }
+      case 'mount': {
+        if (!isMountId(a)) return;
+        const levels = parseMountLevels(st.mounts);
+        levels[a] = Math.max(1, Math.min(MOUNT_MAX_LEVEL, Number.isFinite(n) && n > 0 ? n : 1));
+        st.mounts = formatMounts(levels);
+        this.mountHpLeft.delete(`${p.id}:${a}`);
+        this.ride(p, a);
+        return;
+      }
+      case 'spawn': {
+        if (!(a in MONSTERS)) return;
+        const s = p.sim.state;
+        const count = Math.max(1, Math.min(20, Number.isFinite(n) && n > 0 ? n : 1));
+        const fx = Math.sin(s.yaw);
+        const fz = Math.cos(s.yaw);
+        for (let k = 0; k < count; k++) {
+          const at = { x: s.x + fx * 8 + (this.ctx.rng() - 0.5) * 4, z: s.z + fz * 8 + (this.ctx.rng() - 0.5) * 4 };
+          this.spawn(a as MonsterKind, t, 1 + this.state.wave * 0.1, sideOf(at.x, at.z), at);
+        }
+        return;
+      }
+      case 'clear':
+        for (const m of this.alive()) this.kill(m, t);
+        this.pending.length = 0;
+        return;
+      case 'wave': {
+        const w = Math.max(1, Math.min(this.waves, Number(a) || 1));
+        for (const m of this.alive()) this.kill(m, t);
+        this.pending.length = 0;
+        this.mode = 'BREAK';
+        this.state.wave = w - 1;
+        this.state.breakUntil = t;
+        this.sandboxGo = true;
+        for (const o of this.ctx.players) {
+          o.state.perkOffer = '';
+          o.state.classOffer = '';
+        }
+        return;
+      }
+      case 'god':
+        if (this.god.has(p.id)) this.god.delete(p.id);
+        else this.god.add(p.id);
+        st.hp = this.maxHp(p);
+        st.downed = false;
+        return;
+      case 'gold':
+        st.gold = Math.min(65535, st.gold + 5000);
+        return;
+    }
+  }
+
+  /** Sân thử: can this player be hurt? (for the panel) */
+  isGod(id: string): boolean {
+    return this.god.has(id);
+  }
+
   /** Gems set in the weapons of a bag (Thức Tỉnh requirements). */
   private bagGems(st: { bag: string }): string[] {
     return parseShop(st.bag).map((e) => e?.gem ?? '').filter(Boolean);
@@ -2563,6 +2690,11 @@ export class Castle implements ServerMinigame {
     this.elapsed = t;
     this.waveFlow(t);
     this.unstick(t);
+    if (this.sandbox) {
+      // Nothing can be lost on the test ground.
+      for (let i = 0; i < 4; i++) if ((this.state.gates[i] ?? 0) < this.state.gateMax * 0.5) this.state.gates[i] = this.state.gateMax;
+      if (this.state.keep < this.state.keepMax * 0.5) this.state.keep = this.state.keepMax;
+    }
     // Tử thủ: the keep is about to fall — everyone fights harder.
     const stand = this.state.keep > 0 && this.state.keep < this.state.keepMax * LAST_STAND.at;
     if (stand && !this.state.lastStand) this.banner('⚠ TỬ THỦ! Cả đội +30% sát thương', t, 3);
@@ -2782,6 +2914,12 @@ export class Castle implements ServerMinigame {
     const st = this.state;
     if (this.mode === 'BREAK') {
       if (st.loot) return; // the boss loot is being shared out
+      // Sân thử: no wave until one is asked for (the cards and the shop stay open).
+      if (this.sandbox && !this.sandboxGo) {
+        st.breakUntil = 0;
+        return;
+      }
+      if (this.sandbox) this.sandboxGo = false;
       if (st.callers) this.tryCall(t);
       const picking = (p: GamePlayer) => p.state.roundState === 'ACTIVE' && (p.state.perkOffer !== '' || p.state.classOffer !== '');
       const waiting = this.ctx.players.some(picking);
@@ -2848,7 +2986,7 @@ export class Castle implements ServerMinigame {
       this.banner(`ĐỢT ${st.wave} · LƯỢT ${this.surge + 1}: quái tràn tiếp!`, t, 2.5);
       return;
     }
-    if (st.wave >= this.waves) {
+    if (st.wave >= this.waves && !this.sandbox) {
       this.cleared = true;
       return;
     }
@@ -4294,6 +4432,7 @@ export class Castle implements ServerMinigame {
   // --- health ----------------------------------------------------------------------------------
 
   private hurt(p: GamePlayer, amount: number, fromX: number, fromZ: number, t: number, speed: number, stun: number): void {
+    if (this.god.has(p.id)) return; // Sân thử: bất tử
     amount *= monsterDamageMul(this.state.wave);
     if (p.state.downed || t < (this.invulnUntil.get(p.id) ?? 0)) return;
     const kit = parseKit(p.state.kit);

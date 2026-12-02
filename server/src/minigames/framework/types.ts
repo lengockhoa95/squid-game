@@ -63,6 +63,8 @@ export interface ServerMinigame {
   handleSkill?(id: string, gameTime: number, aimYaw: number, aimPitch: number): void;
   /** In-round shop purchase (Thủ Thành). */
   handleBuy?(id: string, item: string): void;
+  /** Sân thử Thủ Thành: a test command (Castle.handleSandbox). */
+  handleSandbox?(id: string, cmd: string): void;
   /** Switch to a weapon in the bag (Thủ Thành). */
   handleSwap?(id: string, slot: number): void;
   /** Get on / off a mount (Thủ Thành). */

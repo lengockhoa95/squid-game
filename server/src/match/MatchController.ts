@@ -82,6 +82,12 @@ export class MatchController {
     const off = new Set(s.disabledGames);
     this.pool = this.available.filter((id) => !off.has(id));
     if (this.pool.length === 0) this.pool = [...this.available];
+    // Sân thử Thủ Thành: one castle round, nothing else.
+    if (s.castleSandbox && this.available.includes('CASTLE')) {
+      this.pool = ['CASTLE'];
+      s.totalRounds = 1;
+      s.elementsEnabled = true; // every element can be tried
+    }
     s.results.clear();
     this.history = [];
     for (const p of s.players.values()) {
@@ -149,6 +155,13 @@ export class MatchController {
   }
 
   /** Cửa hàng (Thủ Thành). */
+  /** Sân thử Thủ Thành: a test command (any weapon, card, element, monster…). */
+  sandbox(id: string, cmd: string): void {
+    if (this.phase !== 'ROUND_PLAYING' || !this.d.state.castleSandbox || !this.game?.handleSandbox) return;
+    if (!this.participant(id)) return;
+    this.game.handleSandbox(id, cmd);
+  }
+
   buy(id: string, item: string): void {
     if (this.phase !== 'ROUND_PLAYING' || !this.game?.handleBuy) return;
     const p = this.participant(id);

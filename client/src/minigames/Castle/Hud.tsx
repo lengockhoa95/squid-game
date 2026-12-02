@@ -9,6 +9,9 @@ import { ElementPicker } from '../../elements/ElementHud.tsx';
 import { CastleMinimap, CastleShop } from './ShopAndMap.tsx';
 import type { MatchNetAdapter } from '../../network/types.ts';
 import { useAnimationFrame } from '../../ui/match/useAnimationFrame.ts';
+import { SandboxPanel } from './SandboxPanel.tsx';
+import { sessionStore } from '../../network/sessionStore.ts';
+import { useStore } from '../../store/UIStore.ts';
 
 interface Slow {
   wave: string;
@@ -68,6 +71,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
   const skillBox = useRef<HTMLDivElement>(null);
   const bannerText = useRef('');
   const [slow, setSlow] = useState<Slow>(EMPTY);
+  const sandbox = useStore(sessionStore, (st) => st.castleSandbox);
   const sig = useRef('');
   const elemTip = useFloatingTip();
   // The weapon bag (CastleShop) stacks above the bottom-left stack: share its height through a CSS variable.
@@ -224,6 +228,7 @@ export function CastleHud({ net }: { net: MatchNetAdapter }) {
       <div ref={vignette} className="laststand-vignette" />
       <CastleMinimap net={net} />
       <CastleShop net={net} />
+      {sandbox && <SandboxPanel net={net} />}
       <div ref={engine} className="hud-chip castle-engine" style={{ display: 'none' }}>{vi.castleEngine}</div>
       <div ref={combo} className="castle-combo" />
       {/* Everything in the middle of the screen, stacked: nothing can cover anything else. */}

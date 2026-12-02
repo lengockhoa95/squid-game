@@ -21,6 +21,7 @@ export function ElementsToggle({ editable }: { editable: boolean }) {
   const offGames = useStore(sessionStore, (s) => s.disabledGames);
   const offElements = useStore(sessionStore, (s) => s.disabledElements);
   const castleWaves = useStore(sessionStore, (s) => s.castleWaves);
+  const sandbox = useStore(sessionStore, (s) => s.castleSandbox);
   const lastGame = offGames.length >= MINIGAME_IDS.length - 1;
   return (
     <>
@@ -57,6 +58,11 @@ export function ElementsToggle({ editable }: { editable: boolean }) {
             </div>
           </div>
         )}
+        <div className="npc-head castle-sandbox">
+          <span title={vi.castleSandboxDesc}>🧪 {vi.castleSandbox}</span>
+          <OnOff value={sandbox} editable={editable} onChange={(v) => network.setCastleSandbox(v)} label={vi.castleSandbox} />
+        </div>
+        {sandbox && <p className="muted">{vi.castleSandboxDesc}</p>}
       </section>
       <section className="npc-settings elements-toggle">
         <div className="npc-head">

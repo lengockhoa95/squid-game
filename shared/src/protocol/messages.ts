@@ -22,6 +22,9 @@ export const MSG = {
   /** Host ticks a minigame / element in or out of the pool: {id, enabled}. */
   GAME_TOGGLE: 'gameToggle',
   CASTLE_WAVES: 'castleWaves',
+  /** Host: Sân thử Thủ Thành on / off {on}. In it: a test command {cmd} (see Castle.handleSandbox). */
+  CASTLE_SANDBOX_TOGGLE: 'castleSandboxToggle',
+  CASTLE_SANDBOX: 'castleSandbox',
   CASTLE_PERK: 'castlePerk',
   HOOK: 'hook',
   CASTLE_BUY: 'castleBuy',

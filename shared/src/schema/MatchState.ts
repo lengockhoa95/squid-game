@@ -259,6 +259,8 @@ export const MatchState = schema(
     disabledElements: t.array('string'),
     /** Thủ Thành: number of waves (host setting). */
     castleWaves: t.uint8().default(10),
+    /** Sân thử Thủ Thành (host setting): a castle-only test ground with every item at hand. */
+    castleSandbox: t.boolean().default(false),
     effects: t.array(ElementEffect),
     rlgl: t.ref(RlglState).optional(),
     bridge: t.ref(BridgeState).optional(),

@@ -57,6 +57,7 @@ export interface SessionState {
   disabledGames: readonly string[];
   disabledElements: readonly string[];
   castleWaves: number;
+  castleSandbox: boolean;
   /** Short room-wide announcement (e.g. a card awakening), cleared after a few seconds. */
   announce: string | null;
   results: readonly ResultRow[];
@@ -85,6 +86,7 @@ export const sessionStore = createStore<SessionState>({
   disabledGames: [],
   disabledElements: [],
   castleWaves: 10,
+  castleSandbox: false,
   announce: null,
   results: [],
   players: [],

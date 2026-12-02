@@ -33,6 +33,8 @@ const RATE_LIMITS = {
   // Hosts click through checkbox lists quickly.
   [MSG.GAME_TOGGLE]: { perSecond: 10, burst: 16 },
   [MSG.CASTLE_WAVES]: { perSecond: 5, burst: 8 },
+  [MSG.CASTLE_SANDBOX_TOGGLE]: { perSecond: 4, burst: 4 },
+  [MSG.CASTLE_SANDBOX]: { perSecond: 10, burst: 20 },
   [MSG.CASTLE_PERK]: { perSecond: 4, burst: 6 },
   [MSG.HOOK]: { perSecond: 4, burst: 4 },
   [MSG.CASTLE_BUY]: { perSecond: 6, burst: 8 },
@@ -158,6 +160,16 @@ export class MatchRoom extends Room {
       if (!this.hostLobbyAction(client, MSG.CASTLE_WAVES)) return;
       const n = (msg as { waves?: unknown } | null)?.waves;
       if (typeof n === 'number' && (CASTLE_WAVE_OPTIONS as readonly number[]).includes(n)) this.state.castleWaves = n;
+    });
+    this.onMessage(MSG.CASTLE_SANDBOX_TOGGLE, (client, msg: unknown) => {
+      if (!this.hostLobbyAction(client, MSG.CASTLE_SANDBOX_TOGGLE)) return;
+      const on = (msg as { on?: unknown } | null)?.on;
+      if (typeof on === 'boolean') this.state.castleSandbox = on;
+    });
+    this.onMessage(MSG.CASTLE_SANDBOX, (client, msg: unknown) => {
+      if (!this.allow(client, MSG.CASTLE_SANDBOX) || !this.state.castleSandbox) return;
+      const cmd = (msg as { cmd?: unknown } | null)?.cmd;
+      if (typeof cmd === 'string' && cmd.length <= 40) this.controller.sandbox(client.sessionId, cmd);
     });
     this.onMessage(MSG.CASTLE_PERK, (client, msg: unknown) => {
       if (!this.allow(client, MSG.CASTLE_PERK)) return;

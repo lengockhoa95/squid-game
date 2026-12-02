@@ -123,6 +123,10 @@ class NetworkManager {
     this.room?.send(MSG.CASTLE_WAVES, { waves });
   }
 
+  setCastleSandbox(on: boolean): void {
+    this.room?.send(MSG.CASTLE_SANDBOX_TOGGLE, { on });
+  }
+
   setGameEnabled(id: string, enabled: boolean): void {
     this.room?.send(MSG.GAME_TOGGLE, { id, enabled });
   }
@@ -153,6 +157,7 @@ class NetworkManager {
       sendHook: (yaw: number, pitch: number) => this.room?.send(MSG.HOOK, { yaw, pitch }),
       sendSkill: (yaw: number, pitch: number) => this.room?.send(MSG.CASTLE_SKILL, { yaw, pitch }),
       castleBuy: (item: string) => this.room?.send(MSG.CASTLE_BUY, { item }),
+      castleSandbox: (cmd: string) => this.room?.send(MSG.CASTLE_SANDBOX, { cmd }),
       castleSwap: (slot: number) => this.room?.send(MSG.CASTLE_SWAP, { slot }),
       castleMount: () => this.room?.send(MSG.CASTLE_MOUNT),
       pickPerk: (perk: string) => this.room?.send(MSG.CASTLE_PERK, { perk }),
@@ -261,6 +266,7 @@ class NetworkManager {
       noElimination: state.noElimination,
       cardsEnabled: state.cardsEnabled,
       castleWaves: state.castleWaves,
+      castleSandbox: state.castleSandbox === true,
     });
     const games = [...state.disabledGames];
     const elements = [...state.disabledElements];

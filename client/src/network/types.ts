@@ -72,6 +72,8 @@ export interface MatchNetAdapter {
   sendSkill(aimYaw: number, aimPitch: number): void;
   /** Thủ Thành shop / weapon bag. */
   castleBuy(item: string): void;
+  /** Sân thử Thủ Thành: a test command (see Castle.handleSandbox on the server). */
+  castleSandbox(cmd: string): void;
   castleSwap(slot: number): void;
   castleMount(): void;
   /** Thủ Thành: pick a weapon card between waves. */

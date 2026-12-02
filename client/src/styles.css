@@ -1255,3 +1255,18 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .awaken-cards .awaken-card { margin-top: 0 !important; }
 .awaken-cards .awaken-skip { grid-column: 1 / -1; margin-top: 0; }
 .perk-pick .perk-lines { display: block; margin: -4px 0 8px; color: #ffe9a0; font-size: 12px; opacity: 0.85; }
+/* Sân thử Thủ Thành: the test panel (P) on the left, the fight stays visible on the right. */
+.sandbox-toggle { position: absolute; top: 60px; left: 120px; padding: 5px 12px; border-radius: 999px; border: 2px solid #7be0ff; background: rgba(8, 24, 32, 0.85); color: #b8f0ff; font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; pointer-events: auto; z-index: 25; }
+.sandbox-toggle kbd { margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #7be0ff; color: #08202a; font-size: 11px; }
+.sandbox-panel { position: absolute; left: 12px; top: 100px; bottom: 12px; width: min(760px, calc(100% - 24px)); overflow-y: auto; padding: 12px 16px; border-radius: 14px; border: 2px solid #7be0ff; background: rgba(8, 14, 24, 0.94); color: #fff; pointer-events: auto; z-index: 45; }
+.sandbox-panel h3 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; color: #b8f0ff; }
+.sandbox-panel h4 { margin: 10px 0 4px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #7be0ff; }
+.sandbox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sandbox-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.sandbox-panel select, .sandbox-panel button { font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 8px; border: 1px solid #3a5a6a; background: #12222c; color: #fff; cursor: pointer; }
+.sandbox-panel button:hover { border-color: #7be0ff; }
+.sandbox-panel button.is-on { background: #7be0ff; color: #08202a; font-weight: 800; }
+.sandbox-perks { display: flex; flex-direction: column; gap: 3px; }
+.sandbox-perk { display: grid; grid-template-columns: 1fr repeat(4, 30px); gap: 4px; align-items: center; font-size: 12px; }
+.sandbox-perk button { padding: 3px 0; }
+@media (max-width: 800px) { .sandbox-grid { grid-template-columns: 1fr; } }

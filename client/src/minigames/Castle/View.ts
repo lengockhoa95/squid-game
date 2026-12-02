@@ -362,7 +362,7 @@ class CastleView implements MinigameView {
           e.lastHit = mon.hitAt;
           e.punch = mon.crit ? 0.28 : 0.18;
         }
-        if (mon.hp < e.prevHp) {
+        if (Number.isFinite(e.prevHp) && mon.hp < e.prevHp) { // (not on the first frame: it just appeared)
           const h = (MONSTER_TOP[e.kind] ?? 1.5) * e.scale;
           this.numbers.show(g.position.x, g.position.y + h, g.position.z, e.prevHp - mon.hp, mon.crit);
         }

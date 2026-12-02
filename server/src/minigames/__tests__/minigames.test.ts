@@ -2052,6 +2052,51 @@ describe('Castle (Thủ Thành)', () => {
     }
   });
 
+  it('Sân thử Thủ Thành: no waves until asked, nothing can be lost, any weapon / card / element / gear / monster at once', async () => {
+    const { Castle } = await import('../Castle/Logic.ts');
+    const { parseKit, parsePerks } = await import('@sp/shared');
+    const { ctx, players, match } = makeContext(1);
+    match.castleSandbox = true;
+    const game = new Castle();
+    game.initialize(ctx);
+    groundStart(players);
+    const p = players[0]!;
+    let t = run(game, players, 0, 30);
+    expect(match.castle!.wave).toBe(0); // no wave by itself
+    game.handleSandbox(p.id, 'weapon:DARKSTAFF:5');
+    expect(p.state.weapon).toBe('DARKSTAFF');
+    expect(p.state.weaponTier).toBe(5);
+    game.handleSandbox(p.id, 'weapon:DARKSTAFF:1'); // lower is fine too
+    expect(p.state.weaponTier).toBe(1);
+    game.handleSandbox(p.id, 'perk:CRIT:3');
+    expect(parsePerks(p.state.perks).CRIT).toBe(3);
+    game.handleSandbox(p.id, 'element:BLINK:3');
+    expect(p.state.element).toBe('BLINK');
+    expect(p.state.elementLevel).toBe(3);
+    game.handleSandbox(p.id, 'acc:WINGS');
+    game.handleSandbox(p.id, 'guard:C');
+    game.handleSandbox(p.id, 'armor:3');
+    expect(parseKit(p.state.kit)).toMatchObject({ acc: 'WINGS', guard: 'C', armor: 3 });
+    game.handleSandbox(p.id, 'mount:DRAGON:3');
+    expect(p.state.mount).toBe('DRAGON');
+    game.handleSandbox(p.id, 'spawn:WOLF_KING:1');
+    expect(match.castle!.monsters.some((m) => m.kind === 'WOLF_KING')).toBe(true);
+    // Bất tử: hits do nothing.
+    const hp = p.state.hp;
+    (game as unknown as { hurt(p: unknown, n: number, x: number, z: number, t: number, s: number, st: number): void }).hurt(p, 50, 0, 0, t, 0, 0);
+    expect(p.state.hp).toBe(hp);
+    game.handleSandbox(p.id, 'clear');
+    t = run(game, players, t, 0.5);
+    expect(match.castle!.monsters.filter((m) => m.state !== 'DIE').length).toBe(0);
+    // Asked for wave 3: it starts (the boss), and the castle cannot fall.
+    game.handleSandbox(p.id, 'wave:3');
+    t = run(game, players, t, 4);
+    expect(match.castle!.wave).toBe(3);
+    match.castle!.keep = 1;
+    run(game, players, t, 0.2);
+    expect(match.castle!.keep).toBeGreaterThan(1);
+  });
+
   it('the break gives at least 10 s to shop once everyone picked a card', async () => {
     const { CASTLE } = await import('@sp/shared');
     expect(CASTLE.readySeconds).toBeGreaterThanOrEqual(10);
